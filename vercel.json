@@ -3,6 +3,13 @@
   "framework": null,
   "installCommand": "",
   "outputDirectory": ".",
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/dashboard",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/dashboard/(.*)",

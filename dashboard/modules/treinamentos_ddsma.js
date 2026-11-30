@@ -2409,9 +2409,9 @@ function frentesAtivasDds() {
 }
 
 var CRONOGRAMA_DEFAULTS_SESSAO = {
-    instrutor_nome: 'MARIA GESSICA DA SILVA ROQUE',
+    instrutor_nome: 'SILVANO DEODATO DOS SANTOS',
     instrutor_qualificacao: 'TEC. SEG. TRABALHO',
-    instrutor_registro: 'MTE: 15760/PE',
+    instrutor_registro: '0074058/MG',
     responsavel_tecnico_nome: 'JOÃO EVERTON DE SOUZA LIMEIRA',
     responsavel_tecnico_qualificacao: 'ENG. SEG. TRABALHO',
     responsavel_tecnico_registro: 'CREA: 0522078320'
@@ -5929,9 +5929,9 @@ function carregarSessaoRegistro() {
     document.getElementById('registroForm_local').value = base.local_realizacao || '';
     document.getElementById('registroForm_encResponsavel').value =
         base.encarregado_responsavel || (respFiltro && respFiltro !== REGISTRO_SEM_ENCARREGADO ? respFiltro : '');
-    document.getElementById('registroForm_instrutorNome').value = base.instrutor_nome || 'MARIA GESSICA DA SILVA ROQUE';
+    document.getElementById('registroForm_instrutorNome').value = base.instrutor_nome || 'SILVANO DEODATO DOS SANTOS';
     document.getElementById('registroForm_instrutorQualificacao').value = base.instrutor_qualificacao || 'TEC. SEG. TRABALHO';
-    document.getElementById('registroForm_instrutorRegistro').value = base.instrutor_registro || 'MTE: 15760/PE';
+    document.getElementById('registroForm_instrutorRegistro').value = base.instrutor_registro || '0074058/MG';
     document.getElementById('registroForm_respTecnicoNome').value = base.responsavel_tecnico_nome || 'JOÃO EVERTON DE SOUZA LIMEIRA';
     document.getElementById('registroForm_respTecnicoQualificacao').value = base.responsavel_tecnico_qualificacao || 'ENG. SEG. TRABALHO';
     document.getElementById('registroForm_respTecnicoRegistro').value = base.responsavel_tecnico_registro || 'CREA: 0522078320';
@@ -5986,9 +5986,9 @@ function carregarSessaoNovaRegistro() {
     document.getElementById('registroForm_horaTermino').value = '';
     document.getElementById('registroForm_local').value = '';
     document.getElementById('registroForm_encResponsavel').value = responsavel || '';
-    document.getElementById('registroForm_instrutorNome').value = 'MARIA GESSICA DA SILVA ROQUE';
+    document.getElementById('registroForm_instrutorNome').value = 'SILVANO DEODATO DOS SANTOS';
     document.getElementById('registroForm_instrutorQualificacao').value = 'TEC. SEG. TRABALHO';
-    document.getElementById('registroForm_instrutorRegistro').value = 'MTE: 15760/PE';
+    document.getElementById('registroForm_instrutorRegistro').value = '0074058/MG';
     document.getElementById('registroForm_respTecnicoNome').value = 'JOÃO EVERTON DE SOUZA LIMEIRA';
     document.getElementById('registroForm_respTecnicoQualificacao').value = 'ENG. SEG. TRABALHO';
     document.getElementById('registroForm_respTecnicoRegistro').value = 'CREA: 0522078320';

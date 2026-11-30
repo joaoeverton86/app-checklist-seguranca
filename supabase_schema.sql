@@ -681,9 +681,9 @@ CREATE TABLE IF NOT EXISTS public.treinamentos_realizados (
     hora_termino TEXT,
     local_realizacao TEXT,
     encarregado_responsavel TEXT,
-    instrutor_nome TEXT DEFAULT 'MARIA GESSICA DA SILVA ROQUE',
+    instrutor_nome TEXT DEFAULT 'SILVANO DEODATO DOS SANTOS',
     instrutor_qualificacao TEXT DEFAULT 'TEC. SEG. TRABALHO',
-    instrutor_registro TEXT DEFAULT 'MTE: 15760/PE',              -- exigido no Certificado Individual (segurança jurídica)
+    instrutor_registro TEXT DEFAULT '0074058/MG',              -- exigido no Certificado Individual (segurança jurídica)
     responsavel_tecnico_nome TEXT DEFAULT 'JOÃO EVERTON DE SOUZA LIMEIRA',
     responsavel_tecnico_qualificacao TEXT DEFAULT 'ENG. SEG. TRABALHO',
     responsavel_tecnico_registro TEXT DEFAULT 'CREA: 0522078320', -- exigido no Certificado Individual (segurança jurídica)

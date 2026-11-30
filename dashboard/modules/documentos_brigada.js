@@ -2543,7 +2543,7 @@ function abrirFormTreinamentoBrigada(matricula) {
         document.getElementById('brigadaTreinForm_data').value = hojeStr;
         document.getElementById('brigadaTreinForm_meses').value = mesesPadrao;
         document.getElementById('brigadaTreinForm_carga').value = cargaPadrao;
-        document.getElementById('brigadaTreinForm_instrutor').value = 'MARIA GESSICA DA SILVA ROQUE';
+        document.getElementById('brigadaTreinForm_instrutor').value = 'SILVANO DEODATO DOS SANTOS';
         document.getElementById('brigadaTreinForm_local').value = 'Canteiro de Obras / Frente';
         document.getElementById('brigadaTreinForm_turma').value = '';
         document.getElementById('brigadaTreinForm_obs').value = 'Treinamento de Brigada de Incêndio (NR-23)';

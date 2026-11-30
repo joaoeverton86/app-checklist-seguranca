@@ -3456,7 +3456,7 @@ var CAMPANHAS_SAZONAIS_SST = {
         cor: '#059669',
         nomeMes: 'Junho',
         campanha: 'Junho Verde — Meio Ambiente, Resíduos & Prevenção de Incêndios',
-        temasSugeridos: ['181', '143', '30', '15', '71'],
+        temasSugeridos: ['0074058/MG', '143', '30', '15', '71'],
         focoSst: 'Gestão de resíduos, coleta seletiva, produtos químicos e prevenção/combate a incêndios (NR-23).'
     },
     6: {
@@ -5381,8 +5381,8 @@ var CONFIG_ALERTAS_SST_PADRAO = {
             subtab: 'visao',
             tipo_vinculo: 'funcao', // 'funcao' ou 'matricula'
             funcao_termo: 'TÉC. SEG. TRABALHO',
-            matricula: '181',
-            nome_colaborador: 'MARIA GESSICA DA SILVA ROQUE'
+            matricula: '0074058/MG',
+            nome_colaborador: 'SILVANO DEODATO DOS SANTOS'
         },
         extintores: {
             titulo: 'Extintores e Emergência (NR-23)',
@@ -5391,8 +5391,8 @@ var CONFIG_ALERTAS_SST_PADRAO = {
             subtab: 'visao',
             tipo_vinculo: 'funcao',
             funcao_termo: 'TÉC. SEG. TRABALHO',
-            matricula: '181',
-            nome_colaborador: 'MARIA GESSICA DA SILVA ROQUE'
+            matricula: '0074058/MG',
+            nome_colaborador: 'SILVANO DEODATO DOS SANTOS'
         },
         treinamentos: {
             titulo: 'Treinamentos e DDSMA (NRs / Capacitações)',
@@ -5401,8 +5401,8 @@ var CONFIG_ALERTAS_SST_PADRAO = {
             subtab: 'visao',
             tipo_vinculo: 'funcao',
             funcao_termo: 'TÉC. SEG. TRABALHO',
-            matricula: '181',
-            nome_colaborador: 'MARIA GESSICA DA SILVA ROQUE'
+            matricula: '0074058/MG',
+            nome_colaborador: 'SILVANO DEODATO DOS SANTOS'
         },
         saude: {
             titulo: 'Saúde Ocupacional / ASOs (NR-07 / PCMSO)',
@@ -5561,7 +5561,7 @@ function verificarVinculoResponsavel(categoriaKey, session, config) {
             ehMeu = true;
         }
     } else if (categoriaKey === 'checklists' || categoriaKey === 'extintores') {
-        if (matSession === '181' || funcSess.includes('TEC') && funcSess.includes('SEG')) {
+        if (matSession === '0074058/MG' || funcSess.includes('TEC') && funcSess.includes('SEG')) {
             ehMeu = true;
         }
     } else if (categoriaKey === 'planoacao') {

@@ -3,6 +3,10 @@
   "framework": null,
   "installCommand": "",
   "outputDirectory": ".",
+  "rewrites": [
+    { "source": "/dashboard", "destination": "/dashboard/index.html" },
+    { "source": "/dashboard/(.*)", "destination": "/dashboard/$1" }
+  ],
   "headers": [
     {
       "source": "/dashboard/(.*)",

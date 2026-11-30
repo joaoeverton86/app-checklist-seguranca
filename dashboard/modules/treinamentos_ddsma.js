@@ -6317,57 +6317,141 @@ function ehCursoNr10(codigo, cat) {
     return c === '10' || c === '6' || nome.includes('NR-10') || nome.includes('NR.10') || nome.includes('NR 10') || nome.includes('ELETRICIDADE');
 }
 
-function obterEngEletricistaPadraoSalvo() {
+function kitsEstadoAssinatura1() {
+    return window.kitsAssinatura1Estado || (window.kitsAssinatura1Estado = {
+        kitsPresetAssinatura1Ativo: 'instrutor_sst', kitsAssinatura1EditadaManualmente: false, revisao: 0
+    });
+}
+
+function kitsLerPadroesAssinatura1() {
     try {
-        const raw = localStorage.getItem('cop_kits_eng_eletricista_padrao');
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === 'object') return parsed;
-        }
-    } catch (e) {}
-    return {
-        nome: '',
-        qualificacao: 'ENGENHEIRO ELETRICISTA',
-        registro: 'CREA: '
+        const dados = JSON.parse(localStorage.getItem('cop_kits_assinatura1_padroes') || '{}');
+        return dados && typeof dados === 'object' && !Array.isArray(dados) ? dados : {};
+    } catch (e) { return {}; }
+}
+
+function obterPresetAssinatura1Salvo(tipo) {
+    const defaults = CRONOGRAMA_DEFAULTS_SESSAO;
+    const base = tipo === 'eng_eletricista'
+        ? { nome: '', qualificacao: 'ENGENHEIRO ELETRICISTA', registro: 'CREA: ' }
+        : { nome: defaults.instrutor_nome || 'SILVANO DEODATO DOS SANTOS',
+            qualificacao: tipo === 'instrutor_altura' ? 'INSTRUTOR DE TRABALHO EM ALTURA (NR-35)' : (defaults.instrutor_qualificacao || 'TEC. SEG. TRABALHO'),
+            registro: defaults.instrutor_registro || '0074058/MG' };
+    let salvo = kitsLerPadroesAssinatura1()[tipo];
+    if (!salvo && tipo === 'eng_eletricista') {
+        try { salvo = JSON.parse(localStorage.getItem('cop_kits_eng_eletricista_padrao') || 'null'); } catch (e) {}
+    }
+    for (const campo of ['nome', 'qualificacao', 'registro']) {
+        if (salvo && typeof salvo[campo] === 'string') base[campo] = salvo[campo];
+    }
+    return base;
+}
+
+function obterEngEletricistaPadraoSalvo() {
+    return obterPresetAssinatura1Salvo('eng_eletricista');
+}
+
+function kitsMarcarAssinatura1Editada() {
+    kitsEstadoAssinatura1().kitsAssinatura1EditadaManualmente = true;
+    kitsEstadoAssinatura1().revisao++;
+}
+
+function kitsAtualizarPresetAssinatura1() {
+    const tipo = kitsEstadoAssinatura1().kitsPresetAssinatura1Ativo;
+    const nomes = { instrutor_sst: 'Instrutor SST', instrutor_altura: 'Instrutor Altura (NR-35)', eng_eletricista: 'Eng. Eletricista (NR-10)' };
+    (document.querySelectorAll?.('[data-kits-preset]') || []).forEach(botao => {
+        const ativo = botao.dataset.kitsPreset === tipo;
+        botao.setAttribute('aria-pressed', String(ativo));
+        botao.style.outline = ativo ? '2px solid #2563eb' : '';
+    });
+    const salvar = document.getElementById('kitsSalvarPresetAssinatura1');
+    if (salvar) salvar.title = 'Salva os dados abaixo como padrão para ' + nomes[tipo];
+    return nomes[tipo];
+}
+
+function salvarPresetAssinatura1PadraoKits() {
+    const estado = kitsEstadoAssinatura1();
+    const tipo = estado.kitsPresetAssinatura1Ativo;
+    const perfil = {
+        nome: (document.getElementById('kitsForm_instrutorNome')?.value || '').trim(),
+        qualificacao: (document.getElementById('kitsForm_instrutorQualificacao')?.value || '').trim(),
+        registro: (document.getElementById('kitsForm_instrutorRegistro')?.value || '').trim()
     };
+    const padroes = { ...kitsLerPadroesAssinatura1(), [tipo]: perfil };
+    try {
+        localStorage.setItem('cop_kits_assinatura1_padroes', JSON.stringify(padroes));
+        if (tipo === 'eng_eletricista') localStorage.setItem('cop_kits_eng_eletricista_padrao', JSON.stringify(perfil));
+        estado.revisao++;
+    } catch (e) {
+        alert('Não foi possível salvar no navegador: ' + e.message);
+        return;
+    }
+    alert('✅ Padrão salvo neste navegador: ' + kitsAtualizarPresetAssinatura1() + '. A sincronização com a nuvem será tentada em segundo plano.');
+    return Promise.resolve().then(() => {
+        if (typeof supabaseUpsert === 'function') return supabaseUpsert('configuracoes_sistema', [{
+            id: 'kits_assinatura1_padroes', valor: JSON.stringify(padroes),
+            descricao: 'Padrões independentes da primeira assinatura dos kits de treinamentos.',
+            atualizado_em: new Date().toISOString(),
+            atualizado_por: typeof usuarioDashboardAtual === 'function' ? usuarioDashboardAtual() : null
+        }]);
+    }).catch(() => { /* O padrão local permanece disponível offline. */ });
 }
 
 function salvarEngEletricistaPadraoKits() {
-    const nome = (document.getElementById('kitsForm_instrutorNome')?.value || '').trim();
-    const qualificacao = (document.getElementById('kitsForm_instrutorQualificacao')?.value || 'ENGENHEIRO ELETRICISTA').trim();
-    const registro = (document.getElementById('kitsForm_instrutorRegistro')?.value || '').trim();
-    try {
-        localStorage.setItem('cop_kits_eng_eletricista_padrao', JSON.stringify({ nome, qualificacao, registro }));
-        alert(`✅ Dados do Responsável Técnico (Eng. Eletricista) salvos como padrão para NR-10:\n\nNome: ${nome || '(em branco para preenchimento)'}\nQualificação: ${qualificacao}\nRegistro: ${registro}`);
-    } catch (e) {
-        alert('Não foi possível salvar no navegador: ' + e.message);
-    }
+    return salvarPresetAssinatura1PadraoKits();
 }
 
-function aplicarPresetAssinatura1Kits(tipo) {
-    const nomeEl = document.getElementById('kitsForm_instrutorNome');
-    const qualEl = document.getElementById('kitsForm_instrutorQualificacao');
-    const regEl = document.getElementById('kitsForm_instrutorRegistro');
-    const lblEl = document.getElementById('kitsLabelAssinatura1');
-    if (!nomeEl || !qualEl || !regEl) return;
-
-    if (tipo === 'eng_eletricista') {
-        const eng = obterEngEletricistaPadraoSalvo();
-        nomeEl.value = eng.nome || '';
-        qualEl.value = eng.qualificacao || 'ENGENHEIRO ELETRICISTA';
-        regEl.value = eng.registro || 'CREA: ';
-        if (lblEl) lblEl.innerHTML = '⚡ 1ª Assinatura: Eng. Eletricista — Resp. Técnico (NR-10)';
-    } else if (tipo === 'instrutor_altura') {
-        nomeEl.value = CRONOGRAMA_DEFAULTS_SESSAO.instrutor_nome || '';
-        qualEl.value = 'INSTRUTOR DE TRABALHO EM ALTURA (NR-35)';
-        regEl.value = CRONOGRAMA_DEFAULTS_SESSAO.instrutor_registro || '';
-        if (lblEl) lblEl.innerHTML = '🧗 1ª Assinatura: Instrutor Habilitado em Altura (NR-35)';
-    } else {
-        nomeEl.value = CRONOGRAMA_DEFAULTS_SESSAO.instrutor_nome;
-        qualEl.value = CRONOGRAMA_DEFAULTS_SESSAO.instrutor_qualificacao;
-        regEl.value = CRONOGRAMA_DEFAULTS_SESSAO.instrutor_registro;
-        if (lblEl) lblEl.innerHTML = '👷 1ª Assinatura: Instrutor / Profissional Habilitado';
+function aplicarPresetAssinatura1Kits(tipo, opcoes) {
+    const estado = kitsEstadoAssinatura1();
+    if (opcoes?.automatico === true && estado.kitsAssinatura1EditadaManualmente) return;
+    if (!['instrutor_sst', 'instrutor_altura', 'eng_eletricista'].includes(tipo)) tipo = 'instrutor_sst';
+    estado.kitsPresetAssinatura1Ativo = tipo;
+    kitsAtualizarPresetAssinatura1();
+    const perfil = obterPresetAssinatura1Salvo(tipo);
+    for (const [campo, sufixo] of [['nome', 'Nome'], ['qualificacao', 'Qualificacao'], ['registro', 'Registro']]) {
+        const el = document.getElementById('kitsForm_instrutor' + sufixo);
+        if (el) el.value = perfil[campo];
     }
+    estado.kitsAssinatura1EditadaManualmente = false;
+    const nomePerfil = kitsAtualizarPresetAssinatura1();
+    const label = document.getElementById('kitsLabelAssinatura1');
+    if (label) label.textContent = '1ª Assinatura: ' + nomePerfil;
+}
+
+async function carregarPresetsAssinatura1KitsDaNuvem() {
+    if (typeof supabaseFetch !== 'function') return;
+    const estado = kitsEstadoAssinatura1();
+    if (estado.padroesCarregados) return;
+    if (estado.carregamentoPadroes) return estado.carregamentoPadroes;
+    const revisao = estado.revisao;
+    estado.carregamentoPadroes = (async () => {
+        try {
+            const rows = await supabaseFetch('configuracoes_sistema', '?id=eq.kits_assinatura1_padroes&limit=1');
+            const remoto = typeof rows?.[0]?.valor === 'string' ? JSON.parse(rows[0].valor) : rows?.[0]?.valor;
+            if (!remoto || typeof remoto !== 'object' || Array.isArray(remoto) || estado.revisao !== revisao || estado.kitsAssinatura1EditadaManualmente) return;
+            const mesclado = { ...kitsLerPadroesAssinatura1() };
+            const tipoAtivo = estado.kitsPresetAssinatura1Ativo;
+            const anterior = obterPresetAssinatura1Salvo(tipoAtivo);
+            const campos = [['nome', 'Nome'], ['qualificacao', 'Qualificacao'], ['registro', 'Registro']];
+            const formularioPadrao = campos.every(([campo, sufixo]) =>
+                document.getElementById('kitsForm_instrutor' + sufixo)?.value === anterior[campo]);
+            let valido = false;
+            for (const tipo of ['instrutor_sst', 'instrutor_altura', 'eng_eletricista']) {
+                const perfil = remoto[tipo];
+                if (!perfil || typeof perfil !== 'object' || Array.isArray(perfil)) continue;
+                const valores = Object.fromEntries(campos.filter(([campo]) => typeof perfil[campo] === 'string').map(([campo]) => [campo, perfil[campo]]));
+                if (!Object.keys(valores).length) continue;
+                mesclado[tipo] = { ...mesclado[tipo], ...valores };
+                valido = true;
+            }
+            if (!valido) return;
+            localStorage.setItem('cop_kits_assinatura1_padroes', JSON.stringify(mesclado));
+            estado.padroesCarregados = true;
+            if (formularioPadrao) aplicarPresetAssinatura1Kits(tipoAtivo, { automatico: true });
+        } catch (e) { /* Nuvem indisponível: preservar padrões locais e formulário. */ }
+    })();
+    try { await estado.carregamentoPadroes; }
+    finally { estado.carregamentoPadroes = null; }
 }
 
 function restaurarRespTecnicoSstPadraoKits() {
@@ -6643,6 +6727,7 @@ function selecionarAtalhoCursoKits(codigo, modalidade) {
 }
 
 function inicializarKitsTab() {
+    void carregarPresetsAssinatura1KitsDaNuvem();
     popularKitsResponsavelSelect();
     const hoje = new Date();
     const hojeIso = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
@@ -6659,9 +6744,7 @@ function inicializarKitsTab() {
 
     const instrutorEl = document.getElementById('kitsForm_instrutorNome');
     if (instrutorEl && !instrutorEl.dataset.inicializado) {
-        instrutorEl.value = CRONOGRAMA_DEFAULTS_SESSAO.instrutor_nome;
-        document.getElementById('kitsForm_instrutorQualificacao').value = CRONOGRAMA_DEFAULTS_SESSAO.instrutor_qualificacao;
-        document.getElementById('kitsForm_instrutorRegistro').value = CRONOGRAMA_DEFAULTS_SESSAO.instrutor_registro;
+        aplicarPresetAssinatura1Kits('instrutor_sst', { automatico: true });
         document.getElementById('kitsForm_respTecnicoNome').value = CRONOGRAMA_DEFAULTS_SESSAO.responsavel_tecnico_nome;
         document.getElementById('kitsForm_respTecnicoQualificacao').value = CRONOGRAMA_DEFAULTS_SESSAO.responsavel_tecnico_qualificacao;
         document.getElementById('kitsForm_respTecnicoRegistro').value = CRONOGRAMA_DEFAULTS_SESSAO.responsavel_tecnico_registro;
@@ -6718,14 +6801,11 @@ function aplicarDefaultsSessaoKits(codigo) {
     if (ajudaEl) ajudaEl.innerHTML = meta.ajudaAssinatura1;
 
     if (meta.tipo === 'nr10') {
-        aplicarPresetAssinatura1Kits('eng_eletricista');
+        aplicarPresetAssinatura1Kits('eng_eletricista', { automatico: true });
     } else if (meta.tipo === 'nr35') {
-        aplicarPresetAssinatura1Kits('instrutor_altura');
+        aplicarPresetAssinatura1Kits('instrutor_altura', { automatico: true });
     } else if (codigo) {
-        const qualAtual = (document.getElementById('kitsForm_instrutorQualificacao')?.value || '').toUpperCase();
-        if (qualAtual.includes('ELETRICISTA')) {
-            aplicarPresetAssinatura1Kits('instrutor_sst');
-        }
+        aplicarPresetAssinatura1Kits('instrutor_sst', { automatico: true });
     }
 
     // Ajusta checkboxes de composição do Kit automaticamente
@@ -14567,3 +14647,10 @@ function irParaGestaoGlobalFrentesEfetivo() {
     if (typeof showEfetivoSubtab === 'function') showEfetivoSubtab('frentes');
 }
 window.irParaGestaoGlobalFrentesEfetivo = irParaGestaoGlobalFrentesEfetivo;
+
+window.salvarPresetAssinatura1PadraoKits = salvarPresetAssinatura1PadraoKits;
+window.kitsMarcarAssinatura1Editada = kitsMarcarAssinatura1Editada;
+window.obterPresetAssinatura1Salvo = obterPresetAssinatura1Salvo;
+window.carregarPresetsAssinatura1KitsDaNuvem = carregarPresetsAssinatura1KitsDaNuvem;
+kitsAtualizarPresetAssinatura1();
+void carregarPresetsAssinatura1KitsDaNuvem();

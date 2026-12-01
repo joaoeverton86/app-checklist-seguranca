@@ -11,6 +11,7 @@
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231a5276'/><text x='50' y='70' font-size='60' text-anchor='middle' fill='white'>✓</text></svg>">
     <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231a5276'/><text x='50' y='70' font-size='60' text-anchor='middle' fill='white'>✓</text></svg>">
     <link rel="stylesheet" href="index.css?v=219">
+    <link rel="stylesheet" href="bloco-anotacoes.css?v=1">
 </head>
 <body>
 
@@ -212,6 +213,12 @@
                     </button>
                     <div id="welcomeRoleBadge" style="background: rgba(255,255,255,0.2); font-size: 9px; font-weight: 700; padding: 5px 10px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap;">TÉCNICO</div>
                 </div>
+            </div>
+            <div class="mobile-bloco-acesso">
+                <button type="button" id="btnBlocoAnotacoesTopo" class="db-btn-bloco-anotacoes" aria-expanded="false" aria-controls="blocoAnotacoesDrawer">
+                    <span aria-hidden="true">📝</span> Bloco de Anotações
+                    <span id="badgeBlocoAnotacoesQtd" class="db-bloco-anotacoes-badge" hidden>0</span>
+                </button>
             </div>
             <!-- Banner Cor do Mês (Sistemática de Identificação) -->
             <div id="homeCorDoMesBanner" style="background: white; border: 1px solid var(--border); border-left: 5px solid #10b981; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
@@ -1537,8 +1544,34 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
+            <div id="blocoAnotacoesBackdrop" class="db-bloco-backdrop"></div>
+            <aside id="blocoAnotacoesDrawer" class="db-bloco-drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="blocoAnotacoesTitulo" tabindex="-1">
+                <header class="db-bloco-header">
+                    <div class="db-bloco-header-info">
+                        <h2 id="blocoAnotacoesTitulo" class="db-bloco-titulo"><span aria-hidden="true">📝</span> Bloco de Anotações</h2>
+                        <p id="blocoAnotacoesStatus" class="db-bloco-status" data-estado="local">Salvo localmente</p>
+                    </div>
+                    <button type="button" class="db-bloco-fechar" data-action="fechar" aria-label="Fechar bloco de anotações">✕</button>
+                </header>
+                <div class="db-bloco-abas" role="tablist" aria-label="Escopo das notas">
+                    <button type="button" class="db-bloco-aba is-active" id="abaBlocoMinhas" role="tab" aria-selected="true" data-action="aba" data-escopo="minhas">Minhas Notas</button>
+                    <button type="button" class="db-bloco-aba" id="abaBlocoEquipe" role="tab" aria-selected="false" data-action="aba" data-escopo="equipe">Equipe SST</button>
+                </div>
+                <p id="blocoAnotacoesAvisoAnonimo" class="db-bloco-aviso" hidden>A sincronização na nuvem exige um usuário identificado. Suas notas ficam só neste navegador.</p>
+                <div class="db-bloco-ferramentas">
+                    <label class="db-bloco-busca">
+                        <input type="search" id="blocoAnotacoesBusca" placeholder="Buscar por título, conteúdo ou etiqueta" autocomplete="off" aria-label="Buscar por título, conteúdo ou etiqueta">
+                    </label>
+                    <button type="button" id="btnNovaNotaBloco" class="db-bloco-nova" data-action="nova">Nova nota</button>
+                </div>
+                <div id="blocoAnotacoesFiltros" class="db-bloco-filtros"></div>
+                <div id="blocoAnotacoesCorpo" class="db-bloco-corpo"></div>
+            </aside>
+
     <script src="qrcode.min.js?v=219"></script>
     <script src="data.js?v=219"></script>
     <script src="app.js?v=219"></script>
+    <script src="bloco-anotacoes-mobile.js?v=1"></script>
+    <script src="dashboard/modules/bloco_anotacoes.js?v=2"></script>
 </body>
 </html>

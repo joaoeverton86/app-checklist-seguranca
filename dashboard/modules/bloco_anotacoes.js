@@ -158,6 +158,7 @@
     }
 
     function obterIdentidadeDoPainel() {
+        if (window.BlocoAnotacoesAmbiente) return resolverIdentidade({ sessao: window.BlocoAnotacoesAmbiente.sessaoAtual() });
         var sessao = null;
         var nome = '';
         try {
@@ -955,9 +956,11 @@
             getIdentidade: obterIdentidadeDoPainel,
             supabaseFetch: function (tabela, consulta) {
                 if (typeof window.supabaseFetch !== 'function') throw new Error('supabaseFetch indisponível');
+                if (window.BlocoAnotacoesAmbiente) return window.BlocoAnotacoesAmbiente.buscar(tabela, consulta);
                 return window.supabaseFetch(tabela, consulta);
             },
             supabaseUpsert: function (tabela, linhas) {
+                if (window.BlocoAnotacoesAmbiente) return window.BlocoAnotacoesAmbiente.salvar(tabela, linhas);
                 if (typeof window.supabaseUpsert !== 'function') throw new Error('supabaseUpsert indisponível');
                 return window.supabaseUpsert(tabela, linhas);
             }

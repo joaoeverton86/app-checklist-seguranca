@@ -1,8 +1,11 @@
-const CACHE_NAME = 'cache-v219';
+const CACHE_NAME = 'cache-v220';
 const SHELL_URLS = [
     './',
     './index.html',
     './app.js',
+    './bloco-anotacoes-mobile.js',
+    './bloco-anotacoes.css',
+    './dashboard/modules/bloco_anotacoes.js',
     './data.js',
     './index.css',
     './manifest.json',
@@ -62,7 +65,7 @@ self.addEventListener('fetch', event => {
     }
 
     // /dashboard/ é painel administrativo separado sem PWA offline
-    if (url.pathname.includes('/dashboard/')) {
+    if (url.pathname.includes('/dashboard/') && !url.pathname.endsWith('/dashboard/modules/bloco_anotacoes.js')) {
         return;
     }
 

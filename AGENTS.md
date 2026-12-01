@@ -30,7 +30,8 @@
 
 - Quando João pedir "modo orquestrado" ou uma entrega completa multi-etapas, um único Coordenador cria o Run com `orca orchestration run-create --environment local` e conduz as etapas. João não transporta mensagens entre chats.
 - Coordenador padrão: Antigravity, pelo custo marginal de cota no modelo Gemini. João pode nomear outro chat compatível ou o bot `SST_APP`.
-- Reserve as demais cotas para o papel em que cada agente entrega mais: Grok implementa telas, APR e ajustes rápidos; Codex revisa `git diff`, testes locais e lógica complexa; Claude planeja arquitetura em entregas grandes ou faz revisão crítica; Antigravity coordena, aplica regras de SST/ESG e trabalha nos módulos do painel.
+- Reserve as demais cotas para o papel em que cada agente entrega mais: Grok implementa telas, APR e ajustes rápidos; Codex revisa `git diff`, testes locais e lógica complexa; Cursor CLI (`cursor-agent`) é uma opção de revisor: revisa o `git diff`, roda `npm run check:local` e não edita os mesmos arquivos do implementador; Claude planeja arquitetura em entregas grandes ou faz revisão crítica; Antigravity coordena, aplica regras de SST/ESG e trabalha nos módulos do painel.
+- Ao lançar o Cursor no Orca ou como worker, use `cursor-agent`. Neste computador, o comando `agent` sozinho resolve para o `agent.exe` do Grok, não para o Cursor.
 - Com cerca de 8 GB de RAM, mantenha 1 worker ativo por vez, em cadeia: implementa, libera e só então revisa. Aumentar o paralelismo exige autorização de João depois de medir a memória.
 - Quem implementa nunca revisa o próprio diff. Depois da implementação, o Coordenador despacha outro agente para revisar o `git diff` sem editar os arquivos.
 - O revisor executa `npm run check:local` e `git diff --check`.

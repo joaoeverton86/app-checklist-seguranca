@@ -3446,7 +3446,6 @@ function obterDadosRecomendacaoPsicossocial() {
     const exameCfg = CATALOGO_EXAMES_COMPLEMENTARES[exameComplementarFocoAtual] || CATALOGO_EXAMES_COMPLEMENTARES.psicossocial;
     const ehPsico = (exameComplementarFocoAtual === 'psicossocial' || exameCfg.id === 'psicossocial');
     const ehMatrizGeral = (exameComplementarFocoAtual === 'matriz_geral' || exameCfg.id === 'matriz_geral');
-    const ghesPsicoSet = new Set(CATALOGO_EXAMES_COMPLEMENTARES.psicossocial.ghesPadrao || ['05', '06', '07', '08', '10', '25', '26']);
     const MARCO = DATA_IMPLANTACAO_PSICOSSOCIAL || '2026-07-01';
     const lista = [];
 
@@ -3558,10 +3557,11 @@ function obterDadosRecomendacaoPsicossocial() {
             // (Avaliação Clínica / ASO Geral, Avaliação Psicossocial e todos os
             // exames complementares específicos definidos no PCMSO).
             // ==============================================================
-            const totalExamesGhe = examesPcmsoGhe.length;
-            const examesDetalhadosGhe = (infoGheColab && Array.isArray(infoGheColab.exames))
-                ? infoGheColab.exames
-                : [{ nome: 'Avaliação clínica ocupacional', periodicidade: 12, demissional: true }];
+            const semMatrizPcmso = !infoGheColab
+                || !Array.isArray(infoGheColab.exames)
+                || infoGheColab.exames.length === 0;
+            const examesDetalhadosGhe = semMatrizPcmso ? [] : infoGheColab.exames;
+            const totalExamesGhe = examesDetalhadosGhe.length;
 
             const listaPendentes = [];
             const listaVencidos = [];
@@ -3578,11 +3578,12 @@ function obterDadosRecomendacaoPsicossocial() {
                 const isPsico = nomeLower.includes('psicossocial') || nomeLower.includes('psico');
 
                 if (isClinico) {
-                    if (ultimoAso && ultimoAso.data_exame) {
-                        const dt = ultimoAso.data_exame;
+                    const asoClinicoGeral = asosGerais[0] || null;
+                    if (asoClinicoGeral && asoClinicoGeral.data_exame) {
+                        const dt = asoClinicoGeral.data_exame;
                         if (!maiorDataExame || dt > maiorDataExame) maiorDataExame = dt;
                         const per = typeof periodicidadeAsoPeriodico === 'function' ? periodicidadeAsoPeriodico(c) : (exGhe.periodicidade || 12);
-                        const venc = ultimoAso.data_vencimento || addMeses(dt, per);
+                        const venc = asoClinicoGeral.data_vencimento || addMeses(dt, per);
                         if (venc && (!menorVencimento || venc < menorVencimento)) menorVencimento = venc;
 
                         if (venc && venc < hojeStr) {
@@ -3600,8 +3601,7 @@ function obterDadosRecomendacaoPsicossocial() {
                         detalheStatusExames.push(`${nomeEx}: PENDENTE (Sem ASO)`);
                     }
                 } else if (isPsico) {
-                    const exigePsicoNoGhe = ghesPsicoSet.has(g);
-                    const infoPsico = exigePsicoNoGhe ? verificarExamePsicossocialRealizado(c.id, asos) : { realizado: true };
+                    const infoPsico = verificarExamePsicossocialRealizado(c.id, asos);
 
                     if (infoPsico.realizado) {
                         const dt = infoPsico.dataExame;
@@ -3620,7 +3620,7 @@ function obterDadosRecomendacaoPsicossocial() {
                             detalheStatusExames.push(`${nomeEx}: EM DIA (${formatSimpleDate(venc)})`);
                         }
                     } else {
-                        const pendenciaPsicoPosMarco = exigePsicoNoGhe && (admitidoAposMarco || periodicoAposMarco);
+                        const pendenciaPsicoPosMarco = admitidoAposMarco || periodicoAposMarco;
                         if (pendenciaPsicoPosMarco) {
                             listaPendentes.push(nomeEx);
                             detalheStatusExames.push(`${nomeEx}: PENDENTE (Obrigatório pós-julho/2026)`);
@@ -3688,11 +3688,13 @@ function obterDadosRecomendacaoPsicossocial() {
                 }
             });
 
-            dataExame = maiorDataExame || (ultimoAso ? ultimoAso.data_exame : null);
-            vencExame = menorVencimento || (ultimoAso ? ultimoAso.data_vencimento : null);
+            // Fallback só com ASO geral: um ASO só de Psicossocial não pode preencher data/"Realizada" da Matriz Geral.
+            const ultimoAsoGeralMatriz = asosGerais[0] || null;
+            dataExame = maiorDataExame || (ultimoAsoGeralMatriz ? ultimoAsoGeralMatriz.data_exame : null);
+            vencExame = menorVencimento || (ultimoAsoGeralMatriz ? ultimoAsoGeralMatriz.data_vencimento : null);
             temExame = !!(dataExame);
-            tipoAsoExame = ultimoAso ? ultimoAso.tipo_aso : 'GHE';
-            asoIdExame = ultimoAso ? ultimoAso.id : null;
+            tipoAsoExame = ultimoAsoGeralMatriz ? ultimoAsoGeralMatriz.tipo_aso : 'GHE';
+            asoIdExame = ultimoAsoGeralMatriz ? ultimoAsoGeralMatriz.id : null;
 
             pendenciasPcmso = [...listaPendentes, ...listaVencidos, ...listaVencendo];
             const qtdOk = listaEmDia.length + listaVencendo.length;
@@ -3724,7 +3726,19 @@ function obterDadosRecomendacaoPsicossocial() {
                 statusBadge = '<span style="background:#d1fae5; color:#065f46; border:1px solid #a7f3d0; padding:3px 9px; border-radius:999px; font-weight:700; font-size:11px; display:inline-flex; align-items:center; gap:4px;">🟢 EM DIA</span>';
                 resumoMatrizHtml = `<div style="font-size:10.5px; color:#047857; font-weight:700; margin-top:2px;" title="${escapeHTML(tooltipDetalhado)}">✅ ${totalExamesGhe}/${totalExamesGhe} Exames GHE OK</div>`;
                 motivoDetalhado = `Matriz PCMSO em dia${vencExame ? ' até ' + formatSimpleDate(vencExame) : ''}`;
-            } } else {
+            }
+            if (semMatrizPcmso) {
+                statusKey = 'PENDENTE';
+                statusLabel = '🔴 Pendente (GHE sem matriz PCMSO)';
+                statusBadge = '<span style="background:#fee2e2; color:#b91c1c; border:1px solid #f87171; padding:3px 9px; border-radius:999px; font-weight:700; font-size:11px; display:inline-flex; align-items:center; gap:4px;">🔴 PENDENTE</span>';
+                resumoMatrizHtml = '<div style="font-size:10.5px; color:#b91c1c; font-weight:700; margin-top:2px;">⚠️ GHE sem matriz PCMSO — mapear</div>';
+                motivoDetalhado = 'GHE sem matriz PCMSO — mapear';
+                pendenciasPcmso = ['GHE sem matriz PCMSO'];
+                temExame = false;
+                dataExame = null;
+                vencExame = null;
+            }
+        } else {
             // ==============================================================
             // EXAMES COMPLEMENTARES ESPECÍFICOS DO CATÁLOGO
             // (Audiometria, ECG, Espirometria, Acuidade, RX Coluna, RX Tórax, Glicose, Hemograma, IgE Abelha)

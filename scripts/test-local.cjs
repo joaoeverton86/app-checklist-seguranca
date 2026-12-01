@@ -13,6 +13,7 @@ const testes = [
     'dashboard/tests/anexos_autorizados_cliente.test.cjs',
     'dashboard/tests/pastas_drive_cliente.test.cjs',
     'dashboard/tests/consulta_mensal_pcmso.test.cjs',
+    'dashboard/tests/matriz_geral_falso_ok.test.cjs',
     'dashboard/tests/frentes_efetivo_ddsma.test.cjs',
     'dashboard/tests/pdf_efetivo_recortes.test.cjs',
     'dashboard/tests/certificado_conteudo_obrigatorio.test.cjs',

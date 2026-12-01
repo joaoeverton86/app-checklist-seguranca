@@ -1769,7 +1769,25 @@ async function carregarConfiguracoesSistema() {
         linhas.forEach(l => { porId[l.id] = l.valor; });
 
         if (porId.empresa_info) Object.assign(EMPRESA_INFO, porId.empresa_info);
-        if (porId.cronograma_defaults) Object.assign(CRONOGRAMA_DEFAULTS_SESSAO, porId.cronograma_defaults);
+        if (porId.cronograma_defaults) {
+            const cfgDefaults = typeof sanitizarCronogramaDefaultsSessao === 'function'
+                ? sanitizarCronogramaDefaultsSessao(porId.cronograma_defaults)
+                : (() => {
+                    const copia = { ...porId.cronograma_defaults };
+                    const n = String(copia.instrutor_nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+                    const r = String(copia.instrutor_registro || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+                    if (n.includes('MARIA GESSICA') || n.includes('GESSICA DA SILVA ROQUE') || /(?:^|\D)15760(?:\D|$)/.test(r)) {
+                        copia.instrutor_nome = 'SILVANO DEODATO DOS SANTOS';
+                        copia.instrutor_qualificacao = 'TEC. SEG. TRABALHO';
+                        copia.instrutor_registro = '0074058/MG';
+                    }
+                    return copia;
+                })();
+            Object.assign(CRONOGRAMA_DEFAULTS_SESSAO, cfgDefaults);
+        }
+        if (porId.treinamentos_profissionais_config && typeof hidratarTreinProfissionaisDeObjeto === 'function') {
+            hidratarTreinProfissionaisDeObjeto(porId.treinamentos_profissionais_config);
+        }
         if (porId.contrato_inicio) Object.assign(ACIDENTES_MES_INICIO_CONTRATO, porId.contrato_inicio);
         if (porId.psico_limiares) {
             if (typeof porId.psico_limiares.risco_critico === 'number') PSICO_LIMIAR_RISCO_CRITICO = porId.psico_limiares.risco_critico;
@@ -2543,7 +2561,10 @@ function abrirFormTreinamentoBrigada(matricula) {
         document.getElementById('brigadaTreinForm_data').value = hojeStr;
         document.getElementById('brigadaTreinForm_meses').value = mesesPadrao;
         document.getElementById('brigadaTreinForm_carga').value = cargaPadrao;
-        document.getElementById('brigadaTreinForm_instrutor').value = 'SILVANO DEODATO DOS SANTOS';
+        const defaultsBrigada = typeof resolverInstrutorPadraoNovoDocumento === 'function'
+            ? resolverInstrutorPadraoNovoDocumento()
+            : CRONOGRAMA_DEFAULTS_SESSAO;
+        document.getElementById('brigadaTreinForm_instrutor').value = defaultsBrigada?.instrutor_nome || 'SILVANO DEODATO DOS SANTOS';
         document.getElementById('brigadaTreinForm_local').value = 'Canteiro de Obras / Frente';
         document.getElementById('brigadaTreinForm_turma').value = '';
         document.getElementById('brigadaTreinForm_obs').value = 'Treinamento de Brigada de Incêndio (NR-23)';

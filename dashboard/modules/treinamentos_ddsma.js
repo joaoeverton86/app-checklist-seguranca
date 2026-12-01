@@ -342,7 +342,7 @@ async function loadTreinamentosData() {
 // showDbPage - se o gráfico foi criado com o canvas escondido em outra aba, sem isso
 // ficaria em branco pra sempre).
 function showTreinSubtab(tab) {
-    ['visao', 'lancar', 'cronograma', 'equipes', 'registro', 'kits', 'historico', 'catalogo', 'relatorio', 'pat', 'regras', 'gaps'].forEach(t => {
+    ['visao', 'lancar', 'cronograma', 'equipes', 'registro', 'kits', 'historico', 'catalogo', 'relatorio', 'pat', 'regras', 'gaps', 'config'].forEach(t => {
         const content = document.getElementById('treinSubtab-' + t);
         const btn = document.getElementById('treinSubtabBtn-' + t);
         if (content) content.style.display = (t === tab) ? 'block' : 'none';
@@ -389,6 +389,7 @@ function showTreinSubtab(tab) {
     // de aba.
     if (tab === 'registro') { popularFiltroAnoRegistroLote(); }
     if (tab === 'kits') { inicializarKitsTab(); }
+    if (tab === 'config' && typeof inicializarTreinConfigTab === 'function') { inicializarTreinConfigTab(); }
 }
 
 // Abas da página DDSMA (Visão Geral / Lançar DDS / Calendário de Temas /
@@ -2408,14 +2409,60 @@ function frentesAtivasDds() {
     return Array.from(todas).filter(f => (config.has(f) ? config.get(f) : true)).sort();
 }
 
-var CRONOGRAMA_DEFAULTS_SESSAO = {
+var CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE = {
     instrutor_nome: 'SILVANO DEODATO DOS SANTOS',
     instrutor_qualificacao: 'TEC. SEG. TRABALHO',
-    instrutor_registro: '0074058/MG',
+    instrutor_registro: '0074058/MG'
+};
+
+var CRONOGRAMA_DEFAULTS_SESSAO = {
+    instrutor_nome: CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE.instrutor_nome,
+    instrutor_qualificacao: CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE.instrutor_qualificacao,
+    instrutor_registro: CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE.instrutor_registro,
     responsavel_tecnico_nome: 'JOÃO EVERTON DE SOUZA LIMEIRA',
     responsavel_tecnico_qualificacao: 'ENG. SEG. TRABALHO',
     responsavel_tecnico_registro: 'CREA: 0522078320'
 };
+
+function ehInstrutorLegadoInativo(nome, registro) {
+    const n = String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+    const r = String(registro || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+    return n.includes('MARIA GESSICA') || n.includes('GESSICA DA SILVA ROQUE') || /(?:^|\D)15760(?:\D|$)/.test(r);
+}
+
+function sanitizarCronogramaDefaultsSessao(origem) {
+    const base = (origem && typeof origem === 'object' && !Array.isArray(origem)) ? { ...origem } : {};
+    if (ehInstrutorLegadoInativo(base.instrutor_nome, base.instrutor_registro)) {
+        base.instrutor_nome = CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE.instrutor_nome;
+        base.instrutor_qualificacao = CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE.instrutor_qualificacao;
+        base.instrutor_registro = CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE.instrutor_registro;
+    }
+    return base;
+}
+
+function resolverInstrutorPadraoNovoDocumento() {
+    const defaultsLimpos = sanitizarCronogramaDefaultsSessao(CRONOGRAMA_DEFAULTS_SESSAO);
+    const cadAtivos = typeof obterPadroesTreinProfissionaisAtivos === 'function'
+        ? obterPadroesTreinProfissionaisAtivos()
+        : null;
+    const profSst = cadAtivos?.instrutor_sst && !ehInstrutorLegadoInativo(cadAtivos.instrutor_sst.nome, cadAtivos.instrutor_sst.registro)
+        ? cadAtivos.instrutor_sst
+        : null;
+    const profResp = cadAtivos?.responsavel_tecnico || null;
+    const padraoSst = !profSst && typeof obterPresetAssinatura1Salvo === 'function'
+        ? obterPresetAssinatura1Salvo('instrutor_sst')
+        : null;
+    const usarPreset = padraoSst && !ehInstrutorLegadoInativo(padraoSst.nome, padraoSst.registro);
+    return {
+        ...defaultsLimpos,
+        instrutor_nome: (profSst && profSst.nome) || (usarPreset && padraoSst.nome) || defaultsLimpos.instrutor_nome || CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE.instrutor_nome,
+        instrutor_qualificacao: (profSst && profSst.qualificacao) || (usarPreset && padraoSst.qualificacao) || defaultsLimpos.instrutor_qualificacao || CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE.instrutor_qualificacao,
+        instrutor_registro: (profSst && profSst.registro) || (usarPreset && padraoSst.registro) || defaultsLimpos.instrutor_registro || CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE.instrutor_registro,
+        responsavel_tecnico_nome: (profResp && profResp.nome) || defaultsLimpos.responsavel_tecnico_nome,
+        responsavel_tecnico_qualificacao: (profResp && profResp.qualificacao) || defaultsLimpos.responsavel_tecnico_qualificacao,
+        responsavel_tecnico_registro: (profResp && profResp.registro) || defaultsLimpos.responsavel_tecnico_registro
+    };
+}
 
 // Leva pra aba "Lançar Treinamento" já com treinamento/data/equipe pré-preenchidos a
 // partir do item do cronograma (equipe derivada ao vivo da frente, mesmo padrão de
@@ -2478,11 +2525,12 @@ async function gerarListasCronogramaMes() {
 
     const combinacoes = [];
     itens.forEach(c => frentes.forEach(frente => combinacoes.push({ c, frente })));
+    const defaultsLote = resolverInstrutorPadraoNovoDocumento();
 
     const folhas = combinacoes.map(({ c, frente }, i) => {
         const cat = catalogoPorId.get(c.treinamento_cod);
         const sessaoRows = equipeDaFrente(frente);
-        const campos = { ...CRONOGRAMA_DEFAULTS_SESSAO, hora_inicio: c.horario || null, local_realizacao: c.local || null, encarregado_responsavel: frente };
+        const campos = { ...defaultsLote, hora_inicio: c.horario || null, local_realizacao: c.local || null, encarregado_responsavel: frente };
         const folha = construirFolhaRegistroTreinamento(sessaoRows, campos, c.treinamento_cod, cat, c.data_prevista);
         registrarEmissaoDocumento('registro_treinamento', `${cat ? cat.nome : c.treinamento_cod} — ${formatSimpleDate(c.data_prevista)} — ${frente}`);
         return i < combinacoes.length - 1 ? `<div class="quebra-pagina">${folha}</div>` : folha;
@@ -5929,12 +5977,13 @@ function carregarSessaoRegistro() {
     document.getElementById('registroForm_local').value = base.local_realizacao || '';
     document.getElementById('registroForm_encResponsavel').value =
         base.encarregado_responsavel || (respFiltro && respFiltro !== REGISTRO_SEM_ENCARREGADO ? respFiltro : '');
-    document.getElementById('registroForm_instrutorNome').value = base.instrutor_nome || 'SILVANO DEODATO DOS SANTOS';
-    document.getElementById('registroForm_instrutorQualificacao').value = base.instrutor_qualificacao || 'TEC. SEG. TRABALHO';
-    document.getElementById('registroForm_instrutorRegistro').value = base.instrutor_registro || '0074058/MG';
-    document.getElementById('registroForm_respTecnicoNome').value = base.responsavel_tecnico_nome || 'JOÃO EVERTON DE SOUZA LIMEIRA';
-    document.getElementById('registroForm_respTecnicoQualificacao').value = base.responsavel_tecnico_qualificacao || 'ENG. SEG. TRABALHO';
-    document.getElementById('registroForm_respTecnicoRegistro').value = base.responsavel_tecnico_registro || 'CREA: 0522078320';
+    const defaultsHistorico = sanitizarCronogramaDefaultsSessao(CRONOGRAMA_DEFAULTS_SESSAO);
+    document.getElementById('registroForm_instrutorNome').value = base.instrutor_nome || defaultsHistorico.instrutor_nome || 'SILVANO DEODATO DOS SANTOS';
+    document.getElementById('registroForm_instrutorQualificacao').value = base.instrutor_qualificacao || defaultsHistorico.instrutor_qualificacao || 'TEC. SEG. TRABALHO';
+    document.getElementById('registroForm_instrutorRegistro').value = base.instrutor_registro || defaultsHistorico.instrutor_registro || '0074058/MG';
+    document.getElementById('registroForm_respTecnicoNome').value = base.responsavel_tecnico_nome || defaultsHistorico.responsavel_tecnico_nome || 'JOÃO EVERTON DE SOUZA LIMEIRA';
+    document.getElementById('registroForm_respTecnicoQualificacao').value = base.responsavel_tecnico_qualificacao || defaultsHistorico.responsavel_tecnico_qualificacao || 'ENG. SEG. TRABALHO';
+    document.getElementById('registroForm_respTecnicoRegistro').value = base.responsavel_tecnico_registro || defaultsHistorico.responsavel_tecnico_registro || 'CREA: 0522078320';
 
     const prevObjEl = document.getElementById('registroTemaObjetivoPreview');
     const prevContEl = document.getElementById('registroTemaConteudoPreview');
@@ -5986,12 +6035,13 @@ function carregarSessaoNovaRegistro() {
     document.getElementById('registroForm_horaTermino').value = '';
     document.getElementById('registroForm_local').value = '';
     document.getElementById('registroForm_encResponsavel').value = responsavel || '';
-    document.getElementById('registroForm_instrutorNome').value = 'SILVANO DEODATO DOS SANTOS';
-    document.getElementById('registroForm_instrutorQualificacao').value = 'TEC. SEG. TRABALHO';
-    document.getElementById('registroForm_instrutorRegistro').value = '0074058/MG';
-    document.getElementById('registroForm_respTecnicoNome').value = 'JOÃO EVERTON DE SOUZA LIMEIRA';
-    document.getElementById('registroForm_respTecnicoQualificacao').value = 'ENG. SEG. TRABALHO';
-    document.getElementById('registroForm_respTecnicoRegistro').value = 'CREA: 0522078320';
+    const defaultsNovaSessao = resolverInstrutorPadraoNovoDocumento();
+    document.getElementById('registroForm_instrutorNome').value = defaultsNovaSessao.instrutor_nome;
+    document.getElementById('registroForm_instrutorQualificacao').value = defaultsNovaSessao.instrutor_qualificacao;
+    document.getElementById('registroForm_instrutorRegistro').value = defaultsNovaSessao.instrutor_registro;
+    document.getElementById('registroForm_respTecnicoNome').value = defaultsNovaSessao.responsavel_tecnico_nome || 'JOÃO EVERTON DE SOUZA LIMEIRA';
+    document.getElementById('registroForm_respTecnicoQualificacao').value = defaultsNovaSessao.responsavel_tecnico_qualificacao || 'ENG. SEG. TRABALHO';
+    document.getElementById('registroForm_respTecnicoRegistro').value = defaultsNovaSessao.responsavel_tecnico_registro || 'CREA: 0522078320';
 
     const prevObjEl = document.getElementById('registroTemaObjetivoPreview');
     const prevContEl = document.getElementById('registroTemaConteudoPreview');
@@ -6330,8 +6380,19 @@ function kitsLerPadroesAssinatura1() {
     } catch (e) { return {}; }
 }
 
+function kitsEhInstrutorLegadoInativo(nome, registro) {
+    if (typeof ehInstrutorLegadoInativo === 'function') return ehInstrutorLegadoInativo(nome, registro);
+    const n = String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+    const r = String(registro || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+    return n.includes('MARIA GESSICA') || n.includes('GESSICA DA SILVA ROQUE') || /(?:^|\D)15760(?:\D|$)/.test(r);
+}
+
 function obterPresetAssinatura1Salvo(tipo) {
-    const defaults = CRONOGRAMA_DEFAULTS_SESSAO;
+    const defaultsBruto = CRONOGRAMA_DEFAULTS_SESSAO || {};
+    const defaultsLegado = kitsEhInstrutorLegadoInativo(defaultsBruto.instrutor_nome, defaultsBruto.instrutor_registro);
+    const defaults = defaultsLegado
+        ? { instrutor_nome: 'SILVANO DEODATO DOS SANTOS', instrutor_qualificacao: 'TEC. SEG. TRABALHO', instrutor_registro: '0074058/MG' }
+        : defaultsBruto;
     const base = tipo === 'eng_eletricista'
         ? { nome: '', qualificacao: 'ENGENHEIRO ELETRICISTA', registro: 'CREA: ' }
         : { nome: defaults.instrutor_nome || 'SILVANO DEODATO DOS SANTOS',
@@ -6340,6 +6401,9 @@ function obterPresetAssinatura1Salvo(tipo) {
     let salvo = kitsLerPadroesAssinatura1()[tipo];
     if (!salvo && tipo === 'eng_eletricista') {
         try { salvo = JSON.parse(localStorage.getItem('cop_kits_eng_eletricista_padrao') || 'null'); } catch (e) {}
+    }
+    if (salvo && kitsEhInstrutorLegadoInativo(salvo.nome, salvo.registro)) {
+        return base;
     }
     for (const campo of ['nome', 'qualificacao', 'registro']) {
         if (salvo && typeof salvo[campo] === 'string') base[campo] = salvo[campo];
@@ -6439,6 +6503,7 @@ async function carregarPresetsAssinatura1KitsDaNuvem() {
             for (const tipo of ['instrutor_sst', 'instrutor_altura', 'eng_eletricista']) {
                 const perfil = remoto[tipo];
                 if (!perfil || typeof perfil !== 'object' || Array.isArray(perfil)) continue;
+                if (kitsEhInstrutorLegadoInativo(perfil.nome, perfil.registro)) continue;
                 const valores = Object.fromEntries(campos.filter(([campo]) => typeof perfil[campo] === 'string').map(([campo]) => [campo, perfil[campo]]));
                 if (!Object.keys(valores).length) continue;
                 mesclado[tipo] = { ...mesclado[tipo], ...valores };
@@ -14275,6 +14340,9 @@ var excluirRegraTrein = excluirRegraRecomendacao;
         if (typeof resolverFrenteDds === 'function') window.resolverFrenteDds = resolverFrenteDds;
         if (typeof frentesAtivasDds === 'function') window.frentesAtivasDds = frentesAtivasDds;
         if (typeof lancarPresencaDoCronograma === 'function') window.lancarPresencaDoCronograma = lancarPresencaDoCronograma;
+        if (typeof ehInstrutorLegadoInativo === 'function') window.ehInstrutorLegadoInativo = ehInstrutorLegadoInativo;
+        if (typeof sanitizarCronogramaDefaultsSessao === 'function') window.sanitizarCronogramaDefaultsSessao = sanitizarCronogramaDefaultsSessao;
+        if (typeof resolverInstrutorPadraoNovoDocumento === 'function') window.resolverInstrutorPadraoNovoDocumento = resolverInstrutorPadraoNovoDocumento;
         if (typeof gerarListasCronogramaMes === 'function') window.gerarListasCronogramaMes = gerarListasCronogramaMes;
         if (typeof abrirFormLancarTreinamento === 'function') window.abrirFormLancarTreinamento = abrirFormLancarTreinamento;
         if (typeof fecharFormLancarTreinamento === 'function') window.fecharFormLancarTreinamento = fecharFormLancarTreinamento;

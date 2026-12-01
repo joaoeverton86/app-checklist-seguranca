@@ -1075,6 +1075,7 @@
                         <button id="treinSubtabBtn-pat" class="db-filter-btn" onclick="showTreinSubtab('pat')">📅 Plano Anual (PAT)</button>
                         <button id="treinSubtabBtn-regras" class="db-filter-btn" onclick="showTreinSubtab('regras')">⚙️ Regras de Recomendação</button>
                         <button id="treinSubtabBtn-gaps" class="db-filter-btn" onclick="showTreinSubtab('gaps')">🎯 Diagnóstico de Gaps</button>
+                        <button id="treinSubtabBtn-config" class="db-filter-btn" onclick="showTreinSubtab('config')">⚙️ Configurações</button>
                     </div>
                 </div>
 
@@ -2619,6 +2620,99 @@
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                </div>
+
+                <div id="treinSubtab-config" style="display:none;">
+                    <div class="db-chart-card" style="margin-bottom: 16px;">
+                        <div class="db-chart-title">⚙️ Padrões Ativos para Novos Documentos de Treinamento</div>
+                        <p style="font-size: 12px; color: var(--text-light); margin-bottom: 12px; line-height: 1.45;">
+                            Escolha abaixo quais profissionais <strong>ativos</strong> entram automaticamente nos <strong>novos documentos</strong> (Lote do Cronograma, Nova Sessão de Registro, Kits/Certificados e Brigada). Profissionais marcados como <em>Inativo (Histórico)</em> continuam salvos no cadastro da obra, mas nunca aparecem nos novos documentos.
+                        </p>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; font-size: 12.5px;">
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">👷 Instrutor SST Padrão (Lote / Registro / Kits)</label>
+                                <select id="treinCfgPadrao_instrutor_sst" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;"></select>
+                            </div>
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">🧗 Instrutor Altura (NR-35)</label>
+                                <select id="treinCfgPadrao_instrutor_altura" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;"></select>
+                            </div>
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">⚡ Eng. Eletricista / Instrutor (NR-10)</label>
+                                <select id="treinCfgPadrao_eng_eletricista" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;"></select>
+                            </div>
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">🛡️ Responsável Técnico SST (2ª Assinatura)</label>
+                                <select id="treinCfgPadrao_responsavel_tecnico" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;"></select>
+                            </div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap;">
+                            <button type="button" class="db-apply-btn" onclick="salvarPadroesTreinProfissionais()">💾 Salvar Padrões dos Novos Documentos</button>
+                            <span id="treinCfgPadroesStatus" style="font-size: 12px; color: var(--text-light);"></span>
+                        </div>
+                    </div>
+
+                    <div class="db-chart-card" style="margin-bottom: 16px;">
+                        <div class="db-chart-title" id="treinCfgFormTitulo">➕ Cadastrar Novo Profissional (Instrutor / Responsável Técnico)</div>
+                        <p style="font-size: 12px; color: var(--text-light); margin-bottom: 12px;">
+                            Cadastre técnicos de segurança, instrutores habilitados e responsáveis técnicos. Quando houver troca na equipe, edite ou marque o profissional anterior como <strong>Inativo (Histórico)</strong> para preservar o histórico da obra sem apagar registros antigos.
+                        </p>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; font-size: 12.5px;">
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">Nome Completo *</label>
+                                <input type="text" id="treinCfgProfNome" placeholder="Nome exato conforme documento" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+                            </div>
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">Qualificação / Cargo</label>
+                                <input type="text" id="treinCfgProfQualificacao" placeholder="Ex: TEC. SEG. TRABALHO / ENG. SEG. TRABALHO" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+                            </div>
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">Registro Profissional (MTE / CREA)</label>
+                                <input type="text" id="treinCfgProfRegistro" placeholder="Ex: MTE: 0074058/MG ou CREA: 0522078320" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+                            </div>
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">Papel Principal</label>
+                                <select id="treinCfgProfPapel" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+                                    <option value="instrutor_sst">Instrutor SST (Téc. Seg. Trabalho)</option>
+                                    <option value="instrutor_altura">Instrutor Altura (NR-35)</option>
+                                    <option value="eng_eletricista">Eng. Eletricista / Instrutor (NR-10)</option>
+                                    <option value="responsavel_tecnico">Responsável Técnico SST (Eng. Seg.)</option>
+                                    <option value="outro">Outro Profissional / Instrutor</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">Situação na Obra</label>
+                                <select id="treinCfgProfAtivo" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+                                    <option value="true">Ativo (pode entrar em novos documentos)</option>
+                                    <option value="false">Inativo (somente histórico da obra)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">Período / Observação (opcional)</label>
+                                <input type="text" id="treinCfgProfObs" placeholder="Ex: Atuação desde 11/2026" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+                            </div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap;">
+                            <button type="button" class="db-apply-btn" onclick="salvarProfissionalTrein()">💾 Salvar Cadastro</button>
+                            <button type="button" id="treinCfgBtnCancelarEdicao" class="db-clear-btn" style="display:none;" onclick="limparFormProfissionalTrein()">✕ Cancelar Edição</button>
+                            <span id="treinCfgProfStatus" style="font-size: 12px; color: var(--text-light);"></span>
+                        </div>
+                    </div>
+
+                    <div class="db-chart-card">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+                            <div>
+                                <div class="db-chart-title" style="margin-bottom: 2px;">👥 Histórico de Instrutores e Responsáveis Cadastrados</div>
+                                <div id="treinCfgProfissionaisContagem" style="font-size: 11.5px; color: var(--text-light);"></div>
+                            </div>
+                            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                <button type="button" class="db-clear-btn" style="padding: 4px 10px; font-size: 11.5px;" onclick="filtrarProfissionaisTreinStatus('todos')">Todos</button>
+                                <button type="button" class="db-clear-btn" style="padding: 4px 10px; font-size: 11.5px;" onclick="filtrarProfissionaisTreinStatus('ativos')">Somente Ativos</button>
+                                <button type="button" class="db-clear-btn" style="padding: 4px 10px; font-size: 11.5px;" onclick="filtrarProfissionaisTreinStatus('inativos')">Inativos (Histórico)</button>
+                            </div>
+                        </div>
+                        <div id="treinCfgProfissionaisLista" class="db-list"></div>
                     </div>
                 </div>
 
@@ -10576,8 +10670,9 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="../data.js?v=295"></script>
     <script src="logo_cop_base64.js?v=295"></script>
-    <script src="dashboard.js?v=303.16"></script>
-    <script src="modules/treinamentos_ddsma.js?v=303.14"></script>
+    <script src="dashboard.js?v=303.18"></script>
+    <script src="modules/treinamentos_ddsma.js?v=303.16"></script>
+    <script src="modules/treinamentos_profissionais.js?v=1"></script>
     <script src="modules/kits_admissionais.js?v=4"></script>
     <script src="modules/efetivo_ferias.js?v=303"></script>
     <script src="modules/ghe_os.js?v=303.6"></script>
@@ -10592,7 +10687,7 @@
     <script src="modules/epi_estoque.js?v=303.4"></script>
     <script src="modules/ambiental_compras_hht.js?v=303.6"></script>
     <script src="modules/apr_cipa.js?v=299"></script>
-    <script src="modules/documentos_brigada.js?v=295.1"></script>
+    <script src="modules/documentos_brigada.js?v=295.3"></script>
     <script src="modules/ergonomia_periculosidade_pgr.js?v=296.1"></script>
     <script src="modules/gerador_prompts.js?v=299"></script>
     <script src="modules/gestao_de_condutores_cnh.js?v=301.8"></script>

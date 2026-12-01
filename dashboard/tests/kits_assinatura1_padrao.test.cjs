@@ -121,9 +121,155 @@ test('abertura de Kits retenta após falha ou vazio pré-login sem duplicar busc
     }
 });
 
+test('saneamento bloqueia instrutor legado inativo em novos documentos e configurações, preservando histórico', async () => {
+    const { ctx, storage } = fixture();
+    const helpers = source.slice(source.indexOf('var CRONOGRAMA_INSTRUTOR_PADRAO_VIGENTE'), source.indexOf('function lancarPresencaDoCronograma('));
+    vm.runInContext(helpers, ctx);
+
+    // 1. Defaults vindos do banco (configuracoes_sistema.cronograma_defaults) com Maria Gessica
+    const brigadaSource = fs.readFileSync('dashboard/modules/documentos_brigada.js', 'utf8');
+    const cfgCode = brigadaSource.slice(brigadaSource.indexOf('var configuracoesSistemaCarregadas'), brigadaSource.indexOf('function renderConfigGeral()'));
+    const cfgCtx = vm.createContext({
+        EMPRESA_INFO: {},
+        CRONOGRAMA_DEFAULTS_SESSAO: {
+            instrutor_nome: 'SILVANO DEODATO DOS SANTOS',
+            instrutor_qualificacao: 'TEC. SEG. TRABALHO',
+            instrutor_registro: '0074058/MG',
+            responsavel_tecnico_nome: 'JOÃO EVERTON DE SOUZA LIMEIRA',
+            responsavel_tecnico_qualificacao: 'ENG. SEG. TRABALHO',
+            responsavel_tecnico_registro: 'CREA: 0522078320'
+        },
+        ACIDENTES_MES_INICIO_CONTRATO: {},
+        BRIGADA_PARAMETROS: {},
+        sanitizarCronogramaDefaultsSessao: ctx.sanitizarCronogramaDefaultsSessao,
+        iniciarAutoRefresh() {},
+        document: { getElementById: () => null },
+        localStorage: { setItem() {} },
+        supabaseFetch: async () => [{
+            id: 'cronograma_defaults',
+            valor: {
+                instrutor_nome: 'MARIA GESSICA DA SILVA ROQUE',
+                instrutor_qualificacao: 'TEC. SEG. TRABALHO',
+                instrutor_registro: 'MTE: 15760/PE',
+                responsavel_tecnico_nome: 'ENG. RESPONSÁVEL ATUAL',
+                responsavel_tecnico_registro: 'CREA: 999999'
+            }
+        }]
+    });
+    vm.runInContext(cfgCode, cfgCtx);
+    await cfgCtx.carregarConfiguracoesSistema();
+    assert.equal(cfgCtx.CRONOGRAMA_DEFAULTS_SESSAO.instrutor_nome, 'SILVANO DEODATO DOS SANTOS');
+    assert.equal(cfgCtx.CRONOGRAMA_DEFAULTS_SESSAO.instrutor_registro, '0074058/MG');
+    assert.equal(cfgCtx.CRONOGRAMA_DEFAULTS_SESSAO.responsavel_tecnico_nome, 'ENG. RESPONSÁVEL ATUAL');
+
+    // 2. Preset em localStorage ou nuvem com Maria Gessica é ignorado para novos documentos
+    storage.set('cop_kits_assinatura1_padroes', JSON.stringify({
+        instrutor_sst: { nome: 'MARIA GESSICA DA SILVA ROQUE', qualificacao: 'TEC. SEG. TRABALHO', registro: 'MTE: 15760/PE' }
+    }));
+    const sst = ctx.obterPresetAssinatura1Salvo('instrutor_sst');
+    assert.equal(sst.nome, 'SILVANO DEODATO DOS SANTOS');
+    assert.equal(sst.registro, '0074058/MG');
+
+    // 3. resolverInstrutorPadraoNovoDocumento (usado no Lote do Cronograma e Nova Sessão)
+    ctx.CRONOGRAMA_DEFAULTS_SESSAO.instrutor_nome = 'MARIA GÉSSICA DA SILVA ROQUE';
+    ctx.CRONOGRAMA_DEFAULTS_SESSAO.instrutor_registro = '15760/PE';
+    const lotePadrao = ctx.resolverInstrutorPadraoNovoDocumento();
+    assert.equal(lotePadrao.instrutor_nome, 'SILVANO DEODATO DOS SANTOS');
+    assert.equal(lotePadrao.instrutor_registro, '0074058/MG');
+
+    // 4. Novo instrutor ativo salvo no preset SST é respeitado no Lote do Cronograma
+    storage.set('cop_kits_assinatura1_padroes', JSON.stringify({
+        instrutor_sst: { nome: 'NOVO TÉCNICO ATIVO', qualificacao: 'TEC. SEG. TRABALHO', registro: 'MTE: 98765/PE' }
+    }));
+    const lotePersonalizado = ctx.resolverInstrutorPadraoNovoDocumento();
+    assert.equal(lotePersonalizado.instrutor_nome, 'NOVO TÉCNICO ATIVO');
+    assert.equal(lotePersonalizado.instrutor_registro, 'MTE: 98765/PE');
+
+    // 5. Sessão histórica já gravada no banco preserva o instrutor original (base.instrutor_nome)
+    const selHist = source.slice(source.indexOf("document.getElementById('registroForm_instrutorNome').value = base.instrutor_nome"), source.indexOf("document.getElementById('registroForm_respTecnicoNome').value = base.responsavel_tecnico_nome"));
+    assert.match(selHist, /base\.instrutor_nome \|\| defaultsHistorico\.instrutor_nome/);
+});
+
+test('cadastro de profissionais em Treinamentos preserva histórico, permite editar nome e aplica padrões ativos nos novos documentos', async () => {
+    const profSource = fs.readFileSync('dashboard/modules/treinamentos_profissionais.js', 'utf8');
+    const storage = new Map();
+    const upserts = [];
+    const els = {};
+    for (const id of [
+        'treinCfgProfNome', 'treinCfgProfQualificacao', 'treinCfgProfRegistro',
+        'treinCfgProfPapel', 'treinCfgProfObs', 'treinCfgProfAtivo',
+        'treinCfgFormTitulo', 'treinCfgBtnCancelarEdicao', 'treinCfgProfStatus',
+        'treinCfgPadroesStatus', 'treinCfgProfissionaisLista', 'treinCfgProfissionaisContagem',
+        'treinCfgPadrao_instrutor_sst', 'treinCfgPadrao_instrutor_altura',
+        'treinCfgPadrao_eng_eletricista', 'treinCfgPadrao_responsavel_tecnico'
+    ]) {
+        els[id] = { value: '', textContent: '', innerHTML: '', style: {}, focus() {} };
+    }
+    const ctx = vm.createContext({
+        window: {},
+        document: { getElementById: id => els[id] || null },
+        localStorage: { getItem: k => storage.get(k) || null, setItem: (k, v) => storage.set(k, v) },
+        supabaseUpsert: async (table, rows) => { upserts.push({ table, rows }); },
+        supabaseFetch: async () => [],
+        usuarioDashboardAtual: () => 'joao',
+        CRONOGRAMA_DEFAULTS_SESSAO: {
+            instrutor_nome: 'SILVANO DEODATO DOS SANTOS',
+            instrutor_qualificacao: 'TEC. SEG. TRABALHO',
+            instrutor_registro: '0074058/MG',
+            responsavel_tecnico_nome: 'JOÃO EVERTON DE SOUZA LIMEIRA',
+            responsavel_tecnico_qualificacao: 'ENG. SEG. TRABALHO',
+            responsavel_tecnico_registro: 'CREA: 0522078320'
+        }
+    });
+    ctx.window = ctx;
+    vm.runInContext(profSource, ctx);
+
+    // 1. Cadastra técnico com nome exato informado pelo usuário
+    els.treinCfgProfNome.value = 'SILVANO DEODATO CORREIA';
+    els.treinCfgProfQualificacao.value = 'TEC. SEG. TRABALHO';
+    els.treinCfgProfRegistro.value = 'MTE: 0074058/MG';
+    els.treinCfgProfPapel.value = 'instrutor_sst';
+    els.treinCfgProfAtivo.value = 'true';
+    await ctx.salvarProfissionalTrein();
+
+    const salvo1 = JSON.parse(storage.get('cop_treinamentos_profissionais_config'));
+    const novoProf = salvo1.profissionais.find(p => p.nome === 'SILVANO DEODATO CORREIA');
+    assert.ok(novoProf && novoProf.ativo === true);
+
+    // 2. Define como padrão de Instrutor SST e salva padrões
+    els.treinCfgPadrao_instrutor_sst.value = novoProf.id;
+    await ctx.salvarPadroesTreinProfissionais();
+    assert.equal(ctx.CRONOGRAMA_DEFAULTS_SESSAO.instrutor_nome, 'SILVANO DEODATO CORREIA');
+    assert.equal(ctx.CRONOGRAMA_DEFAULTS_SESSAO.instrutor_registro, 'MTE: 0074058/MG');
+    const kitsSalvo = JSON.parse(storage.get('cop_kits_assinatura1_padroes'));
+    assert.equal(kitsSalvo.instrutor_sst.nome, 'SILVANO DEODATO CORREIA');
+    assert.ok(upserts.some(u => u.rows.some(r => r.id === 'treinamentos_profissionais_config')));
+    assert.ok(upserts.some(u => u.rows.some(r => r.id === 'cronograma_defaults')));
+
+    // 3. Tentar cadastrar Maria Gessica como ativa força status Inativo (Histórico) e nunca entra como padrão
+    els.treinCfgProfNome.value = 'MARIA GESSICA DA SILVA ROQUE';
+    els.treinCfgProfQualificacao.value = 'TEC. SEG. TRABALHO';
+    els.treinCfgProfRegistro.value = 'MTE: 15760/PE';
+    els.treinCfgProfPapel.value = 'instrutor_sst';
+    els.treinCfgProfAtivo.value = 'true';
+    await ctx.salvarProfissionalTrein();
+    const salvo2 = JSON.parse(storage.get('cop_treinamentos_profissionais_config'));
+    const maria = salvo2.profissionais.find(p => /MARIA GESSICA/i.test(p.nome));
+    assert.ok(maria, 'Cadastro histórico deve ser preservado');
+    assert.equal(maria.ativo, false, 'Maria Gessica não pode ficar ativa para novos documentos');
+
+    // 4. Inativar profissional ativo preserva cadastro no histórico e remove dos padrões de novos documentos
+    await ctx.alternarStatusProfissionalTrein(novoProf.id);
+    const salvo3 = JSON.parse(storage.get('cop_treinamentos_profissionais_config'));
+    const inativado = salvo3.profissionais.find(p => p.id === novoProf.id);
+    assert.ok(inativado && inativado.ativo === false);
+    assert.equal(salvo3.padroes.instrutor_sst, '');
+});
+
 test('HTML usa novos recursos e handlers, núcleo mantém funções alinhadas', () => {
     const html=fs.readFileSync('dashboard/index.html','utf8');
-    for (const recurso of ['dashboard.js?v=303.16','treinamentos_ddsma.js?v=303.14','documentos_brigada.js?v=295.1','ergonomia_periculosidade_pgr.js?v=296.1']) assert.ok(html.includes(recurso));
+    for (const recurso of ['dashboard.js?v=303.18','treinamentos_ddsma.js?v=303.16','treinamentos_profissionais.js?v=1','documentos_brigada.js?v=295.3','ergonomia_periculosidade_pgr.js?v=296.1']) assert.ok(html.includes(recurso));
+    assert.ok(html.includes('id="treinSubtabBtn-config"') && html.includes('id="treinSubtab-config"'));
     const assinatura=html.slice(html.indexOf('id="kitsLabelAssinatura1"'),html.indexOf('id="kitsForm_instrutorRegistro"')+350);
     assert.doesNotMatch(assinatura,/Maria Gessica/i); assert.equal(html.split('oninput="kitsMarcarAssinatura1Editada()"').length-1,3);
     const core=fs.readFileSync('dashboard/dashboard.js','utf8');

@@ -105,7 +105,7 @@ test('presença no topo, drawer, script e estilos do modo escuro', () => {
     const botao = html.indexOf('id="btnBlocoAnotacoesTopo"');
     const banner = html.indexOf('id="bannerPendenciasDia"');
     const drawer = html.indexOf('id="blocoAnotacoesDrawer"');
-    const script = html.indexOf('src="modules/bloco_anotacoes.js?v=1"');
+    const script = html.indexOf('src="modules/bloco_anotacoes.js?v=2"');
     const nucleo = html.indexOf('src="dashboard.js');
     assert.ok(topbar !== -1 && topbar < sininho && sininho < botao && botao < banner);
     assert.ok(drawer !== -1 && script > drawer && script > nucleo);
@@ -848,4 +848,85 @@ test('trocar para C antes de B gravar persiste B e nao altera o editor de C', as
     assert.equal(nuvemB.conteudo, 'conteudo B');
     assert.equal(notaDoValor(mapa.get(chave), notaC.notaId), null);
     assert.equal(String(nuvem.get(chave) || '').includes('conteudo C'), false);
+});
+
+test('campo adapta transporte, preserva notas offline e separa a troca de matrícula', async () => {
+    const mapa = new Map();
+    let online = false;
+    let escrita = null;
+    const sandbox = { console, Date, Math, JSON, Object, Array, String, Number, Boolean, Map, Promise, encodeURIComponent, setTimeout, clearTimeout, setInterval, clearInterval };
+    sandbox.window = sandbox;
+    sandbox.localStorage = storageDe(mapa);
+    sandbox.localStorage.setItem('active_session', JSON.stringify({ nome: 'Ana', matricula: '10' }));
+    sandbox.supabaseFetch = async (tabela, opcoes) => {
+        assert.equal(tabela, 'configuracoes_sistema');
+        assert.equal(typeof opcoes.query, 'string');
+        if (!online) return { success: false, error: 'offline' };
+        if (opcoes.method === 'POST') {
+            escrita = opcoes;
+            return { success: true, data: opcoes.body };
+        }
+        return { success: true, data: [] };
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(raiz, 'bloco-anotacoes-mobile.js'), 'utf8'), sandbox);
+    vm.runInContext(codigo, sandbox);
+    const Core = sandbox.BlocoAnotacoesCore;
+    const adapter = sandbox.BlocoAnotacoesAmbiente;
+    const criar = () => Core.criarControlador({ storage: sandbox.localStorage,
+        getIdentidade: Core.obterIdentidadeDoPainel, supabaseFetch: adapter.buscar, supabaseUpsert: adapter.salvar });
+    const ctrl = criar();
+    const salvo = await ctrl.salvarCampos('minhas', null, { titulo: 'Campo offline', conteudo: 'Verificar proteção' });
+    assert.notEqual(salvo.status, 'nuvem');
+    assert.ok([...mapa.values()].some(v => v.includes('Campo offline')));
+    const recarregado = criar();
+    assert.equal(recarregado.estado('minhas').notas[0].titulo, 'Campo offline');
+    online = true;
+    await recarregado.hidratar('minhas');
+    assert.ok(escrita);
+    assert.equal(escrita.query, '?on_conflict=id');
+    assert.match(escrita.prefer, /resolution=merge-duplicates/);
+    assert.ok(JSON.stringify(escrita.body).includes('Campo offline'));
+    sandbox.localStorage.setItem('active_session', JSON.stringify({ nome: 'Bruno', matricula: '20' }));
+    recarregado.aoTrocarUsuario();
+    assert.equal(recarregado.estado('minhas').notas.length, 0);
+    sandbox.localStorage.removeItem('active_session');
+    await assert.rejects(adapter.buscar('configuracoes_sistema', '?id=eq.nota'), /Sessão/);
+});
+
+test('casca do campo inclui bloco e oferece seus recursos no cache offline', async () => {
+    const campo = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8');
+    assert.match(campo, /id="btnBlocoAnotacoesTopo"/);
+    assert.match(campo, /src="bloco-anotacoes-mobile.js\?v=1"/);
+    assert.ok(campo.indexOf('bloco-anotacoes-mobile.js?v=1') < campo.indexOf('dashboard/modules/bloco_anotacoes.js?v=2'));
+    const handlers = {};
+    const armazenados = [];
+    const cache = new Map();
+    let rede = true;
+    const contexto = {
+        URL, Promise,
+        self: { addEventListener: (nome, fn) => { handlers[nome] = fn; }, skipWaiting() {}, clients: { claim() {} } },
+        caches: {
+            open: async () => ({
+                addAll: async urls => { armazenados.push(...urls); urls.forEach(url => cache.set(url, { url })); },
+                add: async () => {}, put: async () => {}
+            }),
+            match: async req => cache.get(typeof req === 'string' ? req : '.' + new URL(req.url).pathname),
+            keys: async () => []
+        },
+        fetch: async () => { if (!rede) throw new Error('offline'); return { status: 200, clone() { return this; } }; }
+    };
+    vm.createContext(contexto);
+    vm.runInContext(fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8'), contexto);
+    let instalacao;
+    handlers.install({ waitUntil: p => { instalacao = p; } });
+    await instalacao;
+    rede = false;
+    for (const recurso of ['./bloco-anotacoes-mobile.js', './bloco-anotacoes.css', './dashboard/modules/bloco_anotacoes.js']) {
+        assert.ok(armazenados.includes(recurso));
+        let resposta;
+        handlers.fetch({ request: { url: 'https://campo.local/' + recurso.slice(2) + '?v=2' }, respondWith: p => { resposta = p; } });
+        assert.ok(resposta, recurso + ' interceptado offline');
+        assert.equal((await resposta).url, recurso);
+    }
 });

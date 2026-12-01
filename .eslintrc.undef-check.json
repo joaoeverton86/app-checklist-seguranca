@@ -32,7 +32,10 @@
     "usuarioLogadoNome": "readonly",
     "abrirPaginaPlacarLideres": "readonly",
     "filterMatrizEpi": "readonly",
-    "abrirDocumentoHtmlParaImpressao": "readonly"
+    "abrirDocumentoHtmlParaImpressao": "readonly",
+    "inicializarTreinConfigTab": "readonly",
+    "obterPadroesTreinProfissionaisAtivos": "readonly",
+    "hidratarTreinProfissionaisDeObjeto": "readonly"
   },
   "rules": {
     "no-undef": "error",

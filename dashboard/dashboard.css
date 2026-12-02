@@ -354,6 +354,11 @@ body {
 }
 .db-list-item.db-item-danger { border-left-color: var(--danger); background: #fef2f2; }
 .db-list-item.db-item-warning { border-left-color: var(--warning); background: #fffbeb; }
+.db-list-item:focus { outline: none; }
+.db-list-item:focus-visible {
+    outline: 2px solid var(--primary, #2563eb);
+    outline-offset: 2px;
+}
 .db-list-item-title { font-weight: 700; margin-bottom: 2px; }
 .db-list-item-sub { color: var(--text-light); font-size: 11.5px; }
 .db-list-empty { text-align: center; color: var(--text-light); font-size: 12.5px; padding: 20px 0; }
@@ -3234,6 +3239,9 @@ body.dark-mode .db-list-item-sub {
 }
 body.dark-mode .db-list-empty {
     color: #64748b;
+}
+body.dark-mode .db-list-item:focus-visible {
+    outline-color: #60a5fa;
 }
 
 /* Formulários: Inputs, Selects e Textareas */

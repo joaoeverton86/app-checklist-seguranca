@@ -211,4 +211,9 @@ test('presets de período usam a data local informada', () => {
     assert.equal(p.ultimos_3_meses.fim, '2026-12-02');
     assert.equal(p.ano_ate_hoje.inicio, '2026-01-01');
     assert.equal(p.ano_ate_hoje.fim, '2026-12-02');
+    // Fevereiro - 2 meses não pode virar mês 0 (if (!mes) era verdadeiro).
+    assert.equal(ctx.pcmsoSomarMeses('2026-02', -2), '2025-12');
+    const fev = ctx.pcmsoPresetsPeriodo('2026-02-10');
+    assert.equal(fev.ultimos_3_meses.inicio, '2025-12-01');
+    assert.equal(fev.ultimos_3_meses.fim, '2026-02-10');
 });

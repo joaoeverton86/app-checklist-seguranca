@@ -57283,8 +57283,9 @@ function pcmsoUltimoDiaDoMes(anoMes) {
 
 function pcmsoSomarMeses(anoMes, delta) {
     const parts = String(anoMes || '').split('-');
-    let ano = parseInt(parts[0], 10), mes = parseInt(parts[1], 10) + (delta || 0);
-    if (!ano || !mes) return '';
+    let ano = parseInt(parts[0], 10), mes = parseInt(parts[1], 10);
+    if (!ano || mes < 1 || mes > 12) return '';
+    mes += (delta || 0);
     while (mes > 12) { mes -= 12; ano += 1; }
     while (mes < 1) { mes += 12; ano -= 1; }
     return ano + '-' + String(mes).padStart(2, '0');
@@ -57825,9 +57826,9 @@ function atualizarTabelaConsultaMensalPcmso() {
                 if (termoBusca) {
                     vazioSub.textContent = `Nenhum exame encontrado para a busca "${window._pcmsoBuscaTexto}" na categoria selecionada.`;
                 } else if (filtroOrigem) {
-                    vazioSub.textContent = `Nenhum exame com a origem selecionada para a competência de ${formatarMesAnoPcmso(r.periodo)}.`;
+                    vazioSub.textContent = `Nenhum exame com a origem selecionada para o período ${escapeHTML((r.periodoInfo && r.periodoInfo.label) || formatarMesAnoPcmso(r.periodo))}.`;
                 } else {
-                    vazioSub.textContent = `Nenhum exame registrado como "${filtroStatus}" para a competência de ${formatarMesAnoPcmso(r.periodo)}.`;
+                    vazioSub.textContent = `Nenhum exame registrado como "${filtroStatus}" para o período ${escapeHTML((r.periodoInfo && r.periodoInfo.label) || formatarMesAnoPcmso(r.periodo))}.`;
                 }
             }
         }
@@ -58128,7 +58129,7 @@ function imprimirConsultaMensalPcmso() {
         <div class="kpi-box">
             <div class="kpi-box-val">${r.totalExames}</div>
             <div class="kpi-box-lbl">Total Monitorado</div>
-            <div class="kpi-box-sub">Total apurado no mês</div>
+            <div class="kpi-box-sub">Total apurado no período</div>
         </div>
     </div>
 

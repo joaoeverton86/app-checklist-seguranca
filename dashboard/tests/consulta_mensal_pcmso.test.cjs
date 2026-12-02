@@ -139,3 +139,81 @@ test('calcularConsultaMensalPcmso filtra por tipo de exame específico', () => {
     assert.equal(res.realizados.length, 1);
     assert.equal(res.realizados[0].exame, 'Audiometria');
 });
+
+test('pcmsoUltimoDiaDoMes e rotulo do período não deslocam o fuso', () => {
+    assert.equal(ctx.pcmsoUltimoDiaDoMes('2026-10'), '2026-10-31');
+    assert.equal(ctx.pcmsoUltimoDiaDoMes('2026-02'), '2026-02-28');
+    assert.equal(ctx.pcmsoUltimoDiaDoMes('2024-02'), '2024-02-29');
+    assert.equal(ctx.pcmsoRotuloPeriodo('2026-10-01', '2026-12-31'), 'Período: 01/10/2026 a 31/12/2026');
+});
+
+test('pcmsoPeriodoNormalizar aceita mês YYYY-MM e intervalo de datas', () => {
+    const mes = ctx.pcmsoPeriodoNormalizar('2026-10', '2026-12-02');
+    assert.equal(mes.ok, true);
+    assert.equal(mes.modo, 'mes');
+    assert.equal(mes.inicio, '2026-10-01');
+    assert.equal(mes.fim, '2026-10-31');
+    assert.equal(mes.labelPeriodo, 'Período: 01/10/2026 a 31/12/2026'.replace('01/10/2026 a 31/12/2026', '01/10/2026 a 31/10/2026'));
+    const faixa = ctx.pcmsoPeriodoNormalizar({ inicio: '2026-10-01', fim: '2026-12-31' }, '2026-12-02');
+    assert.equal(faixa.ok, true);
+    assert.equal(faixa.modo, 'intervalo');
+    assert.equal(faixa.labelPeriodo, 'Período: 01/10/2026 a 31/12/2026');
+    assert.equal(faixa.arquivo, '2026-10-01_a_2026-12-31');
+});
+
+test('pcmsoPeriodoNormalizar rejeita data inicial posterior à final e datas inválidas', () => {
+    const invertido = ctx.pcmsoPeriodoNormalizar({ inicio: '2026-12-31', fim: '2026-10-01' }, '2026-12-02');
+    assert.equal(invertido.ok, false);
+    assert.match(invertido.erro, /inicial não pode ser posterior/i);
+    const vazio = ctx.pcmsoPeriodoNormalizar({ inicio: '', fim: '' }, '2026-12-02');
+    assert.equal(vazio.ok, false);
+    const invalida = ctx.pcmsoPeriodoNormalizar({ inicio: '2026-02-30', fim: '2026-03-01' }, '2026-12-02');
+    assert.equal(invalida.ok, false);
+});
+
+test('consulta em intervalo atravessa meses e inclui as datas das pontas', () => {
+    const registros = [
+        { matricula: '1001', nome_colaborador: 'João da Silva', exames_detalhe: [
+            { nome: 'Audiometria', data_exame: '2026-09-30', data_vencimento: '2027-09-30' },
+            { nome: 'Audiometria', data_exame: '2026-10-01', data_vencimento: '2027-10-01' },
+            { nome: 'Audiometria', data_exame: '2026-11-15', data_vencimento: '2027-11-15' },
+            { nome: 'Audiometria', data_exame: '2026-12-31', data_vencimento: '2027-12-31' },
+            { nome: 'Audiometria', data_exame: '2027-01-01', data_vencimento: '2028-01-01' }
+        ] }
+    ];
+    const res = calcular(registros, { inicio: '2026-10-01', fim: '2026-12-31' }, '', new Set(['1001']), '2026-12-02');
+    assert.equal(res.erro, '');
+    assert.equal(res.realizados.length, 3);
+    assert.deepEqual(Array.from(res.realizados.map(r => r.data)).sort(), ['2026-10-01', '2026-11-15', '2026-12-31']);
+    assert.equal(res.periodoInfo.labelPeriodo, 'Período: 01/10/2026 a 31/12/2026');
+    const soMes = calcular(registros, '2026-10', '', new Set(['1001']), '2026-12-02');
+    assert.equal(soMes.realizados.length, 1);
+    assert.equal(soMes.realizados[0].data, '2026-10-01');
+});
+
+test('intervalo inválido não apura exames e devolve a mensagem de erro', () => {
+    const registros = [
+        { matricula: '1001', nome_colaborador: 'João da Silva', exames_detalhe: [
+            { nome: 'Audiometria', data_exame: '2026-10-06', data_vencimento: '2027-10-06' }
+        ] }
+    ];
+    const res = calcular(registros, { inicio: '2026-12-01', fim: '2026-10-01' }, '', new Set(['1001']), '2026-12-02');
+    assert.equal(res.ok === undefined || res.periodoInfo.ok === false, true);
+    assert.equal(res.realizados.length, 0);
+    assert.match(res.erro, /inicial não pode ser posterior/i);
+});
+
+test('presets de período usam a data local informada', () => {
+    const p = ctx.pcmsoPresetsPeriodo('2026-12-02');
+    assert.equal(p.este_mes.inicio, '2026-12-01');
+    assert.equal(p.este_mes.fim, '2026-12-31');
+    assert.equal(p.ultimos_3_meses.inicio, '2026-10-01');
+    assert.equal(p.ultimos_3_meses.fim, '2026-12-02');
+    assert.equal(p.ano_ate_hoje.inicio, '2026-01-01');
+    assert.equal(p.ano_ate_hoje.fim, '2026-12-02');
+    // Fevereiro - 2 meses não pode virar mês 0 (if (!mes) era verdadeiro).
+    assert.equal(ctx.pcmsoSomarMeses('2026-02', -2), '2025-12');
+    const fev = ctx.pcmsoPresetsPeriodo('2026-02-10');
+    assert.equal(fev.ultimos_3_meses.inicio, '2025-12-01');
+    assert.equal(fev.ultimos_3_meses.fim, '2026-02-10');
+});

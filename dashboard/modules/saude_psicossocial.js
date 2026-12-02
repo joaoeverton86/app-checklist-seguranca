@@ -1063,6 +1063,15 @@ function renderExamesExigidosAso(colab) {
     }
     const linhas = ghe.exames.map(e => {
         const periodicidadeTxt = e.periodicidade ? `a cada ${e.periodicidade} meses` : 'só no admissional';
+        if (psicoNomeEhPsicossocial(e.nome)) {
+            // A avaliação psicossocial é feita em outro dia e por outro profissional: só entra no ASO
+            // quando marcada de propósito, com origem/local informado.
+            return `<label style="display:flex; align-items:center; gap:6px; padding:2px 0; cursor:pointer;">
+            <input type="checkbox" class="asoExameCheckbox asoExamePsicoCheckbox" data-nome="${escapeHTML(e.nome)}" data-periodicidade="${e.periodicidade || ''}" onchange="alternarBlocoPsicoAso()" style="width:15px; height:15px; flex-shrink:0;">
+            <span>${escapeHTML(e.nome)} (${periodicidadeTxt}) — marque somente se já foi realizada e informe a origem</span>
+        </label>
+        <div id="asoPsico_bloco" style="display:none; margin:6px 0 8px 21px;">${htmlCamposOrigemPsico('asoPsico', { profissional: true, crp: true, dataResultado: true })}</div>`;
+        }
         return `<label style="display:flex; align-items:center; gap:6px; padding:2px 0; cursor:pointer;">
             <input type="checkbox" class="asoExameCheckbox" data-nome="${escapeHTML(e.nome)}" data-periodicidade="${e.periodicidade || ''}" checked style="width:15px; height:15px; flex-shrink:0;">
             <span>${escapeHTML(e.nome)} (${periodicidadeTxt}${e.demissional ? ', também no demissional' : ''})</span>
@@ -1073,7 +1082,23 @@ function renderExamesExigidosAso(colab) {
         <div style="font-size:10.5px; margin: 2px 0 6px;">Desmarque se algum exame não foi feito nesta consulta específica - isso ajuda a Previsão de Exames a saber exatamente quando cada um vence.</div>
         <div style="margin-top:4px;">${linhas}</div>
     </div>`;
+    alternarBlocoPsicoAso();
 }
+
+// Mostra/oculta os campos de origem da Avaliação Psicossocial dentro do formulário de ASO.
+function alternarBlocoPsicoAso() {
+    const cb = document.querySelector('#asoForm_examesExigidos .asoExamePsicoCheckbox');
+    const bloco = document.getElementById('asoPsico_bloco');
+    if (!bloco) return;
+    const marcado = !!(cb && cb.checked);
+    bloco.style.display = marcado ? 'block' : 'none';
+    if (marcado) {
+        const dataEl = document.getElementById('asoPsico_data');
+        if (dataEl && !dataEl.value) dataEl.value = (document.getElementById('asoForm_dataExame') || {}).value || '';
+        alternarCamposOrigemPsico('asoPsico');
+    }
+}
+window.alternarBlocoPsicoAso = alternarBlocoPsicoAso;
 
 // Ao editar um exame ASO já salvo com exames_detalhe (feature nova - registros antigos
 // não têm isso), desmarca as caixinhas dos exames que NÃO estavam na lista salva. Se o
@@ -1083,6 +1108,15 @@ function aplicarExamesDetalheAoForm(examesDetalhe) {
     if (!Array.isArray(examesDetalhe) || examesDetalhe.length === 0) return;
     const nomesSalvos = new Set(examesDetalhe.map(e => e.nome));
     document.querySelectorAll('#asoForm_examesExigidos .asoExameCheckbox').forEach(cb => {
+        if (psicoNomeEhPsicossocial(cb.dataset.nome)) {
+            // Só aparece marcada quando o item guarda a realização de fato; item antigo, só marcado no
+            // ASO, fica desmarcado (e é preservado como está ao salvar, ver salvarAso).
+            const item = examesDetalhe.find(e => e.nome === cb.dataset.nome);
+            cb.checked = !!(item && psicoItemTemRegistroRealizacao(item));
+            if (cb.checked) preencherCamposOrigemPsico('asoPsico', item);
+            alternarBlocoPsicoAso();
+            return;
+        }
         cb.checked = nomesSalvos.has(cb.dataset.nome);
     });
 }
@@ -1199,7 +1233,8 @@ function vencimentoRealDoExame(matricula, nomeExame) {
         .filter(a => a.matricula === matricula && a.data_exame && Array.isArray(a.exames_detalhe))
         .sort((a, b) => (b.data_exame || '').localeCompare(a.data_exame || ''));
     for (const registro of historico) {
-        const encontrado = registro.exames_detalhe.find(e => e.nome === nomeExame && e.data_vencimento);
+        const encontrado = registro.exames_detalhe.find(e => e.nome === nomeExame && e.data_vencimento
+            && (!psicoNomeEhPsicossocial(e.nome) || psicoItemTemRegistroRealizacao(e)));
         if (encontrado) return encontrado.data_vencimento;
     }
     return null;
@@ -5037,6 +5072,8 @@ function abrirModalPsicossocial(colaboradorOuMatricula) {
         seletor.value = '';
     }
     modal._examePcmso = ehMatriz ? null : { ...exameCfg };
+    montarCamposOrigemPsico('modalPsico_origemBox', 'modalPsicoOrigem', {});
+    atualizarVisibilidadeOrigemPsicoModal(modal);
     const titulo = modal.querySelector('h3');
     if (titulo) titulo.textContent = ehMatriz ? 'Selecione o exame para registrar' : 'Registrar ' + exameCfg.nomeExame;
 
@@ -5074,7 +5111,8 @@ function abrirModalPsicossocial(colaboradorOuMatricula) {
     setVal('modalPsico_resultado', 'Apto');
     setVal('regPsico_resultado', 'Apto');
 
-    const profPadrao = exameCfg.profissionalPadrao || 'Psicóloga Responsável';
+    // Avaliação Psicossocial: o profissional é informado de verdade (sem nome genérico pré-preenchido).
+    const profPadrao = exameCfg.id === 'psicossocial' ? '' : (exameCfg.profissionalPadrao || '');
     setVal('modalPsico_profissional', profPadrao);
     setVal('regPsico_psicologaNome', profPadrao);
     setVal('modalPsico_crp', '');
@@ -5096,6 +5134,115 @@ function abrirModalPsicossocial(colaboradorOuMatricula) {
 function abrirModalRegistrarPsicoRapido(matricula) {
     return abrirModalPsicossocial(matricula);
 }
+
+// ============================================
+// ORIGEM / LOCAL DE REALIZAÇÃO DA AVALIAÇÃO PSICOSSOCIAL
+// Campos reutilizados no registro rápido, na baixa em lote, na regularização "em dia" e no ASO.
+// Os dados vão dentro de exames_detalhe (ver psicoOrigemNormalizar em dashboard.js); sem coluna nova.
+// ============================================
+function htmlCamposOrigemPsico(p, opcoes) {
+    const o = opcoes || {};
+    const campo = 'width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-size:12.5px; box-sizing:border-box; background:var(--card); color:var(--text);';
+    const rotulo = 'display:block; margin-bottom:4px; font-size:12px; font-weight:700; color:var(--text);';
+    const cidades = (typeof PSICO_CIDADES_CLINICA !== 'undefined' ? PSICO_CIDADES_CLINICA : ['Arcoverde', 'Custódia'])
+        .map(c => '<option value="' + escapeHTML(c) + '">' + escapeHTML(c) + '</option>').join('');
+    const dataResultado = o.dataResultado ? `
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+            <div><label style="${rotulo}" for="${p}_data">Data da avaliação *</label><input type="date" id="${p}_data" style="${campo}"></div>
+            <div><label style="${rotulo}" for="${p}_resultado">Resultado *</label>
+                <select id="${p}_resultado" style="${campo}"><option value="Apto">APTO</option><option value="Apto com restrições">Apto com Restrições</option><option value="Inapto temporário">Inapto Temporário</option></select></div>
+        </div>` : '';
+    const profissional = (o.profissional || o.crp) ? `
+        <div id="${p}_grupoProf" style="display:grid; grid-template-columns:${o.profissional && o.crp ? '1fr 1fr' : '1fr'}; gap:10px; margin-bottom:10px;">
+            ${o.profissional ? `<div><label style="${rotulo}" for="${p}_profissional"><span id="${p}_lblProf">Nome do profissional</span></label><input type="text" id="${p}_profissional" placeholder="Nome de quem realizou a avaliação" style="${campo}"></div>` : ''}
+            ${o.crp ? `<div><label style="${rotulo}" for="${p}_crp"><span id="${p}_lblCrp">CRP</span></label><input type="text" id="${p}_crp" placeholder="Ex: CRP 02/12345" style="${campo}"></div>` : ''}
+        </div>` : '';
+    return `<div id="${p}_origemWrap" style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:12px; background:var(--bg);">
+        ${dataResultado}
+        <label style="${rotulo}" for="${p}_origem">Origem / Local de realização *</label>
+        <select id="${p}_origem" onchange="alternarCamposOrigemPsico('${p}')" style="${campo} margin-bottom:10px;">
+            <option value="">Selecione…</option>
+            <option value="clinica">Clínica</option>
+            <option value="psicologa_externa">Psicóloga externa</option>
+        </select>
+        <div id="${p}_grupoClinica" style="display:none; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+            <div><label style="${rotulo}" for="${p}_cidade">Cidade da clínica *</label>
+                <select id="${p}_cidade" onchange="alternarCamposOrigemPsico('${p}')" style="${campo}"><option value="">Selecione…</option>${cidades}<option value="__outra">Outra cidade…</option></select>
+                <input type="text" id="${p}_cidadeOutra" placeholder="Nome da cidade" style="${campo} margin-top:6px; display:none;"></div>
+            <div><label style="${rotulo}" for="${p}_clinica">Nome da clínica</label><input type="text" id="${p}_clinica" placeholder="Opcional" style="${campo}"></div>
+        </div>
+        ${profissional}
+    </div>`;
+}
+
+function montarCamposOrigemPsico(containerId, p, opcoes) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    box.innerHTML = htmlCamposOrigemPsico(p, opcoes);
+    alternarCamposOrigemPsico(p);
+}
+
+function alternarCamposOrigemPsico(p) {
+    const val = id => (document.getElementById(id) || {}).value || '';
+    const origem = val(p + '_origem');
+    const grupoClinica = document.getElementById(p + '_grupoClinica');
+    if (grupoClinica) grupoClinica.style.display = origem === 'clinica' ? 'grid' : 'none';
+    const outra = document.getElementById(p + '_cidadeOutra');
+    if (outra) outra.style.display = (origem === 'clinica' && val(p + '_cidade') === '__outra') ? 'block' : 'none';
+    const lblProf = document.getElementById(p + '_lblProf');
+    if (lblProf) lblProf.textContent = origem === 'psicologa_externa' ? 'Nome da psicóloga *' : 'Nome do profissional (opcional)';
+    const lblCrp = document.getElementById(p + '_lblCrp');
+    if (lblCrp) lblCrp.textContent = origem === 'psicologa_externa' ? 'CRP *' : 'CRP (opcional)';
+}
+
+// Lê os campos e valida com psicoOrigemNormalizar. extras permite informar profissional/CRP vindos de outros campos.
+function lerCamposOrigemPsico(p, extras) {
+    const val = id => (document.getElementById(id) || {}).value || '';
+    const e = extras || {};
+    const r = psicoOrigemNormalizar({
+        origem: val(p + '_origem'),
+        cidade: val(p + '_cidade'),
+        cidadeOutra: val(p + '_cidadeOutra'),
+        clinica: val(p + '_clinica'),
+        profissional: e.profissional !== undefined ? e.profissional : val(p + '_profissional'),
+        crp: e.crp !== undefined ? e.crp : val(p + '_crp')
+    });
+    if (!r.ok) {
+        const alvo = document.getElementById(p + '_' + r.campo) || document.getElementById(p + '_origem');
+        if (alvo && typeof alvo.focus === 'function') alvo.focus();
+    }
+    return r;
+}
+
+// Preenche os campos a partir de um item já salvo (edição de ASO).
+function preencherCamposOrigemPsico(p, item) {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v == null ? '' : v; };
+    if (!item) return;
+    set(p + '_origem', item.origem || '');
+    const cidade = String(item.clinica_cidade || '');
+    const cidadeLista = (typeof PSICO_CIDADES_CLINICA !== 'undefined' ? PSICO_CIDADES_CLINICA : []).includes(cidade);
+    set(p + '_cidade', cidade ? (cidadeLista ? cidade : '__outra') : '');
+    set(p + '_cidadeOutra', cidadeLista ? '' : cidade);
+    set(p + '_clinica', item.clinica_nome || '');
+    // profissional salvo como "Nome (CRP)": mostra só o nome no campo e não perde o CRP que só estava entre parênteses
+    const profTexto = String(item.profissional || '');
+    const crpNoTexto = (profTexto.match(/\(([^)]*)\)\s*$/) || [])[1] || '';
+    set(p + '_crp', item.crp || crpNoTexto);
+    const nome = profTexto.replace(/\s*\([^)]*\)\s*$/, '');
+    set(p + '_profissional', nome);
+    set(p + '_data', item.data_avaliacao || item.data_exame || '');
+    set(p + '_resultado', item.resultado || 'Apto');
+    alternarCamposOrigemPsico(p);
+}
+
+function atualizarVisibilidadeOrigemPsicoModal(modal) {
+    const box = document.getElementById('modalPsico_origemBox');
+    if (!box) return;
+    const cfg = modal && modal._examePcmso;
+    box.style.display = (cfg && cfg.id === 'psicossocial') ? 'block' : 'none';
+}
+window.atualizarVisibilidadeOrigemPsicoModal = atualizarVisibilidadeOrigemPsicoModal;
+window.alternarCamposOrigemPsico = alternarCamposOrigemPsico;
 
 function fecharModalRegistrarPsicoRapido() {
     const modal = document.getElementById('modalRegistrarPsicoRapido') || document.getElementById('modalRegistrarPsicossocial');
@@ -5125,7 +5272,7 @@ async function salvarRegistroPsicoRapido() {
                       document.getElementById('regPsico_resultado')?.value || 'Apto';
 
     const nomeProfissional = (document.getElementById('modalPsico_profissional')?.value ||
-                              document.getElementById('regPsico_psicologaNome')?.value || 'Psicóloga Responsável').trim();
+                              document.getElementById('regPsico_psicologaNome')?.value || '').trim();
 
     const crp = (document.getElementById('modalPsico_crp')?.value ||
                  document.getElementById('regPsico_crp')?.value || '').trim();
@@ -5163,6 +5310,17 @@ async function salvarRegistroPsicoRapido() {
         return;
     }
 
+    // Origem / local é obrigatório para a Avaliação Psicossocial (Clínica ou Psicóloga externa).
+    let origemPsico = null;
+    if (modal._examePcmso.id === 'psicossocial') {
+        origemPsico = lerCamposOrigemPsico('modalPsicoOrigem', { profissional: nomeProfissional, crp });
+        if (!origemPsico.ok) {
+            if (statusMsg) statusMsg.innerHTML = '<span style="color:var(--danger); font-weight:700;">⚠️ ' + escapeHTML(origemPsico.erro) + '</span>';
+            else alert(origemPsico.erro);
+            return;
+        }
+    }
+
     if (btnSalvar) {
         btnSalvar.disabled = true;
         btnSalvar.innerHTML = '⏳ Salvando...';
@@ -5184,8 +5342,7 @@ async function salvarRegistroPsicoRapido() {
         if (registrarComoPsico) {
             const periodicidadeMeses = 12;
             const dataVencimento = typeof addMeses === 'function' ? addMeses(inputData, periodicidadeMeses) : inputData;
-            const profBase = nomeProfissional.includes('Médico Coordenador') ? 'Psicóloga Responsável' : nomeProfissional;
-            const profFormatado = crp ? `${profBase} (${crp})` : profBase;
+            const profFormatado = origemPsico.responsavelTexto;
 
             const itemExame = {
                 nome: 'Avaliação Psicossocial',
@@ -5195,12 +5352,12 @@ async function salvarRegistroPsicoRapido() {
                 periodicidade: periodicidadeMeses,
                 data_vencimento: dataVencimento,
                 resultado: resultado,
-                profissional: profFormatado,
-                crp: crp,
+                ...origemPsico.campos,
                 obs: parecerObs
             };
 
-            const obsTexto = crp ? `CRP: ${crp} | Parecer: ${parecerObs}` : (parecerObs || 'Avaliação Psicossocial (PGR/PCMSO)');
+            const obsBase = crp ? `CRP: ${crp} | Parecer: ${parecerObs}` : (parecerObs || 'Avaliação Psicossocial (PGR/PCMSO)');
+            const obsTexto = `Origem: ${origemPsico.campos.local_realizacao} | ${obsBase}`;
             const idAsoPsico = `ASO_PSICO_${Date.now()}_${matricula}`;
 
             const payloadAso = {
@@ -5253,7 +5410,8 @@ async function salvarRegistroPsicoRapido() {
             // Registro de Exame Complementar específico ou Atualização da Matriz Geral (ASO Periódico)
             const periodicidadeMeses = exameCfg.periodicidadeMeses;
             const dataVencimento = periodicidadeMeses ? addMeses(inputData, periodicidadeMeses) : null;
-            const profFormatado = crp ? `${nomeProfissional} (${crp})` : nomeProfissional;
+            const nomeProfComplementar = nomeProfissional || exameCfg.profissionalPadrao || 'Profissional responsável';
+            const profFormatado = crp ? `${nomeProfComplementar} (${crp})` : nomeProfComplementar;
 
             const asosGerais = asosColab.filter(ehRegistroAsoGeralPcmso);
             const ultimoAso = asosGerais[0] || null;
@@ -5364,7 +5522,14 @@ function abrirModalBaixaLoteMutirao() {
     const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
     setVal('baixaLote_data', dataMutirao);
     setVal('baixaLote_resultado', 'Apto');
-    setVal('baixaLote_profissional', exameCfg.profissionalPadrao);
+    // Origem/local só se aplica à Avaliação Psicossocial; outros exames complementares seguem como antes.
+    montarCamposOrigemPsico('baixaLote_origemBox', 'baixaLote', { profissional: true, crp: true });
+    const boxOrigemLote = document.getElementById('baixaLote_origemBox');
+    if (boxOrigemLote) boxOrigemLote.style.display = exameCfg.id === 'psicossocial' ? 'block' : 'none';
+    // Demais exames complementares mantêm o campo livre de profissional (padrão do catálogo, editável).
+    setVal('baixaLote_profissional', exameCfg.profissionalPadrao || '');
+    const boxProfLote = document.getElementById('baixaLote_profissionalBox');
+    if (boxProfLote) boxProfLote.style.display = exameCfg.id === 'psicossocial' ? 'none' : 'block';
     setVal('baixaLote_obs', `Atendimento realizado no mutirão de ${formatSimpleDate(dataMutirao)}`);
 
     const statusMsg = document.getElementById('baixaLote_statusMsg');
@@ -5428,7 +5593,6 @@ async function salvarBaixaLoteMutirao() {
 
     const dataExame = document.getElementById('baixaLote_data')?.value;
     const resultado = document.getElementById('baixaLote_resultado')?.value || 'Apto';
-    const profissional = document.getElementById('baixaLote_profissional')?.value || 'Psicóloga Responsável';
     const obs = document.getElementById('baixaLote_obs')?.value || '';
     const statusMsg = document.getElementById('baixaLote_statusMsg');
     const btnConfirmar = document.getElementById('btnConfirmarBaixaLote');
@@ -5437,6 +5601,22 @@ async function salvarBaixaLoteMutirao() {
         alert('Informe a data de realização do exame.');
         return;
     }
+
+    const cfgFocoLote = (typeof CATALOGO_EXAMES_COMPLEMENTARES !== 'undefined' && CATALOGO_EXAMES_COMPLEMENTARES[exameComplementarFocoAtual]) || null;
+    const ehPsicoLote = !cfgFocoLote || cfgFocoLote.id === 'psicossocial';
+    let origemLote;
+    if (ehPsicoLote) {
+        origemLote = lerCamposOrigemPsico('baixaLote');
+        if (!origemLote.ok) {
+            if (statusMsg) statusMsg.innerHTML = '<span style="color:var(--danger); font-weight:700;">⚠️ ' + escapeHTML(origemLote.erro) + '</span>';
+            else alert(origemLote.erro);
+            return;
+        }
+    } else {
+        const profComplementar = (document.getElementById('baixaLote_profissional')?.value || '').trim() || cfgFocoLote.profissionalPadrao || 'Profissional responsável';
+        origemLote = { ok: true, campos: { profissional: profComplementar }, responsavelTexto: profComplementar };
+    }
+    const profissional = origemLote.responsavelTexto;
 
     if (btnConfirmar) btnConfirmar.disabled = true;
     if (statusMsg) statusMsg.innerHTML = `<span style="color:var(--primary); font-weight:700;">Salvando baixa de ${selecionados.length} colaboradores...</span>`;
@@ -5454,13 +5634,13 @@ async function salvarBaixaLoteMutirao() {
 
         const itemExame = {
             nome: exameCfg.nomeExame,
-            tipo: 'psicossocial',
+            ...(ehPsicoLote ? { tipo: 'psicossocial' } : {}),
             data_avaliacao: dataExame,
             data_exame: dataExame,
             periodicidade: periodicidadeMeses,
             data_vencimento: dataVencimento,
             resultado: resultado,
-            profissional: profissional,
+            ...origemLote.campos,
             obs: obs
         };
 
@@ -5494,11 +5674,14 @@ async function salvarBaixaLoteMutirao() {
             // Se o colaborador possuir um ASO ocupacional anterior, também atualiza o exames_detalhe com data_exame SEMPRE presente
             const asos = (allAsoExames || []).filter(a => String(a.matricula || '').trim() === matricula)
                 .sort((a, b) => (b.data_exame || '').localeCompare(a.data_exame || ''));
-            const ultimoAso = asos.find(a => a.id !== idAsoPsico);
+            // Só ASO clínico geral recebe a cópia do item (não outro ASO_PSICO_ nem registros de outro tipo).
+            const ultimoAso = asos.find(a => a.id !== idAsoPsico && ehRegistroAsoGeralPcmso(a));
 
             if (ultimoAso && (!DATA_IMPLANTACAO_PSICOSSOCIAL || (ultimoAso.data_exame && ultimoAso.data_exame >= DATA_IMPLANTACAO_PSICOSSOCIAL))) {
                 let examesDetalhe = Array.isArray(ultimoAso.exames_detalhe) ? [...ultimoAso.exames_detalhe] : [];
-                const idx = examesDetalhe.findIndex(e => e.nome && e.nome.toLowerCase().includes(exameCfg.nomeExame.toLowerCase().slice(0, 5)));
+                const idx = examesDetalhe.findIndex(e => e.nome && (ehPsicoLote
+                    ? psicoNomeEhPsicossocial(e.nome)
+                    : e.nome.toLowerCase().includes(exameCfg.nomeExame.toLowerCase().slice(0, 5))));
                 if (idx >= 0) {
                     examesDetalhe[idx] = { ...examesDetalhe[idx], ...itemExame };
                 } else {
@@ -6725,6 +6908,7 @@ function abrirModalSinalizarPsicoEmDia(matricula) {
     document.getElementById('sinPsico_dataExame').value = colab.dataPsico || hojeStr;
     document.getElementById('sinPsico_resultado').value = 'Apto';
     document.getElementById('sinPsico_crp').value = '';
+    montarCamposOrigemPsico('sinPsico_origemBox', 'sinPsico', { profissional: true });
     document.getElementById('sinPsico_obs').value = 'Regularização de laudo pré-existente (SESMT)';
     document.getElementById('sinPsico_statusMsg').innerHTML = '';
 
@@ -6756,6 +6940,13 @@ async function confirmarSinalizarPsicoEmDia() {
         return;
     }
 
+    const origemSin = lerCamposOrigemPsico('sinPsico', { crp });
+    if (!origemSin.ok) {
+        if (statusMsg) statusMsg.innerHTML = '<span style="color:var(--danger); font-weight:700;">⚠️ ' + escapeHTML(origemSin.erro) + '</span>';
+        else alert(origemSin.erro);
+        return;
+    }
+
     if (btnConfirmar) {
         btnConfirmar.disabled = true;
         btnConfirmar.textContent = '⏳ Salvando...';
@@ -6767,14 +6958,17 @@ async function confirmarSinalizarPsicoEmDia() {
     try {
         const colab = (allEfetivo || []).find(e => e.id === matricula);
         const dataVencimento = addMeses(dataExame, 12);
-        const profissionalTexto = crp ? `Psicóloga Responsável (${crp})` : 'Psicóloga Responsável';
+        const profissionalTexto = origemSin.responsavelTexto;
 
         const itemExame = {
             nome: 'Avaliação Psicossocial',
+            tipo: 'psicossocial',
+            data_avaliacao: dataExame,
+            data_exame: dataExame,
             periodicidade: 12,
             data_vencimento: dataVencimento,
             resultado: resultado,
-            profissional: profissionalTexto
+            ...origemSin.campos
         };
 
         const asos = (allAsoExames || []).filter(a => a.matricula === matricula)
@@ -7603,17 +7797,87 @@ async function salvarAso() {
     // vencimento (data_exame + periodicidade daquele exame específico) - é isso que permite
     // a Previsão de Exames saber com certeza quando cada exame vence, em vez de assumir que
     // tudo vence junto com o ciclo de 12 meses da Avaliação clínica.
-    const examesDetalhe = Array.from(document.querySelectorAll('#asoForm_examesExigidos .asoExameCheckbox'))
-        .filter(cb => cb.checked)
-        .map(cb => {
-            const periodicidade = cb.dataset.periodicidade ? parseInt(cb.dataset.periodicidade, 10) : null;
-            return {
-                nome: cb.dataset.nome,
-                data_exame: data,
-                periodicidade,
-                data_vencimento: periodicidade ? addMeses(data, periodicidade) : null
-            };
+    const registroOriginal = editId ? allAsoExames.find(a => a.id === editId) : null;
+    const examesDetalhe = [];
+    for (const cb of document.querySelectorAll('#asoForm_examesExigidos .asoExameCheckbox')) {
+        const periodicidade = cb.dataset.periodicidade ? parseInt(cb.dataset.periodicidade, 10) : null;
+        if (psicoNomeEhPsicossocial(cb.dataset.nome)) {
+            const antigo = registroOriginal && Array.isArray(registroOriginal.exames_detalhe)
+                ? registroOriginal.exames_detalhe.find(e => psicoNomeEhPsicossocial(e.nome)) : null;
+            const antigoComRegistro = !!(antigo && psicoItemTemRegistroRealizacao(antigo));
+            if (cb.checked) {
+                const campoOrigem = document.getElementById('asoPsico_origem');
+                if (antigoComRegistro && !psicoTexto(antigo.origem) && campoOrigem && !campoOrigem.value) {
+                    // Registro antigo (sem origem) e origem não informada agora: não trava o resto do ASO
+                    // nem reescreve o item; a origem pode ser completada depois. Mas se a pessoa mudou a
+                    // data ou o resultado na tela, não descarta a alteração em silêncio: pede a origem.
+                    const dataAntiga = antigo.data_avaliacao || antigo.data_exame || '';
+                    const dataTela = (document.getElementById('asoPsico_data') || {}).value || '';
+                    const resTela = psicoTexto((document.getElementById('asoPsico_resultado') || {}).value).toLowerCase();
+                    const resAntigo = psicoTexto(antigo.resultado).toLowerCase();
+                    if ((dataTela && dataTela !== dataAntiga) || (resTela && resAntigo && resTela !== resAntigo)) {
+                        statusEl.textContent = '❌ Avaliação Psicossocial: para alterar a data ou o resultado, informe também a origem/local de realização.';
+                        statusEl.style.color = 'var(--danger)';
+                        return;
+                    }
+                    examesDetalhe.push(antigo);
+                    continue;
+                }
+                // Avaliação Psicossocial marcada: exige origem/local e grava a avaliação com data e resultado próprios.
+                const origem = lerCamposOrigemPsico('asoPsico');
+                if (!origem.ok) {
+                    statusEl.textContent = '❌ Avaliação Psicossocial: ' + origem.erro;
+                    statusEl.style.color = 'var(--danger)';
+                    return;
+                }
+                const dataPsico = (document.getElementById('asoPsico_data') || {}).value || '';
+                if (!dataPsico) {
+                    statusEl.textContent = '❌ Avaliação Psicossocial: informe a data da avaliação.';
+                    statusEl.style.color = 'var(--danger)';
+                    return;
+                }
+                const periodicidadePsico = periodicidade || 12;
+                examesDetalhe.push({
+                    ...(antigoComRegistro ? antigo : {}),
+                    nome: cb.dataset.nome,
+                    tipo: 'psicossocial',
+                    data_avaliacao: dataPsico,
+                    data_exame: dataPsico,
+                    periodicidade: periodicidadePsico,
+                    data_vencimento: addMeses(dataPsico, periodicidadePsico),
+                    resultado: (document.getElementById('asoPsico_resultado') || {}).value || 'Apto',
+                    ...origem.campos
+                });
+            } else if (antigo) {
+                if (antigoComRegistro) {
+                    // Desmarcar remove uma avaliação já realizada: pede confirmação antes de apagar.
+                    if (typeof confirm === 'function' && !confirm('Desmarcar a Avaliação Psicossocial vai REMOVER a avaliação já registrada neste ASO. Deseja remover?')) {
+                        statusEl.textContent = '⚠️ Salvamento cancelado: a Avaliação Psicossocial registrada foi mantida.';
+                        statusEl.style.color = 'var(--danger)';
+                        return;
+                    }
+                } else {
+                    // Item antigo, só marcado no ASO (sem registro de realização): preserva como estava.
+                    examesDetalhe.push(antigo);
+                }
+            }
+            continue;
+        }
+        if (!cb.checked) continue;
+        examesDetalhe.push({
+            nome: cb.dataset.nome,
+            data_exame: data,
+            periodicidade,
+            data_vencimento: periodicidade ? addMeses(data, periodicidade) : null
         });
+    }
+    // GHE sem a caixa da Avaliação Psicossocial: não perde uma avaliação já registrada neste ASO.
+    if (registroOriginal && Array.isArray(registroOriginal.exames_detalhe)
+        && !document.querySelector('#asoForm_examesExigidos .asoExamePsicoCheckbox')) {
+        registroOriginal.exames_detalhe
+            .filter(e => psicoNomeEhPsicossocial(e.nome) && !examesDetalhe.some(x => x.nome === e.nome))
+            .forEach(e => examesDetalhe.push(e));
+    }
 
     const row = {
         id,

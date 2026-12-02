@@ -206,7 +206,7 @@ test('lerCamposOrigemPsico lê os campos pelo prefixo e valida', () => {
 
 // ---------- salvarAso: não perde nem sobrescreve avaliação psicossocial já registrada ----------
 function rodarSalvarAso({ original, psicoMarcado, campos = {}, confirmar = true }) {
-    const mod = fs.readFileSync('dashboard/modules/saude_psicossocial.js', 'utf8');
+    const mod = fs.readFileSync('dashboard/modules/saude_psicossocial.js', 'utf8').replace(/\r\n/g, '\n');
     const trecho = s => { const i = mod.indexOf(s); const j = mod.indexOf('\n}\n', i); return mod.slice(i, j + 3); };
     const els = {
         asoFormStatus: { textContent: '', style: {} },

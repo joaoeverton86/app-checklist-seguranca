@@ -5674,11 +5674,14 @@ async function salvarBaixaLoteMutirao() {
             // Se o colaborador possuir um ASO ocupacional anterior, também atualiza o exames_detalhe com data_exame SEMPRE presente
             const asos = (allAsoExames || []).filter(a => String(a.matricula || '').trim() === matricula)
                 .sort((a, b) => (b.data_exame || '').localeCompare(a.data_exame || ''));
-            const ultimoAso = asos.find(a => a.id !== idAsoPsico);
+            // Só ASO clínico geral recebe a cópia do item (não outro ASO_PSICO_ nem registros de outro tipo).
+            const ultimoAso = asos.find(a => a.id !== idAsoPsico && ehRegistroAsoGeralPcmso(a));
 
             if (ultimoAso && (!DATA_IMPLANTACAO_PSICOSSOCIAL || (ultimoAso.data_exame && ultimoAso.data_exame >= DATA_IMPLANTACAO_PSICOSSOCIAL))) {
                 let examesDetalhe = Array.isArray(ultimoAso.exames_detalhe) ? [...ultimoAso.exames_detalhe] : [];
-                const idx = examesDetalhe.findIndex(e => e.nome && e.nome.toLowerCase().includes(exameCfg.nomeExame.toLowerCase().slice(0, 5)));
+                const idx = examesDetalhe.findIndex(e => e.nome && (ehPsicoLote
+                    ? psicoNomeEhPsicossocial(e.nome)
+                    : e.nome.toLowerCase().includes(exameCfg.nomeExame.toLowerCase().slice(0, 5))));
                 if (idx >= 0) {
                     examesDetalhe[idx] = { ...examesDetalhe[idx], ...itemExame };
                 } else {
@@ -7806,7 +7809,17 @@ async function salvarAso() {
                 const campoOrigem = document.getElementById('asoPsico_origem');
                 if (antigoComRegistro && !psicoTexto(antigo.origem) && campoOrigem && !campoOrigem.value) {
                     // Registro antigo (sem origem) e origem não informada agora: não trava o resto do ASO
-                    // nem reescreve o item; a origem pode ser completada depois.
+                    // nem reescreve o item; a origem pode ser completada depois. Mas se a pessoa mudou a
+                    // data ou o resultado na tela, não descarta a alteração em silêncio: pede a origem.
+                    const dataAntiga = antigo.data_avaliacao || antigo.data_exame || '';
+                    const dataTela = (document.getElementById('asoPsico_data') || {}).value || '';
+                    const resTela = psicoTexto((document.getElementById('asoPsico_resultado') || {}).value).toLowerCase();
+                    const resAntigo = psicoTexto(antigo.resultado).toLowerCase();
+                    if ((dataTela && dataTela !== dataAntiga) || (resTela && resAntigo && resTela !== resAntigo)) {
+                        statusEl.textContent = '❌ Avaliação Psicossocial: para alterar a data ou o resultado, informe também a origem/local de realização.';
+                        statusEl.style.color = 'var(--danger)';
+                        return;
+                    }
                     examesDetalhe.push(antigo);
                     continue;
                 }

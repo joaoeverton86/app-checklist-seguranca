@@ -298,3 +298,15 @@ test('consulta mensal: origem completada depois também chega às linhas de venc
     assert.ok(linha, 'linha de vencimento esperada');
     assert.equal(linha.origem_codigo, 'clinica');
 });
+
+test('salvarAso: registro antigo sem origem não perde em silêncio mudança de data/resultado', async () => {
+    const r = await rodarSalvarAso({ original: registroReal, psicoMarcado: true, campos: { data: '2026-12-02' } });
+    assert.equal(r.salvos.length, 0);
+    assert.match(r.status, /alterar a data ou o resultado/);
+});
+
+test('baixa em lote: copia o item só para ASO clínico e localiza a psicossocial pelo nome', () => {
+    const mod = fs.readFileSync('dashboard/modules/saude_psicossocial.js', 'utf8');
+    assert.ok(mod.includes('a.id !== idAsoPsico && ehRegistroAsoGeralPcmso(a)'));
+    assert.ok(/ehPsicoLote\s*\?\s*psicoNomeEhPsicossocial\(e\.nome\)/.test(mod));
+});

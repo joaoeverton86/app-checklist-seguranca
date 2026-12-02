@@ -28689,7 +28689,12 @@ function renderListaAsoAlertasFiltrada() {
         const tipoLabel = ASO_TIPO_LABELS[r.ultimoExame?.tipo_aso] || r.ultimoExame?.tipo_aso || 'ASO';
         const subLabel = `${escapeHTML(e.setor || '—')} • GHE ${normalizarGhe(e.ghe)} • ${escapeHTML(tipoLabel)} • ${msg}`;
 
-        return `<div class="db-list-item ${cls}" style="cursor:pointer;" onclick="mostrarDetalheColaborador('${escapeHTML(e.id)}')">
+        const mat = escapeHTML(e.id || '');
+        const statusEsc = escapeHTML(r.status || '');
+        const tituloAcao = r.status === 'sem_registro'
+            ? 'Resolver pendência: cadastrar ou completar o ASO deste colaborador'
+            : 'Resolver pendência: renovar o ASO deste colaborador';
+        return `<div class="db-list-item ${cls}" style="cursor:pointer;" role="button" tabindex="0" title="${tituloAcao}" data-matricula="${mat}" data-status="${statusEsc}" onclick="abrirPendenciaAsoAlerta(this.dataset.matricula, this.dataset.status)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirPendenciaAsoAlerta(this.dataset.matricula,this.dataset.status);}">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                 <div class="db-list-item-title">${escapeHTML(e.nome || e.id)}</div>
                 ${badge}
@@ -28697,6 +28702,57 @@ function renderListaAsoAlertasFiltrada() {
             <div class="db-list-item-sub">${subLabel}</div>
         </div>`;
     }).join('');
+}
+
+// Abre a aba "Registrar ASO" e o formulário já preenchido com o colaborador
+// do alerta: cadastro novo (sem registro), edição do exame sem vencimento,
+// ou renovação periódica (vencido / vencendo).
+function abrirPendenciaAsoAlerta(matricula, status) {
+    const mat = String(matricula || '').trim();
+    if (!mat) return;
+    const pageSaude = document.getElementById('page-saude');
+    if (typeof showDbPage === 'function' && (!pageSaude || !pageSaude.classList.contains('active'))) {
+        showDbPage('saude');
+    }
+    if (typeof showSaudeSubtab === 'function') showSaudeSubtab('aso');
+
+    const item = (typeof listaAlertasAsoCache !== 'undefined' ? listaAlertasAsoCache : [])
+        .find(x => String((x && x.e && x.e.id) || '') === mat);
+    const colab = item && item.e;
+    const r = item && item.r;
+    const statusEfetivo = status || (r && r.status) || '';
+
+    if (statusEfetivo === 'sem_registro' && r && r.ultimoExame && r.ultimoExame.id) {
+        if (typeof abrirFormAso === 'function') abrirFormAso(r.ultimoExame.id);
+        focarFormularioAsoPendencia();
+        return;
+    }
+
+    if (typeof abrirFormAso === 'function') abrirFormAso();
+    const nome = (colab && colab.nome) || '';
+    const inputMat = document.getElementById('asoForm_matricula');
+    if (inputMat) inputMat.value = nome ? (mat + ' - ' + nome) : mat;
+
+    const tipoEl = document.getElementById('asoForm_tipo');
+    if (tipoEl && (statusEfetivo === 'vencido' || statusEfetivo === 'vencendo30' || statusEfetivo === 'vencendo60')) {
+        tipoEl.value = 'periodico';
+    }
+
+    if (typeof onAsoColaboradorChange === 'function') onAsoColaboradorChange();
+
+    const search = document.getElementById('asoSearchInput');
+    if (search) {
+        search.value = mat;
+        if (typeof filterAsoLista === 'function') filterAsoLista(mat);
+    }
+    focarFormularioAsoPendencia();
+}
+
+function focarFormularioAsoPendencia() {
+    const tipoEl = document.getElementById('asoForm_tipo');
+    const alvo = (tipoEl && !tipoEl.value) ? tipoEl
+        : (document.getElementById('asoForm_dataExame') || tipoEl || document.getElementById('asoForm_matricula'));
+    if (alvo && typeof alvo.focus === 'function') alvo.focus();
 }
 
 // ============================================

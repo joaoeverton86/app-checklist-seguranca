@@ -31627,7 +31627,9 @@ function selecionarExameRegistroPcmso(indice) {
     const titulo = modal.querySelector('h3');
     if (titulo) titulo.textContent = exameCfg ? 'Registrar ' + exameCfg.nomeExame : 'Selecione o exame para registrar';
     const profissional = document.getElementById('modalPsico_profissional');
-    if (profissional) profissional.value = exameCfg?.profissionalPadrao || '';
+    // Avaliação Psicossocial não recebe nome genérico: o profissional é informado junto com a origem.
+    if (profissional) profissional.value = (exameCfg && exameCfg.id !== 'psicossocial') ? (exameCfg.profissionalPadrao || '') : '';
+    if (typeof window.atualizarVisibilidadeOrigemPsicoModal === 'function') window.atualizarVisibilidadeOrigemPsicoModal(modal);
     const obs = document.getElementById('modalPsico_obs');
     if (obs) obs.value = exameCfg ? exameCfg.nomeExame + ' realizado conforme PCMSO (NR-07).' : '';
     const status = document.getElementById('modalPsico_statusMsg');
@@ -57174,6 +57176,90 @@ function pcmsoDataValida(valor) {
     return !isNaN(d) && d.toISOString().slice(0, 10) === valor;
 }
 
+// ---- Avaliação Psicossocial: origem / local de realização ----------------------------
+// Guardado dentro do próprio item de exames_detalhe (sem coluna nova no banco):
+//   origem: 'clinica' | 'psicologa_externa'
+//   clinica_cidade / clinica_nome: só quando origem = 'clinica'
+//   local_realizacao: texto pronto para relatórios ("Clínica X — Arcoverde" / "Psicóloga externa")
+//   profissional / crp: mantidos como antes.
+var PSICO_ORIGENS = { clinica: 'Clínica', psicologa_externa: 'Psicóloga externa' };
+var PSICO_CIDADES_CLINICA = ['Arcoverde', 'Custódia'];
+
+function psicoTexto(v) { return String(v == null ? '' : v).trim(); }
+
+function psicoNomeEhPsicossocial(nome) {
+    return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('psico');
+}
+
+// Um item "Avaliação Psicossocial" só vale como realizado quando traz evidência própria da
+// avaliação (resultado, profissional, CRP ou origem). A caixa do PCMSO marcada num ASO geral
+// grava apenas nome/periodicidade/vencimento (e, no formulário atual, a data do ASO) e NÃO prova
+// que a avaliação aconteceu: ela é feita em outro dia, por outro profissional.
+function psicoItemTemRegistroRealizacao(item) {
+    if (!item) return false;
+    if (psicoTexto(item.tipo) === 'psicossocial') return true;
+    return !!(psicoTexto(item.resultado) || psicoTexto(item.profissional) || psicoTexto(item.crp) || psicoTexto(item.origem));
+}
+
+function psicoLocalRealizacao(origem, cidade, clinica) {
+    if (origem === 'clinica') {
+        const nome = psicoTexto(clinica), cid = psicoTexto(cidade);
+        const prefixo = /^cl[ií]nica\b/i.test(nome) ? '' : 'Clínica';
+        return [prefixo + (prefixo && nome ? ' ' : '') + nome].join('') + (cid ? ' — ' + cid : '');
+    }
+    if (origem === 'psicologa_externa') return 'Psicóloga externa';
+    return '';
+}
+
+// Valida e normaliza o que o usuário informou. Origem é obrigatória; Clínica exige a cidade;
+// Psicóloga externa exige nome e CRP. Nunca preenche um nome genérico por conta própria.
+function psicoOrigemNormalizar(entrada) {
+    const e = entrada || {};
+    const origem = psicoTexto(e.origem);
+    if (!PSICO_ORIGENS[origem]) {
+        return { ok: false, campo: 'origem', erro: 'Informe a origem/local de realização: Clínica ou Psicóloga externa.' };
+    }
+    const profissional = psicoTexto(e.profissional);
+    const crp = psicoTexto(e.crp);
+    let cidade = '', clinica = '';
+    if (origem === 'clinica') {
+        cidade = psicoTexto(e.cidade) === '__outra' ? psicoTexto(e.cidadeOutra) : psicoTexto(e.cidade);
+        clinica = psicoTexto(e.clinica);
+        if (!cidade) {
+            return { ok: false, campo: 'cidade', erro: 'Informe a cidade da clínica (ex.: Arcoverde ou Custódia).' };
+        }
+    } else {
+        if (!profissional) return { ok: false, campo: 'profissional', erro: 'Informe o nome da psicóloga externa.' };
+        if (!crp) return { ok: false, campo: 'crp', erro: 'Informe o CRP da psicóloga externa.' };
+    }
+    const local = psicoLocalRealizacao(origem, cidade, clinica);
+    const profissionalFormatado = profissional ? (crp ? profissional + ' (' + crp + ')' : profissional) : '';
+    return {
+        ok: true,
+        campos: {
+            origem,
+            clinica_cidade: cidade,
+            clinica_nome: clinica,
+            local_realizacao: local,
+            profissional: profissionalFormatado,
+            crp
+        },
+        // Texto para o campo medico_responsavel do ASO: nome (CRP) ou, sem nome, o local.
+        responsavelTexto: profissionalFormatado || local
+    };
+}
+
+// Lê a origem de um item já salvo. Item sem origem aparece como "Não informada".
+function psicoOrigemDoItem(item) {
+    const codigo = psicoTexto(item && item.origem);
+    if (!PSICO_ORIGENS[codigo]) return { codigo: 'nao_informada', label: 'Não informada', local: '', cidade: '', detalhe: '' };
+    const local = psicoTexto(item.local_realizacao) || psicoLocalRealizacao(codigo, item.clinica_cidade, item.clinica_nome);
+    const cidade = codigo === 'clinica' ? psicoTexto(item.clinica_cidade) : '';
+    // detalhe: o que complementa o rótulo (clínica: "Nome — Cidade"; psicóloga externa: nada)
+    const detalhe = codigo === 'clinica' ? [psicoTexto(item.clinica_nome), cidade].filter(Boolean).join(' — ') : '';
+    return { codigo, label: PSICO_ORIGENS[codigo], local, cidade, detalhe };
+}
+
 function formatarMesAnoPcmso(periodo) {
     if (!periodo || !periodo.includes('-')) return periodo || '';
     const parts = periodo.split('-');
@@ -57184,8 +57270,8 @@ function formatarMesAnoPcmso(periodo) {
 }
 
 function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas = new Set(), hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })) {
-    const realizados = [], previstos = [], vencidos = [], vistos = new Set(), ultimos = new Map();
-    let semDetalhamento = 0, invalidos = 0;
+    const realizados = [], previstos = [], vencidos = [], vistos = new Map(), ultimos = new Map();
+    let semDetalhamento = 0, invalidos = 0, psicoSemRegistro = 0;
     const normalizar = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
     // Mapeamento enriquecido a partir do efetivo para setor, função e vínculo
@@ -57199,17 +57285,33 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
             if (/cancel|remarc|agend|previst/i.test(item.status || '')) continue;
             const nome = normalizar(item.nome), matricula = String(a.matricula || '').trim();
             if (!nome || !matricula) { invalidos++; continue; }
+            // Avaliação Psicossocial só conta como realizada com evidência própria (ver
+            // psicoItemTemRegistroRealizacao); a caixa do PCMSO marcada no ASO não basta.
+            const ehPsico = psicoNomeEhPsicossocial(item.nome);
+            if (ehPsico && !psicoItemTemRegistroRealizacao(item)) { psicoSemRegistro++; continue; }
             // O formulário ASO legado grava a realização no atendimento, não em cada item.
             const data = item.data_avaliacao || item.data_exame || ((item.resultado || a.resultado) ? a.data_exame : '');
             if (!pcmsoDataValida(data)) { invalidos++; continue; }
             if (exame && nome !== exame) continue;
             const chave = matricula + '|' + nome + '|' + data;
-            if (vistos.has(chave)) continue;
-            vistos.add(chave);
+            if (vistos.has(chave)) {
+                // Mesmo exame guardado em dois registros (ASO dedicado + ASO geral): se o primeiro
+                // ainda não tinha origem e este tem, aproveita a origem informada.
+                const existente = vistos.get(chave);
+                if (ehPsico && existente.origem_codigo === 'nao_informada') {
+                    const o = psicoOrigemDoItem(item);
+                    if (o.codigo !== 'nao_informada') {
+                        existente.origem_codigo = o.codigo; existente.origem_label = o.label; existente.origem_local = o.local; existente.origem_cidade = o.cidade; existente.origem_detalhe = o.detalhe;
+                        existente.profissional = psicoTexto(item.profissional); existente.crp = psicoTexto(item.crp);
+                    }
+                }
+                continue;
+            }
 
             const ef = efetivoMap.get(matricula);
             const isAtivo = ef ? (typeof colaboradorEstaAtivo === 'function' ? colaboradorEstaAtivo(ef) : true) : matriculasAtivas.has(matricula);
 
+            const origemInfo = ehPsico ? psicoOrigemDoItem(item) : { codigo: 'na', label: '—', local: '', cidade: '', detalhe: '' };
             const linha = {
                 matricula,
                 nome: a.nome_colaborador || (ef ? ef.nome : matricula),
@@ -57220,9 +57322,17 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
                 data,
                 data_evento: data,
                 vencimento: item.data_vencimento || '',
+                origem_codigo: origemInfo.codigo,
+                origem_label: origemInfo.label,
+                origem_local: origemInfo.local,
+                origem_cidade: origemInfo.cidade,
+                origem_detalhe: origemInfo.detalhe,
+                profissional: ehPsico ? psicoTexto(item.profissional) : '',
+                crp: ehPsico ? psicoTexto(item.crp) : '',
                 tipo: 'realizado',
                 statusLabel: 'Realizado'
             };
+            vistos.set(chave, linha);
 
             if (data.startsWith(periodo)) realizados.push(linha);
 
@@ -57256,6 +57366,14 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
 
     const todos = [...realizados, ...vencidos, ...previstos];
 
+    // Resumo por origem das Avaliações Psicossociais realizadas no mês.
+    const resumoOrigem = { clinica: 0, psicologa_externa: 0, nao_informada: 0, total: 0 };
+    for (const l of realizados) {
+        if (l.origem_codigo === 'na') continue;
+        resumoOrigem[l.origem_codigo] = (resumoOrigem[l.origem_codigo] || 0) + 1;
+        resumoOrigem.total++;
+    }
+
     return {
         periodo,
         exameFiltro: exame,
@@ -57269,13 +57387,59 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
         totalExames: realizados.length + vencidos.length + previstos.length,
         semDetalhamento,
         invalidos,
+        psicoSemRegistro,
+        resumoOrigem,
         hoje
     };
+}
+
+// Filtro único usado na tela, na impressão e na exportação (o que se vê é o que sai).
+function filtrarLinhasConsultaMensalPcmso(r, filtros) {
+    const f = filtros || {};
+    let linhas = r.todos;
+    if (f.status === 'realizados') linhas = r.realizados;
+    else if (f.status === 'vencidos') linhas = r.vencidos;
+    else if (f.status === 'previstos') linhas = r.previstos;
+    const origem = f.origem || '';
+    if (origem) linhas = linhas.filter(l => l.origem_codigo === origem);
+    const termo = String(f.busca || '').trim().toLowerCase();
+    if (termo) {
+        linhas = linhas.filter(l => [l.nome, l.matricula, l.funcao, l.setor, l.exame, l.origem_label, l.origem_local, l.profissional]
+            .some(v => String(v || '').toLowerCase().includes(termo)));
+    }
+    return linhas;
+}
+
+function pcmsoCelulaSegura(v) {
+    // Evita que o Excel interprete texto como fórmula (=, +, -, @).
+    const s = String(v == null ? '' : v);
+    return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+function pcmsoDataBR(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+}
+
+// Monta cabeçalhos e linhas para CSV (abre direto no Excel em pt-BR com separador ";").
+function montarTabelaExportacaoConsultaMensalPcmso(linhas) {
+    const headers = ['Matrícula', 'Colaborador', 'Função', 'Setor', 'Procedimento / Exame', 'Status',
+        'Data do evento', 'Vencimento', 'Origem', 'Local / Clínica', 'Cidade da clínica', 'Profissional', 'CRP', 'Vínculo'];
+    const rows = (linhas || []).map(l => [
+        l.matricula, l.nome, l.funcao, l.setor, l.exame, l.statusLabel,
+        pcmsoDataBR(l.data_evento || l.data), pcmsoDataBR(l.vencimento),
+        l.origem_codigo === 'na' ? '' : l.origem_label,
+        l.origem_detalhe || '',
+        l.origem_cidade || '',
+        l.profissional, l.crp, l.ativo ? 'Ativo' : 'Histórico'
+    ].map(pcmsoCelulaSegura));
+    return { headers, rows };
 }
 
 // Estados e controles em memória da Consulta Mensal
 window._pcmsoFiltroStatus = window._pcmsoFiltroStatus || 'todos';
 window._pcmsoBuscaTexto = window._pcmsoBuscaTexto || '';
+window._pcmsoFiltroOrigem = window._pcmsoFiltroOrigem || '';
 window._pcmsoUltimoResultado = null;
 
 function renderConsultaMensalPcmso() {
@@ -57318,6 +57482,10 @@ function renderConsultaMensalPcmso() {
                         </p>
                     </div>
                     <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                        <button type="button" class="db-clear-btn" onclick="exportarConsultaMensalPcmsoExcel()" title="Baixa os exames exibidos em arquivo CSV, que abre direto no Excel" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 12.5px; border-radius: 8px;">
+                            <span>📥</span>
+                            <span>Exportar Excel</span>
+                        </button>
                         <button type="button" class="db-apply-btn" onclick="imprimirConsultaMensalPcmso()" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 12.5px; border-radius: 8px;">
                             <span>🖨️</span>
                             <span>Imprimir Relatório</span>
@@ -57346,6 +57514,17 @@ function renderConsultaMensalPcmso() {
                         </select>
                     </div>
 
+                    <!-- Filtro por origem / local de realização (Avaliação Psicossocial) -->
+                    <div style="display: flex; flex-direction: column; gap: 4px; min-width: 190px;">
+                        <label style="font-size: 11px; font-weight: 600; color: var(--text-light);" for="pcmsoOrigem">Origem / Local (psicossocial)</label>
+                        <select id="pcmsoOrigem" onchange="aoMudarOrigemConsultaMensalPcmso(this.value)" style="padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; background: var(--card); color: var(--text); width: 100%;">
+                            <option value="">Todas as origens</option>
+                            <option value="clinica">Clínica</option>
+                            <option value="psicologa_externa">Psicóloga externa</option>
+                            <option value="nao_informada">Não informada</option>
+                        </select>
+                    </div>
+
                     <!-- Busca Textual Instantânea -->
                     <div style="display: flex; flex-direction: column; gap: 4px; min-width: 250px; flex: 1.5;">
                         <label style="font-size: 11px; font-weight: 600; color: var(--text-light);">Busca rápida no mês</label>
@@ -57368,6 +57547,8 @@ function renderConsultaMensalPcmso() {
                     <div id="pcmsoContadorRegistros" style="font-size: 12px; color: var(--text-light); font-weight: 600;"></div>
                 </div>
 
+                <div id="pcmsoResumoOrigem" style="font-size: 12px; color: var(--text); margin-bottom: 10px;"></div>
+
                 <!-- Tabela de Registros -->
                 <div style="overflow-x: auto; max-height: 560px; border: 1px solid var(--border); border-radius: 8px;">
                     <table class="db-table" style="margin: 0; width: 100%; border-collapse: separate; border-spacing: 0;">
@@ -57376,6 +57557,7 @@ function renderConsultaMensalPcmso() {
                                 <th style="padding: 10px 12px; font-size: 11px;">Colaborador</th>
                                 <th style="padding: 10px 12px; font-size: 11px;">Função / Setor</th>
                                 <th style="padding: 10px 12px; font-size: 11px;">Procedimento / Exame</th>
+                                <th style="padding: 10px 12px; font-size: 11px;">Origem / Local</th>
                                 <th style="padding: 10px 12px; font-size: 11px; text-align: center;">Status</th>
                                 <th style="padding: 10px 12px; font-size: 11px;">Data do Evento</th>
                                 <th style="padding: 10px 12px; font-size: 11px; text-align: center;">Vínculo</th>
@@ -57460,6 +57642,17 @@ function renderConsultaMensalPcmso() {
         `;
     }
 
+    // Resumo por origem das Avaliações Psicossociais realizadas no mês
+    const resumoEl = document.getElementById('pcmsoResumoOrigem');
+    if (resumoEl) {
+        const ro = r.resumoOrigem || {};
+        resumoEl.innerHTML = ro.total
+            ? '🧠 <strong>Avaliação Psicossocial realizada no mês, por origem:</strong> Clínica <strong>' + (ro.clinica || 0) + '</strong> · Psicóloga externa <strong>' + (ro.psicologa_externa || 0) + '</strong> · Não informada <strong>' + (ro.nao_informada || 0) + '</strong>'
+            : '';
+    }
+    const selOrigem = document.getElementById('pcmsoOrigem');
+    if (selOrigem && selOrigem.value !== (window._pcmsoFiltroOrigem || '')) selOrigem.value = window._pcmsoFiltroOrigem || '';
+
     // Atualiza o painel de Critérios e Limitações Técnicas
     const criteriosBox = document.getElementById('pcmsoCriteriosBox');
     if (criteriosBox) {
@@ -57479,6 +57672,7 @@ function renderConsultaMensalPcmso() {
                         <li><strong>Data de Referência:</strong> Posição consolidada apurada em <strong>${formatSimpleDate(hoje)}</strong> (Horário Oficial de Brasília).</li>
                         <li><strong>Régua de Agendamento:</strong> Este painel monitora a validade legal e os atendimentos registrados. O agendamento individualizado e confirmação de presença continuam sob gestão direta das clínicas parceiras credenciadas.</li>
                         <li><strong>Auditoria Cadastral da Competência:</strong> Foram identificados <strong>${r.semDetalhamento}</strong> atendimentos de ASO sem detalhamento de exames complementares e <strong>${r.invalidos}</strong> procedimentos desconsiderados por ausência de data ou identificação válida.</li>
+                        <li><strong>Avaliação Psicossocial:</strong> só é contada como realizada quando há registro próprio da avaliação (resultado, profissional/CRP ou origem). A caixa do PCMSO marcada num ASO geral não conta. Neste período foram desconsiderados <strong>${r.psicoSemRegistro || 0}</strong> itens marcados sem registro de realização. A coluna <em>Origem / Local</em> mostra se foi em clínica (com cidade) ou com psicóloga externa; registros antigos aparecem como <em>Não informada</em> até serem corrigidos.</li>
                     </ul>
                 </div>
             </details>
@@ -57501,29 +57695,10 @@ function atualizarTabelaConsultaMensalPcmso() {
 
     const filtroStatus = window._pcmsoFiltroStatus || 'todos';
     const termoBusca = (window._pcmsoBuscaTexto || '').trim().toLowerCase();
+    const filtroOrigem = window._pcmsoFiltroOrigem || '';
 
-    // 1. Filtragem por categoria de status
-    let linhas = [];
-    if (filtroStatus === 'realizados') linhas = r.realizados;
-    else if (filtroStatus === 'vencidos') linhas = r.vencidos;
-    else if (filtroStatus === 'previstos') linhas = r.previstos;
-    else linhas = r.todos;
-
-    // 2. Filtragem textual (busca rápida)
-    if (termoBusca) {
-        linhas = linhas.filter(l => {
-            const strNome = (l.nome || '').toLowerCase();
-            const strMatricula = (l.matricula || '').toLowerCase();
-            const strFuncao = (l.funcao || '').toLowerCase();
-            const strSetor = (l.setor || '').toLowerCase();
-            const strExame = (l.exame || '').toLowerCase();
-            return strNome.includes(termoBusca) ||
-                   strMatricula.includes(termoBusca) ||
-                   strFuncao.includes(termoBusca) ||
-                   strSetor.includes(termoBusca) ||
-                   strExame.includes(termoBusca);
-        });
-    }
+    // Filtragem por status, origem e busca rápida (mesma regra da impressão e da exportação)
+    const linhas = filtrarLinhasConsultaMensalPcmso(r, { status: filtroStatus, origem: filtroOrigem, busca: termoBusca });
 
     // Atualiza o contador de registros
     if (contadorEl) {
@@ -57538,6 +57713,8 @@ function atualizarTabelaConsultaMensalPcmso() {
             if (vazioSub) {
                 if (termoBusca) {
                     vazioSub.textContent = `Nenhum exame encontrado para a busca "${window._pcmsoBuscaTexto}" na categoria selecionada.`;
+                } else if (filtroOrigem) {
+                    vazioSub.textContent = `Nenhum exame com a origem selecionada para a competência de ${formatarMesAnoPcmso(r.periodo)}.`;
                 } else {
                     vazioSub.textContent = `Nenhum exame registrado como "${filtroStatus}" para a competência de ${formatarMesAnoPcmso(r.periodo)}.`;
                 }
@@ -57562,6 +57739,14 @@ function atualizarTabelaConsultaMensalPcmso() {
         const dataEventoFmt = formatSimpleDate(l.data_evento || l.data);
         const subtituloData = l.tipo === 'realizado' ? 'Data Realização' : 'Validade / Vencimento';
 
+        let origemCelulaHtml = '<span style="color: var(--text-light);">—</span>';
+        if (l.origem_codigo && l.origem_codigo !== 'na') {
+            const corOrigem = l.origem_codigo === 'clinica' ? '#0f766e' : (l.origem_codigo === 'psicologa_externa' ? '#6d28d9' : '#b45309');
+            const detalheOrigem = [l.origem_detalhe, l.profissional].filter(Boolean).join(' • ');
+            origemCelulaHtml = '<div style="font-size: 12px; font-weight: 700; color: ' + corOrigem + ';">' + escapeHTML(l.origem_label) + '</div>' +
+                (detalheOrigem ? '<div style="font-size: 10.5px; color: var(--text-light); margin-top: 1px;">' + escapeHTML(detalheOrigem) + '</div>' : '');
+        }
+
         const vinculoBadge = l.ativo
             ? '<span style="display:inline-block; padding: 2px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0;">Ativo</span>'
             : '<span style="display:inline-block; padding: 2px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 600; background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1;">Histórico</span>';
@@ -57578,6 +57763,9 @@ function atualizarTabelaConsultaMensalPcmso() {
                 </td>
                 <td style="padding: 10px 12px; vertical-align: middle;">
                     <div style="font-size: 12.5px; font-weight: 600; color: #0f766e;">${escapeHTML(l.exame)}</div>
+                </td>
+                <td style="padding: 10px 12px; vertical-align: middle;">
+                    ${origemCelulaHtml}
                 </td>
                 <td style="padding: 10px 12px; vertical-align: middle; text-align: center;">
                     ${statusBadge}
@@ -57620,6 +57808,31 @@ function navegarPeriodoConsultaMensalPcmso(delta) {
     renderConsultaMensalPcmso();
 }
 
+function aoMudarOrigemConsultaMensalPcmso(valor) {
+    window._pcmsoFiltroOrigem = valor || '';
+    atualizarTabelaConsultaMensalPcmso();
+}
+
+// Exporta para CSV (separador ";", com BOM) o que está na tela: abre direto no Excel.
+function exportarConsultaMensalPcmsoExcel() {
+    const r = window._pcmsoUltimoResultado;
+    if (!r) {
+        alert('Carregue os dados da consulta mensal antes de exportar.');
+        return;
+    }
+    const linhas = filtrarLinhasConsultaMensalPcmso(r, {
+        status: window._pcmsoFiltroStatus || 'todos',
+        origem: window._pcmsoFiltroOrigem || '',
+        busca: window._pcmsoBuscaTexto || ''
+    });
+    const tabela = montarTabelaExportacaoConsultaMensalPcmso(linhas);
+    if (!tabela.rows.length) {
+        alert('Nenhum exame na seleção atual para exportar.');
+        return;
+    }
+    baixarCSV('Consulta_Mensal_Exames_' + r.periodo + '.csv', tabela.headers, tabela.rows);
+}
+
 function aoDigitarBuscaConsultaMensalPcmso(termo) {
     window._pcmsoBuscaTexto = termo || '';
     atualizarTabelaConsultaMensalPcmso();
@@ -57644,18 +57857,19 @@ function imprimirConsultaMensalPcmso() {
     const hojeFmt = formatSimpleDate(r.hoje);
     const filtroStatus = window._pcmsoFiltroStatus || 'todos';
 
-    let linhas = r.todos;
+    const filtroOrigem = window._pcmsoFiltroOrigem || '';
     let labelFiltroImpressao = 'Consolidado Geral (Realizados, Vencidos e A Vencer)';
-    if (filtroStatus === 'realizados') {
-        linhas = r.realizados;
-        labelFiltroImpressao = 'Exames Realizados no Mês';
-    } else if (filtroStatus === 'vencidos') {
-        linhas = r.vencidos;
-        labelFiltroImpressao = 'Exames Vencidos no Mês';
-    } else if (filtroStatus === 'previstos') {
-        linhas = r.previstos;
-        labelFiltroImpressao = 'Exames A Vencer no Mês';
-    }
+    if (filtroStatus === 'realizados') labelFiltroImpressao = 'Exames Realizados no Mês';
+    else if (filtroStatus === 'vencidos') labelFiltroImpressao = 'Exames Vencidos no Mês';
+    else if (filtroStatus === 'previstos') labelFiltroImpressao = 'Exames A Vencer no Mês';
+    const labelOrigemImpressao = filtroOrigem === 'clinica' ? 'Somente Clínica'
+        : filtroOrigem === 'psicologa_externa' ? 'Somente Psicóloga externa'
+        : filtroOrigem === 'nao_informada' ? 'Somente origem não informada' : 'Todas';
+    const linhas = filtrarLinhasConsultaMensalPcmso(r, { status: filtroStatus, origem: filtroOrigem, busca: window._pcmsoBuscaTexto || '' });
+    const ro = r.resumoOrigem || {};
+    const resumoOrigemHtml = ro.total
+        ? '<div style="margin: 0 0 10px; font-size: 10.5px; color: #1e293b;"><strong>Avaliação Psicossocial realizada no mês, por origem:</strong> Clínica ' + (ro.clinica || 0) + ' · Psicóloga externa ' + (ro.psicologa_externa || 0) + ' · Não informada ' + (ro.nao_informada || 0) + '</div>'
+        : '';
 
     const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -57705,6 +57919,7 @@ function imprimirConsultaMensalPcmso() {
             <div><strong>Competência:</strong> ${escapeHTML(periodoFormatado)}</div>
             <div><strong>Emissão:</strong> ${escapeHTML(hojeFmt)}</div>
             <div><strong>Escopo:</strong> ${escapeHTML(labelFiltroImpressao)}</div>
+            <div><strong>Origem (psicossocial):</strong> ${escapeHTML(labelOrigemImpressao)}</div>
         </div>
     </div>
 
@@ -57731,13 +57946,15 @@ function imprimirConsultaMensalPcmso() {
         </div>
     </div>
 
+    ${resumoOrigemHtml}
     <table>
         <thead>
             <tr>
-                <th style="width: 24%;">Colaborador / Matrícula</th>
-                <th style="width: 22%;">Função / Setor</th>
-                <th style="width: 24%;">Procedimento / Exame</th>
-                <th style="width: 12%; text-align: center;">Status</th>
+                <th style="width: 20%;">Colaborador / Matrícula</th>
+                <th style="width: 17%;">Função / Setor</th>
+                <th style="width: 17%;">Procedimento / Exame</th>
+                <th style="width: 18%;">Origem / Local</th>
+                <th style="width: 10%; text-align: center;">Status</th>
                 <th style="width: 10%;">Data Evento</th>
                 <th style="width: 8%; text-align: center;">Vínculo</th>
             </tr>
@@ -57753,12 +57970,15 @@ function imprimirConsultaMensalPcmso() {
                         <td><strong>${escapeHTML(l.nome)}</strong><br><span style="color:#64748b;font-size:9px;">Matrícula: ${escapeHTML(l.matricula)}</span></td>
                         <td>${escapeHTML(l.funcao)}<br><span style="color:#64748b;font-size:9px;">${escapeHTML(l.setor)}</span></td>
                         <td><strong>${escapeHTML(l.exame)}</strong></td>
+                        <td>${l.origem_codigo && l.origem_codigo !== 'na'
+                            ? '<strong>' + escapeHTML(l.origem_label) + '</strong>' + (([l.origem_detalhe, l.profissional].filter(Boolean).join(' • ')) ? '<br><span style="color:#64748b;font-size:9px;">' + escapeHTML([l.origem_detalhe, l.profissional].filter(Boolean).join(' • ')) + '</span>' : '')
+                            : '—'}</td>
                         <td style="text-align: center;"><span class="badge ${badgeClass}">${statusTxt}</span></td>
                         <td><strong>${escapeHTML(formatSimpleDate(l.data_evento || l.data))}</strong></td>
                         <td style="text-align: center;">${l.ativo ? 'Ativo' : 'Histórico'}</td>
                     </tr>
                 `;
-            }).join('') : '<tr><td colspan="6" style="text-align:center;padding:16px;color:#64748b;">Nenhum exame localizado para esta seleção.</td></tr>'}
+            }).join('') : '<tr><td colspan="7" style="text-align:center;padding:16px;color:#64748b;">Nenhum exame localizado para esta seleção.</td></tr>'}
         </tbody>
     </table>
 
@@ -57796,6 +58016,12 @@ function imprimirConsultaMensalPcmso() {
 window.pcmsoDataValida = pcmsoDataValida;
 window.formatarMesAnoPcmso = formatarMesAnoPcmso;
 window.calcularConsultaMensalPcmso = calcularConsultaMensalPcmso;
+window.filtrarLinhasConsultaMensalPcmso = filtrarLinhasConsultaMensalPcmso;
+window.exportarConsultaMensalPcmsoExcel = exportarConsultaMensalPcmsoExcel;
+window.aoMudarOrigemConsultaMensalPcmso = aoMudarOrigemConsultaMensalPcmso;
+window.psicoItemTemRegistroRealizacao = psicoItemTemRegistroRealizacao;
+window.psicoOrigemNormalizar = psicoOrigemNormalizar;
+window.psicoNomeEhPsicossocial = psicoNomeEhPsicossocial;
 window.renderConsultaMensalPcmso = renderConsultaMensalPcmso;
 window.atualizarTabelaConsultaMensalPcmso = atualizarTabelaConsultaMensalPcmso;
 window.selecionarFiltroConsultaMensalPcmso = selecionarFiltroConsultaMensalPcmso;

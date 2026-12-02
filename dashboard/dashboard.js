@@ -28692,9 +28692,9 @@ function renderListaAsoAlertasFiltrada() {
         const mat = escapeHTML(e.id || '');
         const statusEsc = escapeHTML(r.status || '');
         const tituloAcao = r.status === 'sem_registro'
-            ? 'Clique para cadastrar ou completar o ASO deste colaborador'
-            : 'Clique para renovar o ASO deste colaborador';
-        return `<div class="db-list-item ${cls}" style="cursor:pointer;" role="button" tabindex="0" title="${tituloAcao}" onclick="abrirPendenciaAsoAlerta('${mat}', '${statusEsc}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirPendenciaAsoAlerta('${mat}','${statusEsc}');}">
+            ? 'Resolver pendência: cadastrar ou completar o ASO deste colaborador'
+            : 'Resolver pendência: renovar o ASO deste colaborador';
+        return `<div class="db-list-item ${cls}" style="cursor:pointer;" role="button" tabindex="0" title="${tituloAcao}" data-matricula="${mat}" data-status="${statusEsc}" onclick="abrirPendenciaAsoAlerta(this.dataset.matricula, this.dataset.status)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirPendenciaAsoAlerta(this.dataset.matricula,this.dataset.status);}">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                 <div class="db-list-item-title">${escapeHTML(e.nome || e.id)}</div>
                 ${badge}
@@ -28710,7 +28710,10 @@ function renderListaAsoAlertasFiltrada() {
 function abrirPendenciaAsoAlerta(matricula, status) {
     const mat = String(matricula || '').trim();
     if (!mat) return;
-    if (typeof showDbPage === 'function') showDbPage('saude');
+    const pageSaude = document.getElementById('page-saude');
+    if (typeof showDbPage === 'function' && (!pageSaude || !pageSaude.classList.contains('active'))) {
+        showDbPage('saude');
+    }
     if (typeof showSaudeSubtab === 'function') showSaudeSubtab('aso');
 
     const item = (typeof listaAlertasAsoCache !== 'undefined' ? listaAlertasAsoCache : [])
@@ -28721,6 +28724,7 @@ function abrirPendenciaAsoAlerta(matricula, status) {
 
     if (statusEfetivo === 'sem_registro' && r && r.ultimoExame && r.ultimoExame.id) {
         if (typeof abrirFormAso === 'function') abrirFormAso(r.ultimoExame.id);
+        focarFormularioAsoPendencia();
         return;
     }
 
@@ -28741,6 +28745,14 @@ function abrirPendenciaAsoAlerta(matricula, status) {
         search.value = mat;
         if (typeof filterAsoLista === 'function') filterAsoLista(mat);
     }
+    focarFormularioAsoPendencia();
+}
+
+function focarFormularioAsoPendencia() {
+    const tipoEl = document.getElementById('asoForm_tipo');
+    const alvo = (tipoEl && !tipoEl.value) ? tipoEl
+        : (document.getElementById('asoForm_dataExame') || tipoEl || document.getElementById('asoForm_matricula'));
+    if (alvo && typeof alvo.focus === 'function') alvo.focus();
 }
 
 // ============================================

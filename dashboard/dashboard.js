@@ -57338,9 +57338,17 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
 
             const chaveUltimo = matricula + '|' + nome;
             if (!ultimos.has(chaveUltimo) || data > ultimos.get(chaveUltimo).data) {
-                ultimos.set(chaveUltimo, { ...linha, vencimento: item.data_vencimento });
+                ultimos.set(chaveUltimo, { ...linha, vencimento: item.data_vencimento, _fonte: linha });
             }
         }
+    }
+
+    // A origem pode ter sido completada depois (mesmo exame em outro registro): alinha a cópia usada em vencidos/a vencer.
+    for (const u of ultimos.values()) {
+        const f = u._fonte; delete u._fonte;
+        if (!f) continue;
+        u.origem_codigo = f.origem_codigo; u.origem_label = f.origem_label; u.origem_local = f.origem_local;
+        u.origem_cidade = f.origem_cidade; u.origem_detalhe = f.origem_detalhe; u.profissional = f.profissional; u.crp = f.crp;
     }
 
     for (const linha of ultimos.values()) {

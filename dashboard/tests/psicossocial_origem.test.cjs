@@ -175,8 +175,9 @@ test('formulários da psicossocial exigem origem e não usam mais o nome genéri
 
 test('HTML tem os pontos de montagem da origem e os novos recursos', () => {
     for (const id of ['modalPsico_origemBox', 'baixaLote_origemBox', 'sinPsico_origemBox']) assert.ok(html.includes('id="' + id + '"'), id);
-    assert.ok(!html.includes('id="baixaLote_profissional"'));
-    assert.ok(html.includes('saude_psicossocial.js?v=303.6') && html.includes('dashboard.js?v=303.20'));
+    // Profissional livre da baixa em lote só aparece para os demais exames complementares.
+    assert.ok(html.includes('id="baixaLote_profissionalBox" style="display:none;'));
+    assert.ok(html.includes('saude_psicossocial.js?v=303.7') && html.includes('dashboard.js?v=303.20'));
     assert.ok(core.includes('exportarConsultaMensalPcmsoExcel()') && core.includes('id="pcmsoOrigem"'));
 });
 
@@ -201,4 +202,99 @@ test('lerCamposOrigemPsico lê os campos pelo prefixo e valida', () => {
     r = ctx2.lerCamposOrigemPsico('t', { profissional: 'Joyce', crp: 'CRP 1' });
     assert.equal(r.ok, true);
     assert.equal(r.campos.profissional, 'Joyce (CRP 1)');
+});
+
+// ---------- salvarAso: não perde nem sobrescreve avaliação psicossocial já registrada ----------
+function rodarSalvarAso({ original, psicoMarcado, campos = {}, confirmar = true }) {
+    const mod = fs.readFileSync('dashboard/modules/saude_psicossocial.js', 'utf8');
+    const trecho = s => { const i = mod.indexOf(s); const j = mod.indexOf('\n}\n', i); return mod.slice(i, j + 3); };
+    const els = {
+        asoFormStatus: { textContent: '', style: {} },
+        asoForm_dataExame: { value: '2026-12-02' }, asoForm_tipo: { value: 'periodico' },
+        asoForm_dataVencimento: { value: '' }, asoForm_resultado: { value: 'apto' },
+        asoForm_medico: { value: 'Dr X' }, asoForm_obs: { value: '' },
+        asoFormCard: { dataset: original ? { editId: original.id } : {}, style: {} },
+        asoPsico_data: { value: campos.data === undefined ? '2026-12-01' : campos.data },
+        asoPsico_resultado: { value: 'Apto' },
+        asoPsico_origem: { value: campos.origem || '' }, asoPsico_cidade: { value: campos.cidade || '' },
+        asoPsico_cidadeOutra: { value: '' }, asoPsico_clinica: { value: '' },
+        asoPsico_profissional: { value: campos.profissional || '' }, asoPsico_crp: { value: campos.crp || '' }
+    };
+    const checkboxes = [
+        { dataset: { nome: 'Audiometria', periodicidade: '12' }, checked: true },
+        { dataset: { nome: 'Avaliação Psicossocial', periodicidade: '12' }, checked: psicoMarcado }
+    ];
+    const salvos = [];
+    const c = vm.createContext({
+        document: {
+            getElementById: id => els[id] || null,
+            querySelectorAll: () => checkboxes,
+            querySelector: () => ({})
+        },
+        window: {}, confirm: () => confirmar, console, Date, Set, Map, Array, String, parseInt, isNaN, Promise, setTimeout: () => 0,
+        allAsoExames: original ? [original] : [],
+        buscarColaboradorPorInput: () => ({ matricula: '1', colab: { nome: 'ANA', funcao: 'F', setor: 'S' } }),
+        supabaseUpsert: async (t, rows) => { salvos.push(...rows); },
+        fecharFormAso: () => {}, showSaudeSubtab: () => {}, addMeses: (d, m) => { const [a, mm, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(a, mm - 1 + m, dd)); return t.toISOString().slice(0, 10); }
+    });
+    vm.runInContext(core.slice(core.indexOf('function pcmsoDataValida')), c);
+    vm.runInContext(trecho('function lerCamposOrigemPsico') + '\n' + mod.slice(mod.indexOf('async function salvarAso'), mod.indexOf('async function excluirAsoAtual')), c);
+    return vm.runInContext('salvarAso()', c).then(() => ({ salvos, status: els.asoFormStatus.textContent }));
+}
+const registroReal = {
+    id: 'ASO_1', matricula: '1', tipo_aso: 'periodico', data_exame: '2026-12-01',
+    exames_detalhe: [
+        { nome: 'Audiometria', data_exame: '2026-12-01' },
+        { nome: 'Avaliação Psicossocial', tipo: 'psicossocial', data_avaliacao: '2026-12-01', data_exame: '2026-12-01', resultado: 'Apto', profissional: 'Joyce (CRP 02/25545)', obs: 'parecer importante' }
+    ]
+};
+
+test('salvarAso: psicossocial marcada sem origem não salva', async () => {
+    const r = await rodarSalvarAso({ original: null, psicoMarcado: true });
+    assert.equal(r.salvos.length, 0);
+    assert.match(r.status, /origem/i);
+});
+
+test('salvarAso: exige a data da avaliação (não usa a data do ASO)', async () => {
+    const r = await rodarSalvarAso({ original: null, psicoMarcado: true, campos: { origem: 'clinica', cidade: 'Arcoverde', data: '' } });
+    assert.equal(r.salvos.length, 0);
+    assert.match(r.status, /data da avalia/i);
+});
+
+test('salvarAso: edição preserva obs e demais campos do item já registrado', async () => {
+    const r = await rodarSalvarAso({ original: registroReal, psicoMarcado: true, campos: { origem: 'psicologa_externa', profissional: 'Joyce', crp: 'CRP 02/25545' } });
+    const item = r.salvos[0].exames_detalhe.find(e => /psico/i.test(e.nome));
+    assert.equal(item.obs, 'parecer importante');
+    assert.equal(item.origem, 'psicologa_externa');
+    assert.equal(item.data_avaliacao, '2026-12-01');
+});
+
+test('salvarAso: registro antigo sem origem e origem em branco não trava nem reescreve o item', async () => {
+    const r = await rodarSalvarAso({ original: registroReal, psicoMarcado: true });
+    assert.equal(r.salvos.length, 1);
+    assert.deepEqual(r.salvos[0].exames_detalhe.find(e => /psico/i.test(e.nome)), registroReal.exames_detalhe[1]);
+});
+
+test('salvarAso: desmarcar avaliação já registrada pede confirmação e cancela se recusado', async () => {
+    const recusado = await rodarSalvarAso({ original: registroReal, psicoMarcado: false, confirmar: false });
+    assert.equal(recusado.salvos.length, 0);
+    const aceito = await rodarSalvarAso({ original: registroReal, psicoMarcado: false, confirmar: true });
+    assert.equal(aceito.salvos[0].exames_detalhe.some(e => /psico/i.test(e.nome)), false);
+});
+
+test('salvarAso: item antigo apenas marcado é preservado ao desmarcar, sem pedir confirmação', async () => {
+    const marcado = { ...registroReal, exames_detalhe: [{ nome: 'Avaliação Psicossocial', periodicidade: 12 }] };
+    const r = await rodarSalvarAso({ original: marcado, psicoMarcado: false, confirmar: false });
+    assert.equal(r.salvos.length, 1);
+    assert.equal(r.salvos[0].exames_detalhe.filter(e => /psico/i.test(e.nome)).length, 1);
+});
+
+test('consulta mensal: origem completada depois também chega às linhas de vencidos/a vencer', () => {
+    const r = calc([
+        { id: 'ASO_G', matricula: '1', nome_colaborador: 'ANA', data_exame: '2026-11-01', tipo_aso: 'periodico', exames_detalhe: [{ nome: 'Avaliação Psicossocial', tipo: 'psicossocial', data_avaliacao: '2026-11-01', data_vencimento: '2026-12-15', resultado: 'Apto' }] },
+        { id: 'ASO_PSICO_1', matricula: '1', nome_colaborador: 'ANA', data_exame: '2026-11-01', tipo_aso: 'AVALIAÇÃO PSICOSSOCIAL', exames_detalhe: [{ nome: 'Avaliação Psicossocial', tipo: 'psicossocial', data_avaliacao: '2026-11-01', data_vencimento: '2026-12-15', resultado: 'Apto', origem: 'clinica', clinica_cidade: 'Custódia' }] }
+    ], '2026-12');
+    const linha = [...r.previstos, ...r.vencidos].find(l => /psico/i.test(l.exame));
+    assert.ok(linha, 'linha de vencimento esperada');
+    assert.equal(linha.origem_codigo, 'clinica');
 });

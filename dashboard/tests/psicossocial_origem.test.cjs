@@ -177,8 +177,9 @@ test('HTML tem os pontos de montagem da origem e os novos recursos', () => {
     for (const id of ['modalPsico_origemBox', 'baixaLote_origemBox', 'sinPsico_origemBox']) assert.ok(html.includes('id="' + id + '"'), id);
     // Profissional livre da baixa em lote só aparece para os demais exames complementares.
     assert.ok(html.includes('id="baixaLote_profissionalBox" style="display:none;'));
-    assert.ok(html.includes('saude_psicossocial.js?v=303.7') && html.includes('dashboard.js?v=303.20'));
+    assert.ok(html.includes('saude_psicossocial.js?v=303.7') && html.includes('dashboard.js?v=303.21'));
     assert.ok(core.includes('exportarConsultaMensalPcmsoExcel()') && core.includes('id="pcmsoOrigem"'));
+    assert.ok(core.includes('id="pcmsoDataInicio"') && core.includes('id="pcmsoDataFim"') && core.includes('definirModoPeriodoConsultaMensalPcmso'));
 });
 
 // ---------- componente: leitura dos campos com DOM simulado ----------
@@ -309,4 +310,20 @@ test('baixa em lote: copia o item só para ASO clínico e localiza a psicossocia
     const mod = fs.readFileSync('dashboard/modules/saude_psicossocial.js', 'utf8');
     assert.ok(mod.includes('a.id !== idAsoPsico && ehRegistroAsoGeralPcmso(a)'));
     assert.ok(/ehPsicoLote\s*\?\s*psicoNomeEhPsicossocial\(e\.nome\)/.test(mod));
+});
+
+test('consulta mensal em intervalo reúne as avaliações da psicóloga em mais de um mês', () => {
+    const regs = [
+        { matricula: '1', nome_colaborador: 'ANA', exames_detalhe: [{ nome: 'Avaliação Psicossocial', tipo: 'psicossocial', data_avaliacao: '2026-10-06', resultado: 'Apto', origem: 'psicologa_externa', profissional: 'Joyce Maria Soares Ferreira', crp: 'CRP 02/25545' }] },
+        { matricula: '2', nome_colaborador: 'BIA', exames_detalhe: [{ nome: 'Avaliação Psicossocial', tipo: 'psicossocial', data_avaliacao: '2026-10-27', resultado: 'Apto', origem: 'psicologa_externa', profissional: 'Joyce Maria Soares Ferreira', crp: 'CRP 02/25545' }] },
+        { matricula: '3', nome_colaborador: 'CAIO', exames_detalhe: [{ nome: 'Avaliação Psicossocial', tipo: 'psicossocial', data_avaliacao: '2026-12-01', resultado: 'Apto', origem: 'psicologa_externa', profissional: 'Joyce Maria Soares Ferreira', crp: 'CRP 02/25545' }] },
+        { matricula: '4', nome_colaborador: 'DANI', exames_detalhe: [{ nome: 'Avaliação Psicossocial', tipo: 'psicossocial', data_avaliacao: '2026-09-23', resultado: 'Apto', origem: 'clinica', clinica_cidade: 'Arcoverde' }] }
+    ];
+    const r = ctx.calcularConsultaMensalPcmso(regs, { inicio: '2026-10-01', fim: '2026-12-31' }, 'avaliacao psicossocial', new Set(['1','2','3','4']), '2026-12-02');
+    assert.equal(r.realizados.length, 3);
+    assert.equal(r.resumoOrigem.psicologa_externa, 3);
+    const filtradas = ctx.filtrarLinhasConsultaMensalPcmso(r, { origem: 'psicologa_externa' });
+    assert.equal(filtradas.length, 3);
+    const tabela = ctx.montarTabelaExportacaoConsultaMensalPcmso(filtradas);
+    assert.ok(tabela.rows.length === 3);
 });

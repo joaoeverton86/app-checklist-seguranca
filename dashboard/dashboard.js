@@ -6096,12 +6096,15 @@ function parseDataBR(str) {
 // depois de corrigir algo numa planilha (usuário relatou receio do arquivo ficar fora
 // do formato esperado). Usa <a download> em vez de window.open - mesmo motivo já
 // documentado pra Ficha de EPI, bloqueador de pop-up não pega esse padrão.
-function baixarCSV(nomeArquivo, headers, linhas) {
+function baixarCSV(nomeArquivo, headers, linhas, preambulo) {
     function escaparCampo(v) {
         const s = String(v ?? '');
         return (s.includes(';') || s.includes('"') || s.includes('\n')) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }
-    const csv = [headers, ...linhas].map(linha => linha.map(escaparCampo).join(';')).join('\r\n');
+    const preface = Array.isArray(preambulo)
+        ? preambulo.map(l => (Array.isArray(l) ? l : [l]).map(escaparCampo).join(';'))
+        : [];
+    const csv = [...preface, headers, ...linhas].map(linha => Array.isArray(linha) ? linha.map(escaparCampo).join(';') : linha).join('\r\n');
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -57269,10 +57272,92 @@ function formatarMesAnoPcmso(periodo) {
     return (meses[mesNum - 1] || parts[1]) + ' de ' + ano;
 }
 
+// Último dia do mês (YYYY-MM) em YYYY-MM-DD, sem deslocar fuso.
+function pcmsoUltimoDiaDoMes(anoMes) {
+    const parts = String(anoMes || '').split('-');
+    const ano = parseInt(parts[0], 10), mes = parseInt(parts[1], 10);
+    if (!ano || !mes || mes < 1 || mes > 12) return '';
+    const dia = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+    return ano + '-' + String(mes).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+}
+
+function pcmsoSomarMeses(anoMes, delta) {
+    const parts = String(anoMes || '').split('-');
+    let ano = parseInt(parts[0], 10), mes = parseInt(parts[1], 10) + (delta || 0);
+    if (!ano || !mes) return '';
+    while (mes > 12) { mes -= 12; ano += 1; }
+    while (mes < 1) { mes += 12; ano -= 1; }
+    return ano + '-' + String(mes).padStart(2, '0');
+}
+
+function pcmsoRotuloPeriodo(inicio, fim) {
+    return 'Período: ' + pcmsoDataBR(inicio) + ' a ' + pcmsoDataBR(fim);
+}
+
+// Aceita "YYYY-MM" (mês, como antes) ou { inicio, fim } / { modo, mes, inicio, fim }.
+// Datas inclusive nas duas pontas; comparação em YYYY-MM-DD, sem fuso.
+function pcmsoPeriodoNormalizar(entrada, hoje) {
+    hoje = hoje || new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+    if (typeof entrada === 'string' && /^\d{4}-\d{2}$/.test(entrada)) {
+        const inicio = entrada + '-01', fim = pcmsoUltimoDiaDoMes(entrada);
+        return {
+            ok: true, modo: 'mes', mes: entrada, inicio, fim,
+            label: formatarMesAnoPcmso(entrada),
+            labelPeriodo: pcmsoRotuloPeriodo(inicio, fim),
+            arquivo: entrada
+        };
+    }
+    const e = entrada && typeof entrada === 'object' ? entrada : {};
+    if ((e.modo || '') === 'mes' || (e.mes && !e.inicio && !e.fim)) {
+        return pcmsoPeriodoNormalizar(e.mes || '', hoje);
+    }
+    const inicio = String(e.inicio || '').slice(0, 10);
+    const fim = String(e.fim || '').slice(0, 10);
+    if (!inicio || !fim) {
+        return { ok: false, erro: 'Informe a data inicial e a data final do período.', modo: 'intervalo', inicio, fim, label: '', labelPeriodo: '', arquivo: '' };
+    }
+    if (!pcmsoDataValida(inicio) || !pcmsoDataValida(fim)) {
+        return { ok: false, erro: 'Informe a data inicial e a data final em um formato válido.', modo: 'intervalo', inicio, fim, label: '', labelPeriodo: '', arquivo: '' };
+    }
+    if (inicio > fim) {
+        return { ok: false, erro: 'A data inicial não pode ser posterior à data final.', modo: 'intervalo', inicio, fim, label: '', labelPeriodo: '', arquivo: '' };
+    }
+    return {
+        ok: true, modo: 'intervalo', inicio, fim,
+        label: pcmsoDataBR(inicio) + ' a ' + pcmsoDataBR(fim),
+        labelPeriodo: pcmsoRotuloPeriodo(inicio, fim),
+        arquivo: inicio + '_a_' + fim
+    };
+}
+
+function pcmsoDataNoPeriodo(data, info) {
+    return !!(info && info.ok && data && data >= info.inicio && data <= info.fim);
+}
+
+function pcmsoPresetsPeriodo(hoje) {
+    hoje = hoje || new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+    const mes = hoje.slice(0, 7);
+    return {
+        este_mes: { inicio: mes + '-01', fim: pcmsoUltimoDiaDoMes(mes) },
+        ultimos_3_meses: { inicio: pcmsoSomarMeses(mes, -2) + '-01', fim: hoje },
+        ano_ate_hoje: { inicio: hoje.slice(0, 4) + '-01-01', fim: hoje }
+    };
+}
+
 function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas = new Set(), hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })) {
+    const periodoInfo = pcmsoPeriodoNormalizar(periodo, hoje);
     const realizados = [], previstos = [], vencidos = [], vistos = new Map(), ultimos = new Map();
     let semDetalhamento = 0, invalidos = 0, psicoSemRegistro = 0;
     const normalizar = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const vazio = {
+        periodo: periodoInfo.arquivo || '', periodoInfo, exameFiltro: exame || '',
+        realizados, previstos, vencidos, todos: [],
+        pessoas: 0, pessoasVencidas: 0, pessoasPrevistas: 0, totalExames: 0,
+        semDetalhamento: 0, invalidos: 0, psicoSemRegistro: 0,
+        resumoOrigem: { clinica: 0, psicologa_externa: 0, nao_informada: 0, total: 0 },
+        hoje, erro: periodoInfo.erro || ''
+    };
+    if (!periodoInfo.ok) return vazio;
 
     // Mapeamento enriquecido a partir do efetivo para setor, função e vínculo
     const efetivoMap = new Map((typeof allEfetivo !== 'undefined' && Array.isArray(allEfetivo) ? allEfetivo : []).map(e => [String(e.id || '').trim(), e]));
@@ -57334,7 +57419,7 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
             };
             vistos.set(chave, linha);
 
-            if (data.startsWith(periodo)) realizados.push(linha);
+            if (pcmsoDataNoPeriodo(data, periodoInfo)) realizados.push(linha);
 
             const chaveUltimo = matricula + '|' + nome;
             if (!ultimos.has(chaveUltimo) || data > ultimos.get(chaveUltimo).data) {
@@ -57354,7 +57439,7 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
     for (const linha of ultimos.values()) {
         // Vencimentos operacionais usam somente vínculos atuais; realizados preservam o histórico.
         if (!matriculasAtivas.has(linha.matricula)) continue;
-        if (!pcmsoDataValida(linha.vencimento) || !linha.vencimento.startsWith(periodo)) continue;
+        if (!pcmsoDataValida(linha.vencimento) || !pcmsoDataNoPeriodo(linha.vencimento, periodoInfo)) continue;
         const isVencido = linha.vencimento < hoje;
         const destino = isVencido ? vencidos : previstos;
         destino.push({
@@ -57374,7 +57459,7 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
 
     const todos = [...realizados, ...vencidos, ...previstos];
 
-    // Resumo por origem das Avaliações Psicossociais realizadas no mês.
+    // Resumo por origem das Avaliações Psicossociais realizadas no período.
     const resumoOrigem = { clinica: 0, psicologa_externa: 0, nao_informada: 0, total: 0 };
     for (const l of realizados) {
         if (l.origem_codigo === 'na') continue;
@@ -57383,7 +57468,8 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
     }
 
     return {
-        periodo,
+        periodo: periodoInfo.arquivo,
+        periodoInfo,
         exameFiltro: exame,
         realizados,
         previstos,
@@ -57397,7 +57483,8 @@ function calcularConsultaMensalPcmso(registros, periodo, exame, matriculasAtivas
         invalidos,
         psicoSemRegistro,
         resumoOrigem,
-        hoje
+        hoje,
+        erro: ''
     };
 }
 
@@ -57448,6 +57535,9 @@ function montarTabelaExportacaoConsultaMensalPcmso(linhas) {
 window._pcmsoFiltroStatus = window._pcmsoFiltroStatus || 'todos';
 window._pcmsoBuscaTexto = window._pcmsoBuscaTexto || '';
 window._pcmsoFiltroOrigem = window._pcmsoFiltroOrigem || '';
+window._pcmsoModoPeriodo = window._pcmsoModoPeriodo || 'mes';
+window._pcmsoDataInicio = window._pcmsoDataInicio || '';
+window._pcmsoDataFim = window._pcmsoDataFim || '';
 window._pcmsoUltimoResultado = null;
 
 function renderConsultaMensalPcmso() {
@@ -57455,7 +57545,8 @@ function renderConsultaMensalPcmso() {
     if (!host) return;
 
     const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
-    const periodoAtual = document.getElementById('pcmsoPeriodo')?.value || hoje.slice(0, 7);
+    const periodoAtual = lerPeriodoConsultaMensalPcmso(hoje);
+    const periodoInfoTela = pcmsoPeriodoNormalizar(periodoAtual, hoje);
 
     // Lista de tipos de exames disponíveis no banco de ASOs
     const nomesExames = [...new Set((typeof allAsoExames !== 'undefined' && Array.isArray(allAsoExames) ? allAsoExames : []).flatMap(a => Array.isArray(a.exames_detalhe) ? a.exames_detalhe.map(e => e.nome).filter(Boolean) : []))].sort((a, b) => a.localeCompare(b));
@@ -57470,7 +57561,8 @@ function renderConsultaMensalPcmso() {
     const r = calcularConsultaMensalPcmso(typeof allAsoExames !== 'undefined' ? allAsoExames : [], periodoAtual, exameSelecionado, matriculasAtivas, hoje);
     window._pcmsoUltimoResultado = r;
 
-    const mesAnoFormatado = formatarMesAnoPcmso(periodoAtual);
+    const mesAnoFormatado = (r.periodoInfo && r.periodoInfo.labelPeriodo) || (periodoInfoTela.ok ? periodoInfoTela.labelPeriodo : formatarMesAnoPcmso(typeof periodoAtual === 'string' ? periodoAtual : ''));
+    const rotuloNoPeriodo = (r.periodoInfo && r.periodoInfo.modo === 'intervalo') ? 'no Período' : 'no Mês';
     const filtroAtivo = window._pcmsoFiltroStatus || 'todos';
 
     // Se o container ainda não possui a casca principal montada, renderiza o layout base
@@ -57503,15 +57595,30 @@ function renderConsultaMensalPcmso() {
 
                 <!-- Barra de Ferramentas / Filtros -->
                 <div style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border);">
-                    <!-- Seletor de Período com navegação rápida -->
+                    <!-- Seletor de Período: mês (padrão) ou intervalo de datas -->
                     <div style="display: flex; flex-direction: column; gap: 4px;">
-                        <label style="font-size: 11px; font-weight: 600; color: var(--text-light);">Competência (Mês/Ano)</label>
-                        <div style="display: flex; gap: 4px; align-items: center;">
-                            <button type="button" class="db-clear-btn" onclick="navegarPeriodoConsultaMensalPcmso(-1)" title="Mês anterior" style="padding: 6px 10px; font-size: 12px; border-radius: 6px;">◀</button>
-                            <input type="month" id="pcmsoPeriodo" value="${periodoAtual}" onchange="renderConsultaMensalPcmso()" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; font-weight: 600; background: var(--card); color: var(--text);">
-                            <button type="button" class="db-clear-btn" onclick="navegarPeriodoConsultaMensalPcmso(0)" title="Mês atual" style="padding: 6px 10px; font-size: 11px; border-radius: 6px; font-weight: 600;">Hoje</button>
-                            <button type="button" class="db-clear-btn" onclick="navegarPeriodoConsultaMensalPcmso(1)" title="Próximo mês" style="padding: 6px 10px; font-size: 12px; border-radius: 6px;">▶</button>
+                        <label style="font-size: 11px; font-weight: 600; color: var(--text-light);">Período</label>
+                        <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                            <div style="display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden;">
+                                <button type="button" id="pcmsoModoMes" onclick="definirModoPeriodoConsultaMensalPcmso('mes')" title="Consultar um mês" style="padding: 6px 12px; font-size: 12px; font-weight: 700; border: none; cursor: pointer; background: var(--card); color: var(--text);">Mês</button>
+                                <button type="button" id="pcmsoModoIntervalo" onclick="definirModoPeriodoConsultaMensalPcmso('intervalo')" title="Consultar um intervalo de datas" style="padding: 6px 12px; font-size: 12px; font-weight: 700; border: none; cursor: pointer; background: var(--card); color: var(--text);">Período</button>
+                            </div>
+                            <div id="pcmsoControlesMes" style="display: flex; gap: 4px; align-items: center;">
+                                <button type="button" class="db-clear-btn" onclick="navegarPeriodoConsultaMensalPcmso(-1)" title="Mês anterior" style="padding: 6px 10px; font-size: 12px; border-radius: 6px;">◀</button>
+                                <input type="month" id="pcmsoPeriodo" value="${escapeHTML((periodoInfoTela.mes || (typeof periodoAtual === 'string' ? periodoAtual : hoje.slice(0, 7))))}" onchange="renderConsultaMensalPcmso()" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; font-weight: 600; background: var(--card); color: var(--text);">
+                                <button type="button" class="db-clear-btn" onclick="navegarPeriodoConsultaMensalPcmso(0)" title="Mês atual" style="padding: 6px 10px; font-size: 11px; border-radius: 6px; font-weight: 600;">Hoje</button>
+                                <button type="button" class="db-clear-btn" onclick="navegarPeriodoConsultaMensalPcmso(1)" title="Próximo mês" style="padding: 6px 10px; font-size: 12px; border-radius: 6px;">▶</button>
+                            </div>
+                            <div id="pcmsoControlesIntervalo" style="display: none; gap: 6px; align-items: center; flex-wrap: wrap;">
+                                <input type="date" id="pcmsoDataInicio" onchange="aoMudarIntervaloConsultaMensalPcmso()" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; font-weight: 600; background: var(--card); color: var(--text);">
+                                <span style="font-size: 12px; color: var(--text-light);">a</span>
+                                <input type="date" id="pcmsoDataFim" onchange="aoMudarIntervaloConsultaMensalPcmso()" style="padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; font-weight: 600; background: var(--card); color: var(--text);">
+                                <button type="button" class="db-clear-btn" onclick="aplicarPresetPeriodoConsultaMensalPcmso('este_mes')" title="Primeiro ao último dia deste mês" style="padding: 6px 10px; font-size: 11px; border-radius: 6px; font-weight: 600;">Este mês</button>
+                                <button type="button" class="db-clear-btn" onclick="aplicarPresetPeriodoConsultaMensalPcmso('ultimos_3_meses')" title="Primeiro dia de dois meses atrás até hoje" style="padding: 6px 10px; font-size: 11px; border-radius: 6px; font-weight: 600;">Últimos 3 meses</button>
+                                <button type="button" class="db-clear-btn" onclick="aplicarPresetPeriodoConsultaMensalPcmso('ano_ate_hoje')" title="1º de janeiro deste ano até hoje" style="padding: 6px 10px; font-size: 11px; border-radius: 6px; font-weight: 600;">Ano até hoje</button>
+                            </div>
                         </div>
+                        <div id="pcmsoPeriodoMsg" style="font-size: 11.5px; font-weight: 700; color: var(--danger); min-height: 1em;"></div>
                     </div>
 
                     <!-- Seletor de Tipo de Exame -->
@@ -57535,7 +57642,7 @@ function renderConsultaMensalPcmso() {
 
                     <!-- Busca Textual Instantânea -->
                     <div style="display: flex; flex-direction: column; gap: 4px; min-width: 250px; flex: 1.5;">
-                        <label style="font-size: 11px; font-weight: 600; color: var(--text-light);">Busca rápida no mês</label>
+                        <label style="font-size: 11px; font-weight: 600; color: var(--text-light);">Busca rápida no período</label>
                         <div style="position: relative; display: flex; align-items: center;">
                             <input type="search" id="pcmsoBusca" value="${escapeHTML(window._pcmsoBuscaTexto || '')}" oninput="aoDigitarBuscaConsultaMensalPcmso(this.value)" placeholder="Filtrar por nome, matrícula, função ou exame..." style="padding: 7px 32px 7px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; background: var(--card); color: var(--text); width: 100%;">
                             <button type="button" onclick="limparBuscaConsultaMensalPcmso()" title="Limpar busca" style="position: absolute; right: 8px; background: none; border: none; color: var(--text-light); cursor: pointer; font-size: 13px;">✕</button>
@@ -57595,11 +57702,7 @@ function renderConsultaMensalPcmso() {
             nomesExames.map(n => '<option value="' + escapeHTML(normalizar(n)) + '"' + (normalizar(n) === valorAnterior ? ' selected' : '') + '>' + escapeHTML(n) + '</option>').join('');
     }
 
-    // Sincroniza o input de período
-    const inputPeriodo = document.getElementById('pcmsoPeriodo');
-    if (inputPeriodo && inputPeriodo.value !== periodoAtual) {
-        inputPeriodo.value = periodoAtual;
-    }
+    sincronizarControlesPeriodoConsultaMensalPcmso(hoje, r.periodoInfo || periodoInfoTela);
 
     // Atualiza a Grid de KPIs
     const kpiContainer = document.getElementById('pcmsoKpiContainer');
@@ -57607,26 +57710,26 @@ function renderConsultaMensalPcmso() {
         kpiContainer.innerHTML = `
             <div class="db-kpi-card db-kpi-success" onclick="selecionarFiltroConsultaMensalPcmso('realizados')" style="cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; ${filtroAtivo === 'realizados' ? 'outline: 2px solid #059669; outline-offset: 2px;' : ''}" title="Clique para filtrar apenas exames realizados">
                 <div class="db-kpi-value" style="color: #059669;">${r.realizados.length}</div>
-                <div class="db-kpi-label">Exames Realizados no Mês</div>
+                <div class="db-kpi-label">Exames Realizados ${rotuloNoPeriodo}</div>
                 <div class="db-kpi-sub" style="font-size: 11px; color: var(--text-light); margin-top: 4px;">👥 <strong>${r.pessoas}</strong> colaboradores atendidos</div>
             </div>
 
             <div class="db-kpi-card db-kpi-danger" onclick="selecionarFiltroConsultaMensalPcmso('vencidos')" style="cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; ${filtroAtivo === 'vencidos' ? 'outline: 2px solid #dc2626; outline-offset: 2px;' : ''}" title="Clique para filtrar exames vencidos neste mês">
                 <div class="db-kpi-value" style="color: #dc2626;">${r.vencidos.length}</div>
-                <div class="db-kpi-label">Exames Vencidos no Mês</div>
+                <div class="db-kpi-label">Exames Vencidos ${rotuloNoPeriodo}</div>
                 <div class="db-kpi-sub" style="font-size: 11px; color: var(--text-light); margin-top: 4px;">⚠️ <strong>${r.pessoasVencidas}</strong> colaboradores ativos pendentes</div>
             </div>
 
             <div class="db-kpi-card db-kpi-warning" onclick="selecionarFiltroConsultaMensalPcmso('previstos')" style="cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; ${filtroAtivo === 'previstos' ? 'outline: 2px solid #d97706; outline-offset: 2px;' : ''}" title="Clique para filtrar exames a vencer até o fim do mês">
                 <div class="db-kpi-value" style="color: #d97706;">${r.previstos.length}</div>
-                <div class="db-kpi-label">Exames a Vencer no Mês</div>
+                <div class="db-kpi-label">Exames a Vencer ${rotuloNoPeriodo}</div>
                 <div class="db-kpi-sub" style="font-size: 11px; color: var(--text-light); margin-top: 4px;">⏳ <strong>${r.pessoasPrevistas}</strong> colaboradores ativos para agenda</div>
             </div>
 
             <div class="db-kpi-card db-kpi-primary" onclick="selecionarFiltroConsultaMensalPcmso('todos')" style="cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; ${filtroAtivo === 'todos' ? 'outline: 2px solid var(--primary); outline-offset: 2px;' : ''}" title="Clique para exibir todos os registros do mês">
                 <div class="db-kpi-value" style="color: var(--primary);">${r.totalExames}</div>
-                <div class="db-kpi-label">Total Monitorado no Mês</div>
-                <div class="db-kpi-sub" style="font-size: 11px; color: var(--text-light); margin-top: 4px;">📅 Competência: <strong>${escapeHTML(mesAnoFormatado)}</strong></div>
+                <div class="db-kpi-label">Total Monitorado ${rotuloNoPeriodo}</div>
+                <div class="db-kpi-sub" style="font-size: 11px; color: var(--text-light); margin-top: 4px;">📅 <strong>${escapeHTML(mesAnoFormatado)}</strong></div>
             </div>
         `;
     }
@@ -57650,12 +57753,12 @@ function renderConsultaMensalPcmso() {
         `;
     }
 
-    // Resumo por origem das Avaliações Psicossociais realizadas no mês
+    // Resumo por origem das Avaliações Psicossociais realizadas no período
     const resumoEl = document.getElementById('pcmsoResumoOrigem');
     if (resumoEl) {
         const ro = r.resumoOrigem || {};
         resumoEl.innerHTML = ro.total
-            ? '🧠 <strong>Avaliação Psicossocial realizada no mês, por origem:</strong> Clínica <strong>' + (ro.clinica || 0) + '</strong> · Psicóloga externa <strong>' + (ro.psicologa_externa || 0) + '</strong> · Não informada <strong>' + (ro.nao_informada || 0) + '</strong>'
+            ? '🧠 <strong>Avaliação Psicossocial realizada no período, por origem:</strong> Clínica <strong>' + (ro.clinica || 0) + '</strong> · Psicóloga externa <strong>' + (ro.psicologa_externa || 0) + '</strong> · Não informada <strong>' + (ro.nao_informada || 0) + '</strong>'
             : '';
     }
     const selOrigem = document.getElementById('pcmsoOrigem');
@@ -57795,6 +57898,71 @@ function selecionarFiltroConsultaMensalPcmso(categoria) {
     renderConsultaMensalPcmso();
 }
 
+function lerPeriodoConsultaMensalPcmso(hoje) {
+    hoje = hoje || new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+    const modo = window._pcmsoModoPeriodo || 'mes';
+    if (modo === 'intervalo') {
+        const inicio = (document.getElementById('pcmsoDataInicio')?.value || window._pcmsoDataInicio || '').slice(0, 10);
+        const fim = (document.getElementById('pcmsoDataFim')?.value || window._pcmsoDataFim || '').slice(0, 10);
+        return { modo: 'intervalo', inicio, fim };
+    }
+    const mes = document.getElementById('pcmsoPeriodo')?.value || hoje.slice(0, 7);
+    return mes;
+}
+
+function sincronizarControlesPeriodoConsultaMensalPcmso(hoje, info) {
+    const modo = window._pcmsoModoPeriodo || 'mes';
+    const boxMes = document.getElementById('pcmsoControlesMes');
+    const boxInt = document.getElementById('pcmsoControlesIntervalo');
+    const btnMes = document.getElementById('pcmsoModoMes');
+    const btnInt = document.getElementById('pcmsoModoIntervalo');
+    if (boxMes) boxMes.style.display = modo === 'mes' ? 'flex' : 'none';
+    if (boxInt) boxInt.style.display = modo === 'intervalo' ? 'flex' : 'none';
+    const ativo = 'var(--primary)';
+    const inativo = 'var(--card)';
+    const txtAtivo = '#fff';
+    const txtInativo = 'var(--text)';
+    if (btnMes) { btnMes.style.background = modo === 'mes' ? ativo : inativo; btnMes.style.color = modo === 'mes' ? txtAtivo : txtInativo; }
+    if (btnInt) { btnInt.style.background = modo === 'intervalo' ? ativo : inativo; btnInt.style.color = modo === 'intervalo' ? txtAtivo : txtInativo; }
+    const inputMes = document.getElementById('pcmsoPeriodo');
+    if (modo === 'mes' && inputMes && info && info.mes && inputMes.value !== info.mes) inputMes.value = info.mes;
+    const ini = document.getElementById('pcmsoDataInicio');
+    const fim = document.getElementById('pcmsoDataFim');
+    if (ini && (window._pcmsoDataInicio || (info && info.inicio))) ini.value = window._pcmsoDataInicio || info.inicio || '';
+    if (fim && (window._pcmsoDataFim || (info && info.fim))) fim.value = window._pcmsoDataFim || info.fim || '';
+    const msg = document.getElementById('pcmsoPeriodoMsg');
+    if (msg) msg.textContent = (info && !info.ok && info.erro) ? info.erro : '';
+}
+
+function definirModoPeriodoConsultaMensalPcmso(modo) {
+    const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+    window._pcmsoModoPeriodo = modo === 'intervalo' ? 'intervalo' : 'mes';
+    if (window._pcmsoModoPeriodo === 'intervalo') {
+        const mes = document.getElementById('pcmsoPeriodo')?.value || hoje.slice(0, 7);
+        if (!window._pcmsoDataInicio) window._pcmsoDataInicio = mes + '-01';
+        if (!window._pcmsoDataFim) window._pcmsoDataFim = pcmsoUltimoDiaDoMes(mes);
+    }
+    renderConsultaMensalPcmso();
+}
+
+function aoMudarIntervaloConsultaMensalPcmso() {
+    window._pcmsoModoPeriodo = 'intervalo';
+    window._pcmsoDataInicio = document.getElementById('pcmsoDataInicio')?.value || '';
+    window._pcmsoDataFim = document.getElementById('pcmsoDataFim')?.value || '';
+    renderConsultaMensalPcmso();
+}
+
+function aplicarPresetPeriodoConsultaMensalPcmso(nome) {
+    const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+    const presets = pcmsoPresetsPeriodo(hoje);
+    const p = presets[nome];
+    if (!p) return;
+    window._pcmsoModoPeriodo = 'intervalo';
+    window._pcmsoDataInicio = p.inicio;
+    window._pcmsoDataFim = p.fim;
+    renderConsultaMensalPcmso();
+}
+
 function navegarPeriodoConsultaMensalPcmso(delta) {
     const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
     const input = document.getElementById('pcmsoPeriodo');
@@ -57813,6 +57981,7 @@ function navegarPeriodoConsultaMensalPcmso(delta) {
     }
 
     if (input) input.value = periodoAtual;
+    window._pcmsoModoPeriodo = 'mes';
     renderConsultaMensalPcmso();
 }
 
@@ -57838,7 +58007,13 @@ function exportarConsultaMensalPcmsoExcel() {
         alert('Nenhum exame na seleção atual para exportar.');
         return;
     }
-    baixarCSV('Consulta_Mensal_Exames_' + r.periodo + '.csv', tabela.headers, tabela.rows);
+    const info = r.periodoInfo || pcmsoPeriodoNormalizar(r.periodo, r.hoje);
+    const preambulo = [info.labelPeriodo || pcmsoRotuloPeriodo(info.inicio, info.fim)];
+    const filtroOrigemCsv = window._pcmsoFiltroOrigem || '';
+    if (filtroOrigemCsv) {
+        preambulo.push('Origem (psicossocial): ' + (filtroOrigemCsv === 'clinica' ? 'Somente Clínica' : filtroOrigemCsv === 'psicologa_externa' ? 'Somente Psicóloga externa' : filtroOrigemCsv === 'nao_informada' ? 'Somente origem não informada' : filtroOrigemCsv));
+    }
+    baixarCSV('Consulta_Mensal_Exames_' + (info.arquivo || r.periodo) + '.csv', tabela.headers, tabela.rows, preambulo);
 }
 
 function aoDigitarBuscaConsultaMensalPcmso(termo) {
@@ -57861,29 +58036,31 @@ function imprimirConsultaMensalPcmso() {
         return;
     }
 
-    const periodoFormatado = formatarMesAnoPcmso(r.periodo);
+    const infoImp = r.periodoInfo || pcmsoPeriodoNormalizar(r.periodo, r.hoje);
+    const periodoFormatado = infoImp.labelPeriodo || formatarMesAnoPcmso(r.periodo);
+    const competenciaImpressao = infoImp.modo === 'mes' ? formatarMesAnoPcmso(infoImp.mes) : '';
     const hojeFmt = formatSimpleDate(r.hoje);
     const filtroStatus = window._pcmsoFiltroStatus || 'todos';
 
     const filtroOrigem = window._pcmsoFiltroOrigem || '';
     let labelFiltroImpressao = 'Consolidado Geral (Realizados, Vencidos e A Vencer)';
-    if (filtroStatus === 'realizados') labelFiltroImpressao = 'Exames Realizados no Mês';
-    else if (filtroStatus === 'vencidos') labelFiltroImpressao = 'Exames Vencidos no Mês';
-    else if (filtroStatus === 'previstos') labelFiltroImpressao = 'Exames A Vencer no Mês';
+    if (filtroStatus === 'realizados') labelFiltroImpressao = 'Exames Realizados no período';
+    else if (filtroStatus === 'vencidos') labelFiltroImpressao = 'Exames Vencidos no período';
+    else if (filtroStatus === 'previstos') labelFiltroImpressao = 'Exames A Vencer no período';
     const labelOrigemImpressao = filtroOrigem === 'clinica' ? 'Somente Clínica'
         : filtroOrigem === 'psicologa_externa' ? 'Somente Psicóloga externa'
         : filtroOrigem === 'nao_informada' ? 'Somente origem não informada' : 'Todas';
     const linhas = filtrarLinhasConsultaMensalPcmso(r, { status: filtroStatus, origem: filtroOrigem, busca: window._pcmsoBuscaTexto || '' });
     const ro = r.resumoOrigem || {};
     const resumoOrigemHtml = ro.total
-        ? '<div style="margin: 0 0 10px; font-size: 10.5px; color: #1e293b;"><strong>Avaliação Psicossocial realizada no mês, por origem:</strong> Clínica ' + (ro.clinica || 0) + ' · Psicóloga externa ' + (ro.psicologa_externa || 0) + ' · Não informada ' + (ro.nao_informada || 0) + '</div>'
+        ? '<div style="margin: 0 0 10px; font-size: 10.5px; color: #1e293b;"><strong>Avaliação Psicossocial realizada no período, por origem:</strong> Clínica ' + (ro.clinica || 0) + ' · Psicóloga externa ' + (ro.psicologa_externa || 0) + ' · Não informada ' + (ro.nao_informada || 0) + '</div>'
         : '';
 
     const html = `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="utf-8">
-    <title>Relatório Mensal de Exames PCMSO — ${escapeHTML(periodoFormatado)}</title>
+    <title>Relatório de Exames PCMSO — ${escapeHTML(periodoFormatado)}</title>
     <style>
         @page { size: A4 landscape; margin: 12mm 15mm; }
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 0; font-size: 11px; }
@@ -57921,10 +58098,11 @@ function imprimirConsultaMensalPcmso() {
     <div class="header">
         <div class="header-title">
             <h1>Consórcio Operador Ramal do Agreste</h1>
-            <h2>Relatório Mensal de Exames Ocupacionais — PCMSO (NR-07)</h2>
+            <h2>Relatório de Exames Ocupacionais — PCMSO (NR-07)</h2>
         </div>
         <div class="header-meta">
-            <div><strong>Competência:</strong> ${escapeHTML(periodoFormatado)}</div>
+            ${competenciaImpressao ? '<div><strong>Competência:</strong> ' + escapeHTML(competenciaImpressao) + '</div>' : ''}
+            <div><strong>${escapeHTML(periodoFormatado)}</strong></div>
             <div><strong>Emissão:</strong> ${escapeHTML(hojeFmt)}</div>
             <div><strong>Escopo:</strong> ${escapeHTML(labelFiltroImpressao)}</div>
             <div><strong>Origem (psicossocial):</strong> ${escapeHTML(labelOrigemImpressao)}</div>
@@ -58009,7 +58187,7 @@ function imprimirConsultaMensalPcmso() {
 </html>`;
 
     if (typeof abrirDocumentoHtmlParaImpressao === 'function') {
-        abrirDocumentoHtmlParaImpressao(html, 'Relatorio_Mensal_Exames_' + r.periodo);
+        abrirDocumentoHtmlParaImpressao(html, 'Relatorio_Exames_' + (infoImp.arquivo || r.periodo));
     } else {
         const w = window.open('', '_blank');
         if (w) {
@@ -58023,6 +58201,11 @@ function imprimirConsultaMensalPcmso() {
 // Exportações globais para compatibilidade
 window.pcmsoDataValida = pcmsoDataValida;
 window.formatarMesAnoPcmso = formatarMesAnoPcmso;
+window.pcmsoUltimoDiaDoMes = pcmsoUltimoDiaDoMes;
+window.pcmsoPeriodoNormalizar = pcmsoPeriodoNormalizar;
+window.pcmsoDataNoPeriodo = pcmsoDataNoPeriodo;
+window.pcmsoRotuloPeriodo = pcmsoRotuloPeriodo;
+window.pcmsoPresetsPeriodo = pcmsoPresetsPeriodo;
 window.calcularConsultaMensalPcmso = calcularConsultaMensalPcmso;
 window.filtrarLinhasConsultaMensalPcmso = filtrarLinhasConsultaMensalPcmso;
 window.exportarConsultaMensalPcmsoExcel = exportarConsultaMensalPcmsoExcel;
@@ -58034,6 +58217,10 @@ window.renderConsultaMensalPcmso = renderConsultaMensalPcmso;
 window.atualizarTabelaConsultaMensalPcmso = atualizarTabelaConsultaMensalPcmso;
 window.selecionarFiltroConsultaMensalPcmso = selecionarFiltroConsultaMensalPcmso;
 window.navegarPeriodoConsultaMensalPcmso = navegarPeriodoConsultaMensalPcmso;
+window.definirModoPeriodoConsultaMensalPcmso = definirModoPeriodoConsultaMensalPcmso;
+window.aoMudarIntervaloConsultaMensalPcmso = aoMudarIntervaloConsultaMensalPcmso;
+window.aplicarPresetPeriodoConsultaMensalPcmso = aplicarPresetPeriodoConsultaMensalPcmso;
+window.lerPeriodoConsultaMensalPcmso = lerPeriodoConsultaMensalPcmso;
 window.aoDigitarBuscaConsultaMensalPcmso = aoDigitarBuscaConsultaMensalPcmso;
 window.limparBuscaConsultaMensalPcmso = limparBuscaConsultaMensalPcmso;
 window.imprimirConsultaMensalPcmso = imprimirConsultaMensalPcmso;

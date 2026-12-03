@@ -20,7 +20,7 @@
         })();
     </script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="dashboard.css?v=296.1">
+    <link rel="stylesheet" href="dashboard.css?v=296.2">
 </head>
 <body>
 
@@ -33,7 +33,7 @@
         <div style="width:100%; max-width:380px; margin:20px; background:#fff; border:1px solid var(--border); border-radius:16px; padding:32px 28px; box-shadow:0 8px 32px rgba(0,0,0,0.08); box-sizing:border-box;">
             <div style="text-align:center; margin-bottom:22px;">
                 <div style="font-size:34px; margin-bottom:6px;">🛡️</div>
-                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.23</span></div>
+                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.24</span></div>
                 <div style="font-size:11px; color:var(--text-light); text-transform:uppercase; letter-spacing:.5px; margin-top:2px;">PISF Ramal do Agreste</div>
             </div>
             <div style="display:flex; flex-direction:column; gap:12px;">
@@ -149,7 +149,7 @@
             <div class="db-brand">
                 <div class="db-brand-icon">🛡️</div>
                 <div>
-                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.23</span></div>
+                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.24</span></div>
                     <div class="db-brand-sub">PISF Ramal do Agreste</div>
                 </div>
             </div>
@@ -3243,6 +3243,7 @@
                     <div class="db-filter-buttons">
                         <button id="ddsmaSubtabBtn-visao" class="db-filter-btn active" onclick="showDdsmaSubtab('visao')">📊 Visão Geral</button>
                         <button id="ddsmaSubtabBtn-lancar" class="db-filter-btn" onclick="showDdsmaSubtab('lancar')">📝 Lançar DDS</button>
+                        <button id="ddsmaSubtabBtn-historico" class="db-filter-btn" onclick="showDdsmaSubtab('historico')">📋 Histórico</button>
                         <button id="ddsmaSubtabBtn-calendario" class="db-filter-btn" onclick="showDdsmaSubtab('calendario')">🗓️ Calendário de Temas</button>
                         <button id="ddsmaSubtabBtn-frente" class="db-filter-btn" onclick="showDdsmaSubtab('frente')">👥 Controle por Frente</button>
                         <button id="ddsmaSubtabBtn-imprimir" class="db-filter-btn" onclick="showDdsmaSubtab('imprimir')">🖨️ Imprimir</button>
@@ -3409,52 +3410,20 @@
                         <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600; font-size:12.5px;">Adicionar colaborador avulso</label>
                         <input type="text" id="lancDdsAddColab" placeholder="Buscar por nome ou matrícula..." oninput="filterDdsAddColabLista(this.value)"
                                style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box; font-size:12.5px;">
-                        <div id="lancDdsAddColabResults" class="db-list" style="max-height: 160px; margin-top: 6px;"></div>
+                        <div id="lancDdsAddColabResults" class="db-list db-list-compact" style="display:none; max-height: 160px; margin-top: 6px;"></div>
                     </div>
 
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                         <span style="font-size: 12px; color: var(--text-light); font-weight: 600;">Lista de Presença + Emociograma</span>
                         <span style="font-size: 12px; color: var(--text-light);"><span id="lancDdsContagem">0</span> selecionado(s)</span>
                     </div>
-                    <div id="lancDdsEquipeList" class="db-list" style="max-height: 420px;">
+                    <div id="lancDdsEquipeList" class="db-list db-list-compact" style="max-height: 420px;">
                         <div class="db-list-empty">Selecione uma frente ou adicione colaboradores avulsos acima</div>
                     </div>
 
                     <div style="margin-top: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                         <button class="db-apply-btn" onclick="salvarLancamentoDds()">📤 Lançar DDS</button>
                         <span id="lancDdsStatus" style="font-size: 12px; color: var(--text-light);"></span>
-                    </div>
-
-                    <div style="margin-top: 20px; padding-top: 16px; border-top: 1px dashed var(--border);">
-                        <div class="db-chart-title" style="font-size: 13px; margin-bottom: 8px;">📋 Lançamentos Recentes & Histórico de DDS</div>
-                        <p style="font-size: 11px; color: var(--text-light); margin: 0 0 10px;">
-                            Consulte e filtre registros passados (por Mês/Ano, Setor/Frente ou Tema) para auditar, corrigir ("✏️ Editar") ou remover ("🗑️ Excluir") lançamentos retroativos.
-                        </p>
-
-                        <!-- Barra de Filtros Interativa de DDS (Mês/Ano, Setor e Busca Livre) -->
-                        <div style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; background: var(--bg-hover, #f8fafc); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border, #e2e8f0);">
-                            <div style="display: flex; flex-direction: column; gap: 4px;">
-                                <label for="filtroMesDDS" style="font-size: 11px; font-weight: 600; color: var(--text-light, #64748b);">Mês / Ano</label>
-                                <input type="month" id="filtroMesDDS" style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1); font-size: 12px; background: #fff; color: var(--text-dark, #0f172a); min-width: 140px;" />
-                            </div>
-                            <div style="display: flex; flex-direction: column; gap: 4px; min-width: 180px;">
-                                <label for="filtroSetorDDS" style="font-size: 11px; font-weight: 600; color: var(--text-light, #64748b);">Setor / Frente</label>
-                                <select id="filtroSetorDDS" style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1); font-size: 12px; background: #fff; color: var(--text-dark, #0f172a);">
-                                    <option value="">Todos os Setores</option>
-                                </select>
-                            </div>
-                            <div style="display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 190px;">
-                                <label for="filtroBuscaDDS" style="font-size: 11px; font-weight: 600; color: var(--text-light, #64748b);">Buscar por tema</label>
-                                <input type="text" id="filtroBuscaDDS" placeholder="Buscar por tema..." style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1); font-size: 12px; background: #fff; color: var(--text-dark, #0f172a);" />
-                            </div>
-                            <div style="display: flex; gap: 6px; align-items: center;">
-                                <button id="btnFiltrarDDS" class="db-apply-btn" style="padding: 6px 14px; font-size: 12px; height: 32px; display: inline-flex; align-items: center; gap: 5px;" onclick="renderDdsLancamentosRecentes()">🔍 Filtrar</button>
-                                <button id="btnLimparFiltrosDDS" class="db-clear-btn" style="padding: 6px 10px; font-size: 12px; height: 32px;" onclick="limparFiltrosDdsLancamentos()">✕ Limpar</button>
-                            </div>
-                            <div id="filtroDdsContador" style="width: 100%; font-size: 11px; color: var(--text-light, #64748b); margin-top: 2px;"></div>
-                        </div>
-
-                        <div id="ddsLancamentosRecentesLista" class="db-list" style="max-height: 480px; overflow-y: auto;"></div>
                     </div>
                 </div>
 
@@ -3507,6 +3476,42 @@
                     <div style="margin-top: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                         <button class="db-apply-btn" onclick="salvarLancamentoDdsSemana()">📤 Lançar Semana</button>
                         <span id="lancDdsSemanaStatus" style="font-size: 12px; color: var(--text-light);"></span>
+                    </div>
+                </div>
+                </div>
+
+                <div id="ddsmaSubtab-historico" style="display:none;">
+                <div class="db-chart-card" style="margin-bottom: 16px;">
+                    <div style="margin-top: 20px; padding-top: 16px; border-top: 1px dashed var(--border);">
+                        <div class="db-chart-title" style="font-size: 13px; margin-bottom: 8px;">📋 Lançamentos Recentes & Histórico de DDS</div>
+                        <p style="font-size: 11px; color: var(--text-light); margin: 0 0 10px;">
+                            Consulte e filtre registros passados (por Mês/Ano, Setor/Frente ou Tema) para auditar, corrigir ("✏️ Editar") ou remover ("🗑️ Excluir") lançamentos retroativos.
+                        </p>
+
+                        <!-- Barra de Filtros Interativa de DDS (Mês/Ano, Setor e Busca Livre) -->
+                        <div style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; background: var(--bg-hover, #f8fafc); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border, #e2e8f0);">
+                            <div style="display: flex; flex-direction: column; gap: 4px;">
+                                <label for="filtroMesDDS" style="font-size: 11px; font-weight: 600; color: var(--text-light, #64748b);">Mês / Ano</label>
+                                <input type="month" id="filtroMesDDS" style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1); font-size: 12px; min-width: 140px;" />
+                            </div>
+                            <div style="display: flex; flex-direction: column; gap: 4px; min-width: 180px;">
+                                <label for="filtroSetorDDS" style="font-size: 11px; font-weight: 600; color: var(--text-light, #64748b);">Setor / Frente</label>
+                                <select id="filtroSetorDDS" style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1); font-size: 12px;">
+                                    <option value="">Todos os Setores</option>
+                                </select>
+                            </div>
+                            <div style="display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 190px;">
+                                <label for="filtroBuscaDDS" style="font-size: 11px; font-weight: 600; color: var(--text-light, #64748b);">Buscar por tema</label>
+                                <input type="text" id="filtroBuscaDDS" placeholder="Buscar por tema..." style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1); font-size: 12px;" />
+                            </div>
+                            <div style="display: flex; gap: 6px; align-items: center;">
+                                <button id="btnFiltrarDDS" class="db-apply-btn" style="padding: 6px 14px; font-size: 12px; height: 32px; display: inline-flex; align-items: center; gap: 5px;" onclick="renderDdsLancamentosRecentes()">🔍 Filtrar</button>
+                                <button id="btnLimparFiltrosDDS" class="db-clear-btn" style="padding: 6px 10px; font-size: 12px; height: 32px;" onclick="limparFiltrosDdsLancamentos()">✕ Limpar</button>
+                            </div>
+                            <div id="filtroDdsContador" style="width: 100%; font-size: 11px; color: var(--text-light, #64748b); margin-top: 2px;"></div>
+                        </div>
+
+                        <div id="ddsLancamentosRecentesLista" class="db-list" style="max-height: 480px; overflow-y: auto;"></div>
                     </div>
                 </div>
                 </div>
@@ -10813,8 +10818,8 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="../data.js?v=295"></script>
     <script src="logo_cop_base64.js?v=295"></script>
-    <script src="dashboard.js?v=303.23"></script>
-    <script src="modules/treinamentos_ddsma.js?v=303.16"></script>
+    <script src="dashboard.js?v=303.24"></script>
+    <script src="modules/treinamentos_ddsma.js?v=303.17"></script>
     <script src="modules/treinamentos_profissionais.js?v=1"></script>
     <script src="modules/kits_admissionais.js?v=4"></script>
     <script src="modules/efetivo_ferias.js?v=303"></script>

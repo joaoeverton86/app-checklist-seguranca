@@ -345,6 +345,10 @@ body {
     max-height: 480px;
     overflow-y: auto;
 }
+.db-list-compact {
+    min-height: 0;
+    flex: 0 1 auto;
+}
 .db-list-item {
     padding: 10px 12px;
     border-radius: 8px;
@@ -3248,6 +3252,8 @@ body.dark-mode .db-list-item:focus-visible {
 body.dark-mode input[type="text"],
 body.dark-mode input[type="number"],
 body.dark-mode input[type="date"],
+body.dark-mode input[type="month"],
+body.dark-mode input[type="time"],
 body.dark-mode input[type="datetime-local"],
 body.dark-mode input[type="email"],
 body.dark-mode input[type="password"],
@@ -3261,6 +3267,8 @@ body.dark-mode textarea {
 body.dark-mode input[type="text"]:focus,
 body.dark-mode input[type="number"]:focus,
 body.dark-mode input[type="date"]:focus,
+body.dark-mode input[type="month"]:focus,
+body.dark-mode input[type="time"]:focus,
 body.dark-mode input[type="datetime-local"]:focus,
 body.dark-mode input[type="email"]:focus,
 body.dark-mode input[type="password"]:focus,

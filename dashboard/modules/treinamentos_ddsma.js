@@ -397,14 +397,14 @@ function showTreinSubtab(tab) {
 // sempre redesenha a aba ao entrar nela (self-heal de gráfico com canvas
 // escondido) e inicializa os campos de data/select da primeira visita.
 function showDdsmaSubtab(tab) {
-    ['visao', 'lancar', 'calendario', 'frente', 'imprimir', 'relatorio', 'config'].forEach(t => {
+    ['visao', 'lancar', 'historico', 'calendario', 'frente', 'imprimir', 'relatorio', 'config'].forEach(t => {
         const content = document.getElementById('ddsmaSubtab-' + t);
         const btn = document.getElementById('ddsmaSubtabBtn-' + t);
         if (content) content.style.display = (t === tab) ? 'block' : 'none';
         if (btn) btn.classList.toggle('active', t === tab);
     });
     if (tab === 'visao') renderDdsPanel();
-    if (tab === 'lancar') renderDdsLancamentosRecentes();
+    if (tab === 'historico') renderDdsLancamentosRecentes();
     if (tab === 'calendario') renderDdsCalendarioTemas();
     if (tab === 'frente') renderDdsFechamentoSemanal();
     if (tab === 'imprimir') {
@@ -3059,6 +3059,7 @@ function abrirFormLancarDds() {
     document.getElementById('lancDdsObservacoes').value = '';
     document.getElementById('lancDdsAddColab').value = '';
     document.getElementById('lancDdsAddColabResults').innerHTML = '';
+    document.getElementById('lancDdsAddColabResults').style.display = 'none';
     document.getElementById('lancDdsStatus').textContent = '';
     popularDdsFrenteSelect();
     popularDdsTemaDatalist();
@@ -3089,15 +3090,21 @@ function carregarEquipeFrenteDds() {
 function filterDdsAddColabLista(query) {
     const container = document.getElementById('lancDdsAddColabResults');
     const q = (query || '').toLowerCase().trim();
-    if (q.length < 2) { container.innerHTML = ''; return; }
+    if (q.length < 2) {
+        container.innerHTML = '';
+        container.style.display = 'none';
+        return;
+    }
     const matches = allEfetivo.filter(e =>
         !lancDdsEquipe.has(e.id) &&
         ((e.nome && e.nome.toLowerCase().includes(q)) || (e.id && e.id.toLowerCase().includes(q)))
     ).slice(0, 15);
     if (matches.length === 0) {
-        container.innerHTML = '<div class="db-list-empty">Nenhum colaborador encontrado</div>';
+        container.innerHTML = '';
+        container.style.display = 'none';
         return;
     }
+    container.style.display = '';
     container.innerHTML = matches.map(e => `
         <div class="db-list-item" style="cursor:pointer;" onclick="adicionarDdsColabAvulso('${escapeHTML(e.id)}')">
             <div class="db-list-item-title">${escapeHTML(e.nome || '')}</div>
@@ -3111,6 +3118,7 @@ function adicionarDdsColabAvulso(matricula) {
     lancDdsEquipe.set(matricula, { nome: e.nome, funcao: e.funcao, setor: e.setor, checked: true });
     document.getElementById('lancDdsAddColab').value = '';
     document.getElementById('lancDdsAddColabResults').innerHTML = '';
+    document.getElementById('lancDdsAddColabResults').style.display = 'none';
     renderListaPresencaDds();
 }
 
@@ -3620,6 +3628,8 @@ function editarLoteDds(loteKey) {
     if (linhas.length === 0) return;
     const ref = linhas[0];
 
+    showDdsmaSubtab('lancar');
+
     document.getElementById('lancDdsData').value = ref.data_dds || '';
     document.getElementById('lancDdsFrente').value = ref.frente_responsavel || '';
     carregarEquipeFrenteDds(); // já reseta lancDdsEmociogramaPorMatricula/lancDdsAcaoTratativaPorMatricula
@@ -3631,6 +3641,7 @@ function editarLoteDds(loteKey) {
     document.getElementById('lancDdsObservacoes').value = ref.observacoes || '';
     document.getElementById('lancDdsAddColab').value = '';
     document.getElementById('lancDdsAddColabResults').innerHTML = '';
+    document.getElementById('lancDdsAddColabResults').style.display = 'none';
     document.getElementById('lancDdsStatus').textContent = '';
 
     const matriculasDoLote = new Set(linhas.map(r => r.matricula));
@@ -3929,7 +3940,7 @@ async function salvarLancamentoDdsSemana() {
         const confirmaDuplicado = confirm(
             `⚠️ "${lancDdsSemanaFrente}" já tem lançamento de DDS em ${diasDuplicados.length} dia(s) desta semana:\n\n` +
             diasDuplicados.map(d => formatSimpleDate(d)).join('\n') +
-            `\n\nSe foi engano (semana já lançada antes), cancele e confira em "Lançamentos Recentes" antes de lançar de novo.\n` +
+            `\n\nSe foi engano (semana já lançada antes), cancele e confira na aba "Histórico" antes de lançar de novo.\n` +
             `Se esses dias realmente tiveram uma 2ª rodada de DDS, pode confirmar e lançar mesmo assim.\n\n` +
             `Lançar mesmo assim?`
         );

@@ -268,7 +268,7 @@ test('cadastro de profissionais em Treinamentos preserva histórico, permite edi
 
 test('HTML usa novos recursos e handlers, núcleo mantém funções alinhadas', () => {
     const html=fs.readFileSync('dashboard/index.html','utf8');
-    for (const recurso of ['dashboard.js?v=303.23','treinamentos_ddsma.js?v=303.16','treinamentos_profissionais.js?v=1','documentos_brigada.js?v=295.3','ergonomia_periculosidade_pgr.js?v=296.1']) assert.ok(html.includes(recurso));
+    for (const recurso of ['dashboard.js?v=303.24','treinamentos_ddsma.js?v=303.17','treinamentos_profissionais.js?v=1','documentos_brigada.js?v=295.3','ergonomia_periculosidade_pgr.js?v=296.1']) assert.ok(html.includes(recurso));
     assert.ok(html.includes('id="treinSubtabBtn-config"') && html.includes('id="treinSubtab-config"'));
     const assinatura=html.slice(html.indexOf('id="kitsLabelAssinatura1"'),html.indexOf('id="kitsForm_instrutorRegistro"')+350);
     assert.doesNotMatch(assinatura,/Maria Gessica/i); assert.equal(html.split('oninput="kitsMarcarAssinatura1Editada()"').length-1,3);

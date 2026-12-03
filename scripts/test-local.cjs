@@ -38,7 +38,8 @@ const testes = [
     'dashboard/tests/terceiros_subtabs.test.cjs',
     'dashboard/tests/bloco_anotacoes.test.cjs',
     'dashboard/tests/busca_temas_treinamentos.test.cjs',
-    'dashboard/tests/epi_ranking_colaboradores.test.cjs'
+    'dashboard/tests/epi_ranking_colaboradores.test.cjs',
+    'dashboard/tests/ddsma_historico_aba.test.cjs'
 ];
 if (process.argv.includes('--list')) {
     console.log(testes.join('\n'));

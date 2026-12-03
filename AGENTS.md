@@ -48,6 +48,7 @@
 - Alterações de status e ASO precisam considerar tanto `colaboradores_efetivo` quanto `colaboradores_checklist`.
 - Para impressão, use o mecanismo existente `abrirDocumentoHtmlParaImpressao`; valide visualmente o resultado.
 - Atualize o cache-buster do recurso modificado de forma coordenada. Não execute aumento global de versão sobre alterações de outro agente sem revisar o diff.
+- Toda publicação do painel incrementa a versão exibida na tela (`npm run bump`, marcador `VERSAO_PAINEL` em `dashboard/dashboard.js`) e o cache-buster do recurso alterado (`npm run bump:recurso -- <caminho>`). `npm run bump:check` (parte de `npm run check:local`) falha se o painel for alterado sem incremento da versão ou se algum recurso alterado ficar com cache-buster antigo — é o que mantém o letreiro da tela em dia e evita que o navegador sirva a versão velha do arquivo.
 - Não exponha valores de `.env*`, certificados, tokens ou configurações privadas. Não enfraqueça login ou RLS para fazer uma tela funcionar.
 - Antes de alterar RLS, mapear os papéis e os fluxos do campo e do painel; antes de operações destrutivas, apresentar impacto e obter autorização específica.
 
@@ -61,7 +62,7 @@
 ## Verificação e entrega
 
 - Execute `node --check` nos JavaScripts alterados e `git diff --check`.
-- `npm run check:local` reúne sintaxe, lint legado, testes locais e lint dos módulos. Novas ocorrências do lint não podem ser ocultadas por declarações globais inventadas; o relatório ampliado pode apontar dívida anterior ainda não corrigida.
+- `npm run check:local` reúne sintaxe, lint legado, testes locais, lint dos módulos e a verificação de versionamento (`npm run bump:check`). Novas ocorrências do lint não podem ser ocultadas por declarações globais inventadas; o relatório ampliado pode apontar dívida anterior ainda não corrigida.
 - Execute `npm run lint` quando pertinente e compare com o estado anterior. Em 31/10/2026 havia 30 erros no comando existente; isso não autoriza novos erros nem declara o sistema saudável. O lint atual cobre apenas três arquivos e precisa de revisão para considerar os scripts globais dos módulos.
 - Sintaxe aprovada não prova funcionamento. Valide navegação, salvar, recarregar, cancelar e troca de registros; para campo, offline e sincronização; para documentos, renderização e impressão.
 - Diferencie explicitamente: revisão estática, teste funcional local, teste autenticado e validação em produção. Nunca declare garantias absolutas de integridade ou conclusão com base só em sintaxe.

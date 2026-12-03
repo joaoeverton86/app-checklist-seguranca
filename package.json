@@ -11,9 +11,12 @@
     "lint:modules": "node scripts/lint-dashboard-modules.cjs",
     "check:syntax": "node scripts/check-syntax.cjs",
     "test": "node scripts/test-local.cjs",
-    "check:local": "npm run check:syntax && npm run lint && npm test && npm run lint:modules",
+    "check:local": "npm run check:syntax && npm run lint && npm test && npm run lint:modules && npm run bump:check",
     "deploy": "vercel --prod",
-    "bump": "node scripts/bump-version.js"
+    "bump": "node scripts/bump-version.js",
+    "bump:recurso": "node scripts/bump-version.js --recurso",
+    "bump:sincronizar": "node scripts/bump-version.js --sincronizar",
+    "bump:check": "node scripts/bump-version.js --verificar"
   },
   "dependencies": {
     "node-forge": "^1.4.0",

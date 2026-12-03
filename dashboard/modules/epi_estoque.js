@@ -73,13 +73,16 @@ async function loadEpiData() {
         filterEpiEntregasLista(document.getElementById('epiEntregasSearchInput')?.value || '');
         popularEpiCatalogoDatalist();
         popularEpiColabDatalist();
+        if (document.getElementById('epiSubtabBtn-ranking')?.classList.contains('active')) {
+            renderEpiRankingColaboradores();
+        }
     } catch (err) {
         console.error('Erro ao carregar dados de EPI:', err);
     }
 }
 
 function showEpiSubtab(tab) {
-    ['visao', 'lancamentos', 'estoque', 'consumo', 'cadastro', 'diretrizes', 'matriz', 'historico', 'relatorio'].forEach(t => {
+    ['visao', 'lancamentos', 'estoque', 'consumo', 'ranking', 'cadastro', 'diretrizes', 'matriz', 'historico', 'relatorio'].forEach(t => {
         const content = document.getElementById('epiSubtab-' + t);
         const btn = document.getElementById('epiSubtabBtn-' + t);
         if (content) content.style.display = (t === tab) ? 'block' : 'none';
@@ -88,6 +91,7 @@ function showEpiSubtab(tab) {
     if (tab === 'visao') renderEpiPanel();
     if (tab === 'estoque') renderEpiEstoquePanel();
     if (tab === 'consumo') renderEpiConsumoComprasPanel();
+    if (tab === 'ranking') renderEpiRankingColaboradores();
     if (tab === 'cadastro') { renderEpiCatalogoResumo(); filterEpiCatalogoLista(document.getElementById('epiCatalogoSearchInput')?.value || ''); }
     if (tab === 'lancamentos') { renderEpiEntregasResumo(); filterEpiEntregasLista(document.getElementById('epiEntregasSearchInput')?.value || ''); }
     if (tab === 'matriz') {
@@ -3383,6 +3387,745 @@ function imprimirDossieConsumoEpi() {
 </html>`;
 
     abrirDocumentoHtmlParaImpressao(html, `Dossie_Compra_EPI_${d.nomeSelecao.replace(/[^a-zA-Z0-9]/g, '_')}`);
+}
+
+// ================================================================
+// RANKING DE CONSUMO DE EPI POR COLABORADOR (USO INTERNO SST)
+// Compara retiradas individuais e médias por equipe/setor para
+// investigar desvios de consumo, reposições frequentes e motivos.
+// ================================================================
+
+var epiRankingEstado = {
+    ultimoResultado: null,
+    expandidos: new Set()
+};
+
+const EPI_RANKING_MOTIVO_LABELS = {
+    perda: 'Perda',
+    dano: 'Dano/Rompimento',
+    desgaste: 'Desgaste Natural',
+    troca_tamanho: 'Troca de Tamanho',
+    vencimento: 'Vencimento (CA)'
+};
+
+const EPI_RANKING_TIPO_ENTREGA_LABELS = {
+    inicial: 'Inicial',
+    reposicao: 'Reposição',
+    troca: 'Troca'
+};
+
+function calcularPeriodoRankingEpi(periodoKey, dataInicioCustom, dataFimCustom, refDate) {
+    const hoje = refDate instanceof Date ? new Date(refDate.getTime()) : new Date();
+    const ano = hoje.getFullYear();
+    const mes = hoje.getMonth();
+    const fimHojeStr = toISODateLocal(hoje);
+
+    if (periodoKey === 'mes') {
+        const ini = new Date(ano, mes, 1);
+        const iniStr = toISODateLocal(ini);
+        return { inicioStr: iniStr, fimStr: fimHojeStr, label: `Este Mês (${formatSimpleDate(iniStr)} a ${formatSimpleDate(fimHojeStr)})` };
+    }
+    if (periodoKey === '3m') {
+        const ini = new Date(ano, mes - 2, 1);
+        const iniStr = toISODateLocal(ini);
+        return { inicioStr: iniStr, fimStr: fimHojeStr, label: `Últimos 3 Meses (${formatSimpleDate(iniStr)} a ${formatSimpleDate(fimHojeStr)})` };
+    }
+    if (periodoKey === '6m') {
+        const ini = new Date(ano, mes - 5, 1);
+        const iniStr = toISODateLocal(ini);
+        return { inicioStr: iniStr, fimStr: fimHojeStr, label: `Últimos 6 Meses (${formatSimpleDate(iniStr)} a ${formatSimpleDate(fimHojeStr)})` };
+    }
+    if (periodoKey === 'ano') {
+        const iniStr = `${ano}-01-01`;
+        return { inicioStr: iniStr, fimStr: fimHojeStr, label: `Este Ano (${formatSimpleDate(iniStr)} a ${formatSimpleDate(fimHojeStr)})` };
+    }
+    if (periodoKey === 'personalizado') {
+        const iniStr = (dataInicioCustom || '').trim();
+        const fimStr = (dataFimCustom || '').trim();
+        if (iniStr && fimStr) {
+            return {
+                inicioStr: iniStr <= fimStr ? iniStr : fimStr,
+                fimStr: iniStr <= fimStr ? fimStr : iniStr,
+                label: `Personalizado (${formatSimpleDate(iniStr <= fimStr ? iniStr : fimStr)} a ${formatSimpleDate(iniStr <= fimStr ? fimStr : iniStr)})`
+            };
+        }
+        if (iniStr) return { inicioStr: iniStr, fimStr: '', label: `A partir de ${formatSimpleDate(iniStr)}` };
+        if (fimStr) return { inicioStr: '', fimStr, label: `Até ${formatSimpleDate(fimStr)}` };
+        return { inicioStr: '', fimStr: '', label: 'Todo o Histórico' };
+    }
+    return { inicioStr: '', fimStr: '', label: 'Todo o Histórico' };
+}
+
+function calcularRankingEpiColaboradores(opcoes) {
+    const opts = opcoes || {};
+    const entregasSrc = Array.isArray(opts.entregas) ? opts.entregas : (allEpiEntregas || []);
+    const catalogoSrc = Array.isArray(opts.catalogo) ? opts.catalogo : (allEpiCatalogo || []);
+    const efetivoSrc = Array.isArray(opts.efetivo) ? opts.efetivo : (allEfetivo || []);
+
+    const periodoKey = opts.periodo || '3m';
+    const setorFiltro = opts.setor || 'todos';
+    const tipoProtecaoFiltro = opts.tipoProtecao || 'todos';
+    const termoItem = (opts.termoItem || '').trim().toLowerCase();
+    const tipoEntregaFiltro = opts.tipoEntrega || 'todos';
+    const ordem = opts.ordem || 'unidades';
+    const termoBusca = (opts.busca || '').trim().toLowerCase();
+
+    const { inicioStr, fimStr, label: periodoLabel } = calcularPeriodoRankingEpi(
+        periodoKey,
+        opts.dataInicio,
+        opts.dataFim,
+        opts.refDate
+    );
+
+    const catalogoPorId = new Map(catalogoSrc.map(c => [c.id, c]));
+    const efetivoPorId = new Map();
+    const efetivoPorNome = new Map();
+    efetivoSrc.forEach(c => {
+        if (c.id) efetivoPorId.set(String(c.id).trim(), c);
+        if (c.nome) efetivoPorNome.set(String(c.nome).trim().toUpperCase(), c);
+    });
+
+    const setoresSet = new Set();
+
+    // 1. Filtra por período, categoria, item e tipo de entrega (antes do filtro de setor,
+    // para que o comparativo entre equipes e a lista de setores reflitam o mesmo recorte).
+    const entregasBase = [];
+    entregasSrc.forEach(e => {
+        if (!e || !e.data_entrega) return;
+        const dt = String(e.data_entrega).slice(0, 10);
+        if (inicioStr && dt < inicioStr) return;
+        if (fimStr && dt > fimStr) return;
+
+        const cat = catalogoPorId.get(e.epi_catalogo_id) || null;
+        if (tipoProtecaoFiltro !== 'todos') {
+            const tipoItem = cat?.tipo_protecao || 'outro';
+            if (tipoItem !== tipoProtecaoFiltro) return;
+        }
+        if (termoItem.length >= 2) {
+            const desc = (cat?.descricao || e.epi_catalogo_id || '').toLowerCase();
+            const ca = (cat?.ca || '').toLowerCase();
+            const idCat = (cat?.id || e.epi_catalogo_id || '').toLowerCase();
+            if (!desc.includes(termoItem) && !ca.includes(termoItem) && !idCat.includes(termoItem)) return;
+        }
+
+        const isReposicao = !!(e.tipo_entrega && e.tipo_entrega !== 'inicial');
+        if (tipoEntregaFiltro === 'reposicao' && !isReposicao) return;
+        if (tipoEntregaFiltro === 'inicial' && isReposicao) return;
+
+        const matTrim = e.matricula != null ? String(e.matricula).trim() : '';
+        const nomeRaw = (e.nome || '').trim();
+        const colab = (matTrim && efetivoPorId.get(matTrim)) || (nomeRaw && efetivoPorNome.get(nomeRaw.toUpperCase())) || null;
+
+        const setorNorm = sanitizarSetorDemandaEpi(e.setor || colab?.setor || '');
+        setoresSet.add(setorNorm);
+
+        entregasBase.push({
+            entrega: e,
+            cat,
+            colab,
+            matricula: matTrim,
+            nome: colab?.nome || nomeRaw || matTrim || 'Colaborador sem identificação',
+            funcao: colab?.funcao || e.funcao || '—',
+            setor: setorNorm,
+            quantidade: Math.max(1, Number(e.quantidade) || 1),
+            isReposicao,
+            data: dt
+        });
+    });
+
+    // 2. Agrupa por colaborador (usando matrícula quando presente; fallback para nome normalizado)
+    const mapaColabs = new Map();
+    entregasBase.forEach(item => {
+        const chave = item.matricula
+            ? `M:${item.matricula}`
+            : `N:${item.nome.toUpperCase()}`;
+
+        if (!mapaColabs.has(chave)) {
+            const ativo = item.colab ? colaboradorEstaAtivo(item.colab) : true;
+            mapaColabs.set(chave, {
+                chave,
+                matricula: item.matricula,
+                nome: item.nome,
+                funcao: item.funcao,
+                setor: item.setor,
+                statusEfetivo: item.colab?.status || '',
+                ativo,
+                totalUnidades: 0,
+                totalRetiradas: 0,
+                entregasIniciais: 0,
+                reposicoes: 0,
+                motivos: {},
+                motivosSemInfo: 0,
+                itensMap: new Map(),
+                entregas: []
+            });
+        }
+        const reg = mapaColabs.get(chave);
+        reg.totalUnidades += item.quantidade;
+        reg.totalRetiradas += 1;
+        if (item.isReposicao) {
+            reg.reposicoes += 1;
+            const motKey = (item.entrega.motivo_reposicao || '').trim();
+            if (motKey) {
+                reg.motivos[motKey] = (reg.motivos[motKey] || 0) + item.quantidade;
+            } else {
+                reg.motivosSemInfo += 1;
+            }
+        } else {
+            reg.entregasIniciais += 1;
+        }
+
+        const descItem = item.cat?.descricao || item.entrega.epi_catalogo_id || 'Item sem descrição';
+        if (!reg.itensMap.has(descItem)) {
+            reg.itensMap.set(descItem, { descricao: descItem, unidades: 0, retiradas: 0 });
+        }
+        const itObj = reg.itensMap.get(descItem);
+        itObj.unidades += item.quantidade;
+        itObj.retiradas += 1;
+
+        reg.entregas.push({
+            id: item.entrega.id || '',
+            data: item.data,
+            descricao: descItem,
+            ca: item.cat?.ca || '',
+            quantidade: item.quantidade,
+            tipoEntrega: item.entrega.tipo_entrega || 'inicial',
+            motivo: item.entrega.motivo_reposicao || '',
+            entreguePor: item.entrega.entregue_por || '',
+            observacoes: item.entrega.observacoes || ''
+        });
+    });
+
+    // 3. Consolida estatísticas por equipe/setor (para calcular a média de cada equipe)
+    const equipesMap = new Map();
+    mapaColabs.forEach(c => {
+        if (!equipesMap.has(c.setor)) {
+            equipesMap.set(c.setor, {
+                setor: c.setor,
+                colaboradores: 0,
+                totalUnidades: 0,
+                totalRetiradas: 0,
+                totalReposicoes: 0,
+                liderNome: '',
+                liderUnidades: 0
+            });
+        }
+        const eq = equipesMap.get(c.setor);
+        eq.colaboradores += 1;
+        eq.totalUnidades += c.totalUnidades;
+        eq.totalRetiradas += c.totalRetiradas;
+        eq.totalReposicoes += c.reposicoes;
+        if (c.totalUnidades > eq.liderUnidades) {
+            eq.liderUnidades = c.totalUnidades;
+            eq.liderNome = c.nome;
+        }
+    });
+
+    const equipes = Array.from(equipesMap.values()).map(eq => ({
+        ...eq,
+        mediaPorColaborador: eq.colaboradores > 0 ? eq.totalUnidades / eq.colaboradores : 0
+    })).sort((a, b) => b.totalUnidades - a.totalUnidades || b.mediaPorColaborador - a.mediaPorColaborador);
+
+    const equipePorNome = new Map(equipes.map(eq => [eq.setor, eq]));
+
+    // 4. Enriquece colaboradores com comparativo vs. média da própria equipe
+    let lista = Array.from(mapaColabs.values()).map(c => {
+        const eq = equipePorNome.get(c.setor);
+        const mediaEquipe = eq ? eq.mediaPorColaborador : c.totalUnidades;
+        const colabsEq = eq ? eq.colaboradores : 1;
+        const ratioEquipe = (colabsEq >= 2 && mediaEquipe > 0) ? (c.totalUnidades / mediaEquipe) : null;
+        const acimaMediaEquipe = ratioEquipe !== null && ratioEquipe >= 1.5;
+
+        const topItens = Array.from(c.itensMap.values())
+            .sort((a, b) => b.unidades - a.unidades || b.retiradas - a.retiradas);
+
+        c.entregas.sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+
+        return {
+            chave: c.chave,
+            matricula: c.matricula,
+            nome: c.nome,
+            funcao: c.funcao,
+            setor: c.setor,
+            statusEfetivo: c.statusEfetivo,
+            ativo: c.ativo,
+            totalUnidades: c.totalUnidades,
+            totalRetiradas: c.totalRetiradas,
+            entregasIniciais: c.entregasIniciais,
+            reposicoes: c.reposicoes,
+            mediaEquipe,
+            colaboradoresNaEquipe: colabsEq,
+            ratioEquipe,
+            acimaMediaEquipe,
+            motivos: c.motivos,
+            motivosSemInfo: c.motivosSemInfo,
+            topItens,
+            entregas: c.entregas
+        };
+    });
+
+    // 5. Aplica filtro de setor e busca textual no ranking exibido
+    if (setorFiltro !== 'todos') {
+        lista = lista.filter(c => c.setor === setorFiltro);
+    }
+    if (termoBusca.length >= 2) {
+        lista = lista.filter(c =>
+            c.nome.toLowerCase().includes(termoBusca) ||
+            c.matricula.toLowerCase().includes(termoBusca) ||
+            c.funcao.toLowerCase().includes(termoBusca) ||
+            c.setor.toLowerCase().includes(termoBusca)
+        );
+    }
+
+    // 6. Ordenação
+    lista.sort((a, b) => {
+        if (ordem === 'desvio') {
+            const ra = a.ratioEquipe !== null ? a.ratioEquipe : -1;
+            const rb = b.ratioEquipe !== null ? b.ratioEquipe : -1;
+            if (rb !== ra) return rb - ra;
+            return b.totalUnidades - a.totalUnidades;
+        }
+        if (ordem === 'reposicoes') {
+            if (b.reposicoes !== a.reposicoes) return b.reposicoes - a.reposicoes;
+            return b.totalUnidades - a.totalUnidades;
+        }
+        if (ordem === 'retiradas') {
+            if (b.totalRetiradas !== a.totalRetiradas) return b.totalRetiradas - a.totalRetiradas;
+            return b.totalUnidades - a.totalUnidades;
+        }
+        if (b.totalUnidades !== a.totalUnidades) return b.totalUnidades - a.totalUnidades;
+        if (b.totalRetiradas !== a.totalRetiradas) return b.totalRetiradas - a.totalRetiradas;
+        return a.nome.localeCompare(b.nome);
+    });
+
+    // 7. Totais do recorte exibido
+    const totalUnidades = lista.reduce((s, c) => s + c.totalUnidades, 0);
+    const totalRetiradas = lista.reduce((s, c) => s + c.totalRetiradas, 0);
+    const totalReposicoes = lista.reduce((s, c) => s + c.reposicoes, 0);
+    const totalColaboradores = lista.length;
+    const mediaPorColaborador = totalColaboradores > 0 ? totalUnidades / totalColaboradores : 0;
+    const taxaReposicao = totalRetiradas > 0 ? (totalReposicoes / totalRetiradas) * 100 : 0;
+    const totalPerdaDano = lista.reduce((s, c) => s + (c.motivos.perda || 0) + (c.motivos.dano || 0), 0);
+
+    return {
+        periodoLabel,
+        inicioStr,
+        fimStr,
+        setorFiltro,
+        setoresDisponiveis: Array.from(setoresSet).sort((a, b) => a.localeCompare(b)),
+        equipes,
+        ranking: lista,
+        totais: {
+            totalUnidades,
+            totalRetiradas,
+            totalColaboradores,
+            mediaPorColaborador,
+            totalReposicoes,
+            taxaReposicao,
+            totalPerdaDano
+        }
+    };
+}
+
+function popularFiltrosRankingEpi(setoresDisponiveis) {
+    const selSetor = document.getElementById('epiRanking_filtroSetor');
+    if (selSetor) {
+        const valorAtual = selSetor.value || 'todos';
+        const opcoes = ['<option value="todos">Todas as equipes / setores</option>']
+            .concat((setoresDisponiveis || []).map(s => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`));
+        selSetor.innerHTML = opcoes.join('');
+        selSetor.value = (valorAtual !== 'todos' && (setoresDisponiveis || []).includes(valorAtual)) ? valorAtual : 'todos';
+    }
+
+    const datalist = document.getElementById('epiRankingCatalogoList');
+    if (datalist) {
+        const tipo = document.getElementById('epiRanking_filtroTipo')?.value || 'todos';
+        const itens = (allEpiCatalogo || []).filter(c => c.ativo !== false && (tipo === 'todos' || c.tipo_protecao === tipo));
+        datalist.innerHTML = itens
+            .slice()
+            .sort((a, b) => (a.descricao || '').localeCompare(b.descricao || ''))
+            .map(c => `<option value="${escapeHTML(c.descricao || '')}"></option>`)
+            .join('');
+    }
+}
+
+function onEpiRankingPeriodoChange() {
+    const periodo = document.getElementById('epiRanking_filtroPeriodo')?.value || '3m';
+    const customWrap = document.getElementById('epiRanking_datasCustomWrap');
+    if (customWrap) {
+        customWrap.style.display = periodo === 'personalizado' ? 'flex' : 'none';
+    }
+    renderEpiRankingColaboradores();
+}
+
+function onEpiRankingFiltroChange() {
+    renderEpiRankingColaboradores();
+}
+
+function filtrarRankingEpiPorSetor(setor) {
+    const sel = document.getElementById('epiRanking_filtroSetor');
+    if (!sel) return;
+    sel.value = (sel.value === setor) ? 'todos' : setor;
+    renderEpiRankingColaboradores();
+}
+
+function limparFiltrosRankingEpi() {
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+    setVal('epiRanking_filtroPeriodo', '3m');
+    setVal('epiRanking_filtroSetor', 'todos');
+    setVal('epiRanking_filtroTipo', 'todos');
+    setVal('epiRanking_filtroItem', '');
+    setVal('epiRanking_filtroTipoEntrega', 'todos');
+    setVal('epiRanking_ordem', 'unidades');
+    setVal('epiRanking_busca', '');
+    setVal('epiRanking_dataInicio', '');
+    setVal('epiRanking_dataFim', '');
+    const customWrap = document.getElementById('epiRanking_datasCustomWrap');
+    if (customWrap) customWrap.style.display = 'none';
+    epiRankingEstado.expandidos.clear();
+    renderEpiRankingColaboradores();
+}
+
+function toggleDetalheRankingEpi(idx) {
+    const res = epiRankingEstado.ultimoResultado;
+    const item = res?.ranking?.[idx];
+    if (!item) return;
+    if (epiRankingEstado.expandidos.has(item.chave)) {
+        epiRankingEstado.expandidos.delete(item.chave);
+    } else {
+        epiRankingEstado.expandidos.add(item.chave);
+    }
+    renderTabelaRankingEpi(res);
+}
+
+function abrirHistoricoEpiDoRanking(idx) {
+    const res = epiRankingEstado.ultimoResultado;
+    const item = res?.ranking?.[idx];
+    if (!item) return;
+    showEpiSubtab('historico');
+    popularEpiColabDatalist();
+    const input = document.getElementById('epiHistoricoColabInput');
+    if (input) {
+        input.value = item.matricula ? `${item.matricula} - ${item.nome}` : item.nome;
+    }
+    renderEpiHistoricoColaborador();
+}
+
+function formatarMotivosRankingEpi(colab) {
+    const partes = Object.entries(colab.motivos || {})
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, qtd]) => `${EPI_RANKING_MOTIVO_LABELS[k] || k}: ${qtd}`);
+    if (partes.length > 0) return partes.join(' · ');
+    if (colab.reposicoes > 0 && colab.motivosSemInfo > 0) return 'Reposição sem motivo informado';
+    return '—';
+}
+
+function renderTabelaRankingEpi(res) {
+    const wrap = document.getElementById('epiRankingTabelaWrap');
+    const countEl = document.getElementById('epiRankingContagemLinhas');
+    if (!wrap) return;
+
+    const lista = res.ranking || [];
+    if (countEl) {
+        countEl.textContent = `${lista.length} colaborador(es) exibido(s)`;
+    }
+
+    if (lista.length === 0) {
+        wrap.innerHTML = '<div class="db-list-empty">Nenhuma retirada de EPI encontrada para os filtros selecionados.</div>';
+        return;
+    }
+
+    const maxUnidades = Math.max(...lista.map(c => c.totalUnidades), 1);
+
+    const linhasHtml = lista.map((c, idx) => {
+        const pos = idx + 1;
+        const medalha = pos === 1 ? '🥇' : (pos === 2 ? '🥈' : (pos === 3 ? '🥉' : `#${pos}`));
+        const pctBarra = Math.max(6, Math.round((c.totalUnidades / maxUnidades) * 100));
+        const barraCor = c.acimaMediaEquipe ? '#ef4444' : (pos <= 3 ? '#f59e0b' : '#4f46e5');
+        const expandido = epiRankingEstado.expandidos.has(c.chave);
+
+        let desvioHtml = '<span style="color:var(--text-light); font-size:11px;">Único na equipe</span>';
+        if (c.ratioEquipe !== null) {
+            const ratioTxt = c.ratioEquipe.toFixed(1).replace('.', ',') + '×';
+            const mediaTxt = c.mediaEquipe.toFixed(1).replace('.', ',');
+            if (c.acimaMediaEquipe) {
+                desvioHtml = `<span style="display:inline-block; padding:2px 7px; border-radius:10px; background:rgba(239,68,68,0.12); color:#dc2626; font-weight:700; font-size:11px;">▲ ${ratioTxt} média</span>
+                    <div style="font-size:10.5px; color:var(--text-light); margin-top:2px;">Média equipe: ${mediaTxt} un</div>`;
+            } else if (c.ratioEquipe >= 1.15) {
+                desvioHtml = `<span style="display:inline-block; padding:2px 7px; border-radius:10px; background:rgba(245,158,11,0.14); color:#b45309; font-weight:700; font-size:11px;">${ratioTxt} média</span>
+                    <div style="font-size:10.5px; color:var(--text-light); margin-top:2px;">Média equipe: ${mediaTxt} un</div>`;
+            } else {
+                desvioHtml = `<span style="display:inline-block; padding:2px 7px; border-radius:10px; background:rgba(16,185,129,0.12); color:#047857; font-weight:600; font-size:11px;">${ratioTxt} média</span>
+                    <div style="font-size:10.5px; color:var(--text-light); margin-top:2px;">Média equipe: ${mediaTxt} un</div>`;
+            }
+        }
+
+        const topItensResumo = c.topItens.slice(0, 2)
+            .map(it => `${escapeHTML(it.descricao)} <b>(${it.unidades})</b>`)
+            .join('<br>');
+        const maisItens = c.topItens.length > 2
+            ? `<div style="font-size:10.5px; color:var(--text-light);">+${c.topItens.length - 2} outro(s) item(ns)</div>`
+            : '';
+
+        const badgeStatus = (!c.ativo && c.statusEfetivo)
+            ? ` <span style="font-size:10px; padding:1px 5px; border-radius:6px; background:rgba(100,116,139,0.16); color:var(--text-light); font-weight:600;">${escapeHTML(c.statusEfetivo)}</span>`
+            : '';
+
+        const motivosResumo = escapeHTML(formatarMotivosRankingEpi(c));
+
+        let detalheRow = '';
+        if (expandido) {
+            const entregasHtml = c.entregas.map(en => {
+                const tipoTxt = EPI_RANKING_TIPO_ENTREGA_LABELS[en.tipoEntrega] || en.tipoEntrega || 'Inicial';
+                const motTxt = en.motivo ? (EPI_RANKING_MOTIVO_LABELS[en.motivo] || en.motivo) : '—';
+                return `<tr style="border-bottom:1px solid var(--border);">
+                    <td style="padding:5px 8px; white-space:nowrap;">${formatSimpleDate(en.data)}</td>
+                    <td style="padding:5px 8px;"><b>${escapeHTML(en.descricao)}</b>${en.ca ? ` <span style="color:var(--text-light); font-size:10.5px;">(CA ${escapeHTML(en.ca)})</span>` : ''}</td>
+                    <td style="padding:5px 8px; text-align:center; font-weight:700;">${en.quantidade}</td>
+                    <td style="padding:5px 8px; white-space:nowrap;">${escapeHTML(tipoTxt)}</td>
+                    <td style="padding:5px 8px;">${escapeHTML(motTxt)}</td>
+                    <td style="padding:5px 8px; color:var(--text-light);">${escapeHTML(en.entreguePor || '—')}</td>
+                    <td style="padding:5px 8px; color:var(--text-light);">${escapeHTML(en.observacoes || '—')}</td>
+                </tr>`;
+            }).join('');
+
+            detalheRow = `<tr style="background:var(--bg);">
+                <td colspan="8" style="padding:10px 14px; border-bottom:2px solid var(--border);">
+                    <div style="font-size:12px; font-weight:700; margin-bottom:6px; color:var(--text);">
+                        📋 Detalhamento das ${c.entregas.length} retirada(s) de ${escapeHTML(c.nome)} no recorte (${c.totalUnidades} un.)
+                    </div>
+                    <div style="overflow-x:auto;">
+                        <table style="width:100%; border-collapse:collapse; font-size:11.5px; background:var(--card); border-radius:6px; overflow:hidden;">
+                            <thead>
+                                <tr style="background:rgba(79,70,229,0.06); text-align:left; border-bottom:1px solid var(--border);">
+                                    <th style="padding:5px 8px;">Data</th>
+                                    <th style="padding:5px 8px;">EPI</th>
+                                    <th style="padding:5px 8px; text-align:center;">Qtd</th>
+                                    <th style="padding:5px 8px;">Tipo</th>
+                                    <th style="padding:5px 8px;">Motivo Reposição</th>
+                                    <th style="padding:5px 8px;">Entregue por</th>
+                                    <th style="padding:5px 8px;">Observações</th>
+                                </tr>
+                            </thead>
+                            <tbody>${entregasHtml}</tbody>
+                        </table>
+                    </div>
+                </td>
+            </tr>`;
+        }
+
+        return `<tr style="border-bottom:1px solid var(--border);">
+            <td style="padding:8px 6px; text-align:center; font-weight:700; white-space:nowrap;">${medalha}</td>
+            <td style="padding:8px 6px; min-width:190px;">
+                <div style="font-weight:700; color:var(--text);">${escapeHTML(c.nome)}${badgeStatus}</div>
+                <div style="font-size:11px; color:var(--text-light);">${c.matricula ? 'Mat. ' + escapeHTML(c.matricula) + ' · ' : ''}${escapeHTML(c.funcao)}</div>
+            </td>
+            <td style="padding:8px 6px; font-size:11.5px; font-weight:600; color:var(--text);">${escapeHTML(c.setor)}</td>
+            <td style="padding:8px 6px; min-width:110px;">
+                <div style="display:flex; align-items:baseline; justify-content:space-between; gap:6px;">
+                    <span style="font-weight:800; font-size:14px; color:var(--text);">${c.totalUnidades} un</span>
+                    <span style="font-size:11px; color:var(--text-light);">${c.totalRetiradas} ret.</span>
+                </div>
+                <div style="height:6px; background:var(--bg); border-radius:999px; overflow:hidden; margin-top:4px;">
+                    <div style="width:${pctBarra}%; height:100%; background:${barraCor}; border-radius:999px;"></div>
+                </div>
+            </td>
+            <td style="padding:8px 6px; text-align:center; white-space:nowrap;">${desvioHtml}</td>
+            <td style="padding:8px 6px; font-size:11.5px; min-width:140px;">
+                <div><b>${c.reposicoes}</b> rep. / ${c.entregasIniciais} inic.</div>
+                <div style="font-size:10.5px; color:var(--text-light); margin-top:2px;">${motivosResumo}</div>
+            </td>
+            <td style="padding:8px 6px; font-size:11.5px; min-width:170px;">${topItensResumo}${maisItens}</td>
+            <td style="padding:8px 6px; text-align:right; white-space:nowrap;">
+                <button type="button" class="db-clear-btn" style="padding:4px 8px; font-size:11px;" onclick="toggleDetalheRankingEpi(${idx})">${expandido ? '▲ Ocultar' : '🔍 Detalhar'}</button>
+                <button type="button" class="db-clear-btn" style="padding:4px 8px; font-size:11px;" title="Abrir histórico completo e Ficha de EPI" onclick="abrirHistoricoEpiDoRanking(${idx})">📜 Ficha</button>
+            </td>
+        </tr>${detalheRow}`;
+    }).join('');
+
+    wrap.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:12px;">
+        <thead>
+            <tr style="background:var(--bg); text-align:left; border-bottom:2px solid var(--border);">
+                <th style="padding:8px 6px; text-align:center; width:44px;">#</th>
+                <th style="padding:8px 6px;">Colaborador</th>
+                <th style="padding:8px 6px;">Equipe / Setor</th>
+                <th style="padding:8px 6px;">Volume Retirado</th>
+                <th style="padding:8px 6px; text-align:center;">Vs. Média Equipe</th>
+                <th style="padding:8px 6px;">Reposições &amp; Motivos</th>
+                <th style="padding:8px 6px;">Principais EPIs</th>
+                <th style="padding:8px 6px; text-align:right;">Ações</th>
+            </tr>
+        </thead>
+        <tbody>${linhasHtml}</tbody>
+    </table>`;
+}
+
+function renderEpiRankingColaboradores() {
+    const periodo = document.getElementById('epiRanking_filtroPeriodo')?.value || '3m';
+    const setorSelecionado = document.getElementById('epiRanking_filtroSetor')?.value || 'todos';
+    const tipoProtecao = document.getElementById('epiRanking_filtroTipo')?.value || 'todos';
+    const termoItem = document.getElementById('epiRanking_filtroItem')?.value || '';
+    const tipoEntrega = document.getElementById('epiRanking_filtroTipoEntrega')?.value || 'todos';
+    const ordem = document.getElementById('epiRanking_ordem')?.value || 'unidades';
+    const busca = document.getElementById('epiRanking_busca')?.value || '';
+    const dataInicio = document.getElementById('epiRanking_dataInicio')?.value || '';
+    const dataFim = document.getElementById('epiRanking_dataFim')?.value || '';
+
+    const res = calcularRankingEpiColaboradores({
+        periodo,
+        setor: setorSelecionado,
+        tipoProtecao,
+        termoItem,
+        tipoEntrega,
+        ordem,
+        busca,
+        dataInicio,
+        dataFim
+    });
+
+    epiRankingEstado.ultimoResultado = res;
+    popularFiltrosRankingEpi(res.setoresDisponiveis);
+
+    const resumoEl = document.getElementById('epiRankingPeriodoResumo');
+    if (resumoEl) resumoEl.textContent = `📅 ${res.periodoLabel}`;
+
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setTxt('kpiRankingEpiTotalUnidades', String(res.totais.totalUnidades));
+    setTxt('kpiRankingEpiColaboradores', String(res.totais.totalColaboradores));
+    setTxt('kpiRankingEpiMediaColab', res.totais.mediaPorColaborador.toFixed(1).replace('.', ','));
+
+    if (res.ranking.length > 0) {
+        const lider = res.ranking[0];
+        const nomeCurto = lider.nome.split(/\s+/).slice(0, 2).join(' ');
+        setTxt('kpiRankingEpiLider', `${nomeCurto} (${lider.totalUnidades} un)`);
+        setTxt('kpiRankingEpiLiderSub', `${lider.setor} · ${lider.totalRetiradas} retirada(s)`);
+    } else {
+        setTxt('kpiRankingEpiLider', '—');
+        setTxt('kpiRankingEpiLiderSub', 'Maior Retirada Individual');
+    }
+
+    setTxt('kpiRankingEpiReposicoes', res.totais.totalRetiradas > 0 ? res.totais.taxaReposicao.toFixed(1).replace('.', ',') + '%' : '—');
+    setTxt('kpiRankingEpiReposicoesSub', res.totais.totalPerdaDano > 0
+        ? `Taxa Reposição · Perda/Dano: ${res.totais.totalPerdaDano} un.`
+        : 'Taxa de Reposição / Troca');
+
+    // Cards comparativos por equipe/setor
+    const eqWrap = document.getElementById('epiRankingResumoEquipes');
+    const eqCount = document.getElementById('epiRankingEquipesCount');
+    if (eqCount) eqCount.textContent = `${res.equipes.length} equipe(s) com retiradas`;
+    if (eqWrap) {
+        if (res.equipes.length === 0) {
+            eqWrap.innerHTML = '<div class="db-list-empty">Nenhuma equipe com entregas neste recorte.</div>';
+        } else {
+            eqWrap.innerHTML = res.equipes.map(eq => {
+                const ativo = res.setorFiltro === eq.setor;
+                const borda = ativo ? '2px solid var(--primary)' : '1px solid var(--border)';
+                const bg = ativo ? 'rgba(79,70,229,0.08)' : 'var(--bg)';
+                const liderCurto = (eq.liderNome || '').split(/\s+/).slice(0, 2).join(' ');
+                return `<button type="button" onclick="filtrarRankingEpiPorSetor('${escapeHTML(eq.setor)}')"
+                    style="text-align:left; cursor:pointer; padding:10px 12px; border-radius:10px; border:${borda}; background:${bg}; color:var(--text);">
+                    <div style="font-size:12px; font-weight:700; margin-bottom:4px; display:flex; justify-content:space-between; gap:6px;">
+                        <span>${escapeHTML(eq.setor)}</span>
+                        <span style="color:var(--primary); white-space:nowrap;">${eq.totalUnidades} un</span>
+                    </div>
+                    <div style="font-size:11px; color:var(--text-light); line-height:1.4;">
+                        Média: <b style="color:var(--text);">${eq.mediaPorColaborador.toFixed(1).replace('.', ',')} un/colab</b> (${eq.colaboradores} colab.)<br>
+                        Maior: <b>${escapeHTML(liderCurto || '—')}</b> (${eq.liderUnidades} un)
+                    </div>
+                </button>`;
+            }).join('');
+        }
+    }
+
+    renderTabelaRankingEpi(res);
+}
+
+function imprimirRankingEpiColaboradores() {
+    const res = epiRankingEstado.ultimoResultado || calcularRankingEpiColaboradores();
+    if (!res || res.ranking.length === 0) {
+        alert('Não há dados no ranking para imprimir com os filtros atuais.');
+        return;
+    }
+
+    const dataEmissao = formatSimpleDate(toISODateLocal(new Date()));
+    const filtroSetorTxt = res.setorFiltro === 'todos' ? 'Todas as equipes / setores' : res.setorFiltro;
+
+    const linhas = res.ranking.map((c, idx) => {
+        const desvioTxt = c.ratioEquipe !== null
+            ? `${c.ratioEquipe.toFixed(1).replace('.', ',')}× (média ${c.mediaEquipe.toFixed(1).replace('.', ',')})`
+            : 'Único na equipe';
+        const topTxt = c.topItens.slice(0, 3).map(it => `${it.descricao} (${it.unidades})`).join('; ');
+        return `<tr>
+            <td style="text-align:center; font-weight:700;">#${idx + 1}</td>
+            <td><b>${escapeHTML(c.nome)}</b><br><span style="color:#555; font-size:9px;">${c.matricula ? 'Mat. ' + escapeHTML(c.matricula) + ' · ' : ''}${escapeHTML(c.funcao)}</span></td>
+            <td>${escapeHTML(c.setor)}</td>
+            <td style="text-align:center; font-weight:700;">${c.totalUnidades}</td>
+            <td style="text-align:center;">${c.totalRetiradas}</td>
+            <td style="text-align:center;">${escapeHTML(desvioTxt)}</td>
+            <td>${c.reposicoes} rep. / ${c.entregasIniciais} inic.<br><span style="color:#555; font-size:9px;">${escapeHTML(formatarMotivosRankingEpi(c))}</span></td>
+            <td style="font-size:9.5px;">${escapeHTML(topTxt || '—')}</td>
+        </tr>`;
+    }).join('');
+
+    const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Ranking Interno de Consumo de EPI por Colaborador</title>
+<style>
+@page { size: A4 landscape; margin: 12mm; }
+body { font-family: Arial, sans-serif; color: #1e293b; font-size: 11px; margin: 0; }
+.header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
+.header img { height: 38px; }
+.kpis { display: flex; gap: 10px; margin-bottom: 12px; }
+.kpi { flex: 1; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; background: #f8fafc; }
+.kpi-val { font-size: 16px; font-weight: 700; color: #0f172a; }
+.kpi-lbl { font-size: 9.5px; color: #475569; margin-top: 2px; }
+table { width: 100%; border-collapse: collapse; font-size: 10px; }
+th, td { border: 1px solid #cbd5e1; padding: 5px 6px; vertical-align: top; }
+th { background: #e2e8f0; text-align: left; }
+.nota { margin-top: 10px; font-size: 9.5px; color: #475569; }
+</style>
+</head>
+<body>
+    <div class="header">
+        <div style="display:flex; align-items:center; gap:12px;">
+            ${typeof LOGO_COP_BASE64 !== 'undefined' ? `<img src="${LOGO_COP_BASE64}" alt="Logo">` : ''}
+            <div>
+                <div style="font-size:15px; font-weight:700;">Ranking Interno de Consumo de EPI por Colaborador (NR-06)</div>
+                <div style="font-size:10.5px; color:#475569;">Período: ${escapeHTML(res.periodoLabel)} · Equipe/Setor: ${escapeHTML(filtroSetorTxt)}</div>
+            </div>
+        </div>
+        <div style="text-align:right; font-size:10px; color:#475569;">
+            Emitido em: ${escapeHTML(dataEmissao)}<br>Uso Interno — Engenharia de Segurança do Trabalho
+        </div>
+    </div>
+    <div class="kpis">
+        <div class="kpi"><div class="kpi-val">${res.totais.totalUnidades}</div><div class="kpi-lbl">Unidades Retiradas</div></div>
+        <div class="kpi"><div class="kpi-val">${res.totais.totalColaboradores}</div><div class="kpi-lbl">Colaboradores no Ranking</div></div>
+        <div class="kpi"><div class="kpi-val">${res.totais.mediaPorColaborador.toFixed(1).replace('.', ',')}</div><div class="kpi-lbl">Média por Colaborador (un.)</div></div>
+        <div class="kpi"><div class="kpi-val">${res.totais.totalRetiradas > 0 ? res.totais.taxaReposicao.toFixed(1).replace('.', ',') + '%' : '—'}</div><div class="kpi-lbl">Taxa de Reposição / Troca</div></div>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th style="width:36px; text-align:center;">#</th>
+                <th>Colaborador</th>
+                <th>Equipe / Setor</th>
+                <th style="width:58px; text-align:center;">Unidades</th>
+                <th style="width:58px; text-align:center;">Retiradas</th>
+                <th style="width:110px; text-align:center;">Vs. Média Equipe</th>
+                <th style="width:155px;">Reposições &amp; Motivos</th>
+                <th>Principais EPIs</th>
+            </tr>
+        </thead>
+        <tbody>${linhas}</tbody>
+    </table>
+    <div class="nota">Nota técnica: o indicador "Vs. Média Equipe" é uma referência estatística interna baseada nas retiradas registradas no recorte, destinada a apoiar a gestão de estoque e orientação de uso de EPI (NR-06).</div>
+</body>
+</html>`;
+
+    abrirDocumentoHtmlParaImpressao(html, 'Ranking_Consumo_EPI_Colaboradores');
 }
 
 // ============================================

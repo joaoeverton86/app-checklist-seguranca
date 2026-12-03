@@ -7648,6 +7648,7 @@
                         <button id="epiSubtabBtn-lancamentos" class="db-filter-btn" onclick="showEpiSubtab('lancamentos')">📝 Lançar Entrega</button>
                         <button id="epiSubtabBtn-estoque" class="db-filter-btn" onclick="showEpiSubtab('estoque')">📦 Estoque</button>
                         <button id="epiSubtabBtn-consumo" class="db-filter-btn" onclick="showEpiSubtab('consumo')">🛒 Consumo &amp; Compras</button>
+                        <button id="epiSubtabBtn-ranking" class="db-filter-btn" onclick="showEpiSubtab('ranking')">🏆 Ranking de Consumo</button>
                         <button id="epiSubtabBtn-cadastro" class="db-filter-btn" onclick="showEpiSubtab('cadastro')">📋 Cadastro</button>
                         <button id="epiSubtabBtn-diretrizes" class="db-filter-btn" onclick="showEpiSubtab('diretrizes')">📖 Diretrizes NR-06</button>
                         <button id="epiSubtabBtn-matriz" class="db-filter-btn" onclick="showEpiSubtab('matriz')">🎯 Matriz NR-6</button>
@@ -8147,6 +8148,148 @@
                             <textarea id="epiSimuladorTextoJustificativa" readonly rows="8"
                                       style="width:100%; padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-family:monospace; font-size:12px; line-height:1.5; box-sizing:border-box; resize:vertical;"></textarea>
                         </div>
+                    </div>
+                </div>
+
+                <div id="epiSubtab-ranking" style="display:none;">
+                    <div class="db-chart-card" style="margin-bottom: 16px; background: linear-gradient(135deg, var(--card) 0%, rgba(245, 158, 11, 0.06) 100%); border-left: 4px solid #f59e0b;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                            <div>
+                                <h3 style="margin:0; font-size:16px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:8px;">
+                                    🏆 Ranking de Consumo de EPI por Colaborador (Uso Interno SST)
+                                </h3>
+                                <p style="margin:4px 0 0 0; font-size:12px; color:var(--text-light);">
+                                    Compare retiradas por colaborador e por equipe/setor para identificar desvios de consumo, reposições frequentes (perda/dano/desgaste) e apoiar orientações de campo (NR-06).
+                                </p>
+                            </div>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                <button type="button" class="db-clear-btn" onclick="limparFiltrosRankingEpi()">✕ Limpar Filtros</button>
+                                <button type="button" class="db-apply-btn" style="background:var(--success);" onclick="imprimirRankingEpiColaboradores()">🖨️ Imprimir Ranking</button>
+                            </div>
+                        </div>
+
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; font-size:12.5px;">
+                            <div>
+                                <label for="epiRanking_filtroPeriodo" style="display:block; margin-bottom:4px; font-weight:600; color:var(--text-light);">Período</label>
+                                <select id="epiRanking_filtroPeriodo" onchange="onEpiRankingPeriodoChange()" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:13px;">
+                                    <option value="mes">Este Mês</option>
+                                    <option value="3m" selected>Últimos 3 Meses</option>
+                                    <option value="6m">Últimos 6 Meses</option>
+                                    <option value="ano">Este Ano</option>
+                                    <option value="todos">Todo o Histórico</option>
+                                    <option value="personalizado">Período Personalizado...</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="epiRanking_filtroSetor" style="display:block; margin-bottom:4px; font-weight:600; color:var(--text-light);">Equipe / Setor</label>
+                                <select id="epiRanking_filtroSetor" onchange="onEpiRankingFiltroChange()" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:13px;">
+                                    <option value="todos">Todas as equipes / setores</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="epiRanking_filtroTipo" style="display:block; margin-bottom:4px; font-weight:600; color:var(--text-light);">Categoria de EPI</label>
+                                <select id="epiRanking_filtroTipo" onchange="onEpiRankingFiltroChange()" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:13px;">
+                                    <option value="todos" selected>Todas as Categorias</option>
+                                    <option value="maos">🧤 Proteção das Mãos (Luvas)</option>
+                                    <option value="pes">🥾 Proteção dos Pés (Botas)</option>
+                                    <option value="olhos">👓 Proteção Ocular (Óculos)</option>
+                                    <option value="audicao">🎧 Proteção Auditiva</option>
+                                    <option value="respiratorio">😷 Proteção Respiratória</option>
+                                    <option value="cabeca">🪖 Proteção da Cabeça</option>
+                                    <option value="corpo">🛡️ Proteção do Corpo</option>
+                                    <option value="altura">🧗 Proteção Contra Quedas</option>
+                                    <option value="outro">📦 Outros Equipamentos</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="epiRanking_filtroItem" style="display:block; margin-bottom:4px; font-weight:600; color:var(--text-light);">Item Específico (opcional)</label>
+                                <input type="text" id="epiRanking_filtroItem" list="epiRankingCatalogoList" placeholder="Ex: Luva, Botina, Óculos..."
+                                       oninput="onEpiRankingFiltroChange()"
+                                       style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:13px; box-sizing:border-box;">
+                                <datalist id="epiRankingCatalogoList"></datalist>
+                            </div>
+
+                            <div>
+                                <label for="epiRanking_filtroTipoEntrega" style="display:block; margin-bottom:4px; font-weight:600; color:var(--text-light);">Tipo de Entrega</label>
+                                <select id="epiRanking_filtroTipoEntrega" onchange="onEpiRankingFiltroChange()" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:13px;">
+                                    <option value="todos" selected>Todas (Inicial + Reposição)</option>
+                                    <option value="reposicao">Somente Reposições / Trocas</option>
+                                    <option value="inicial">Somente Entrega Inicial</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="epiRanking_ordem" style="display:block; margin-bottom:4px; font-weight:600; color:var(--text-light);">Ordenar Ranking Por</label>
+                                <select id="epiRanking_ordem" onchange="onEpiRankingFiltroChange()" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:13px;">
+                                    <option value="unidades" selected>Mais unidades retiradas</option>
+                                    <option value="desvio">Maior desvio vs. média da equipe</option>
+                                    <option value="reposicoes">Mais reposições / trocas</option>
+                                    <option value="retiradas">Mais idas ao almoxarifado</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div id="epiRanking_datasCustomWrap" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed var(--border); gap:10px; align-items:center; flex-wrap:wrap; font-size:12.5px;">
+                            <label for="epiRanking_dataInicio" style="font-weight:600; color:var(--text-light);">De:</label>
+                            <input type="date" id="epiRanking_dataInicio" onchange="onEpiRankingFiltroChange()" style="padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text);">
+                            <label for="epiRanking_dataFim" style="font-weight:600; color:var(--text-light);">Até:</label>
+                            <input type="date" id="epiRanking_dataFim" onchange="onEpiRankingFiltroChange()" style="padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text);">
+                        </div>
+
+                        <div style="margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                            <input type="text" id="epiRanking_busca" placeholder="Buscar colaborador por nome, matrícula ou função..."
+                                   oninput="onEpiRankingFiltroChange()"
+                                   style="flex:1; min-width:220px; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:13px; box-sizing:border-box;">
+                            <span id="epiRankingPeriodoResumo" style="font-size:12px; color:var(--text-light); font-weight:600;"></span>
+                        </div>
+                    </div>
+
+                    <div class="db-kpi-grid" style="margin-bottom: 16px;">
+                        <div class="db-kpi-card db-kpi-primary">
+                            <div class="db-kpi-value" id="kpiRankingEpiTotalUnidades">0</div>
+                            <div class="db-kpi-label">Unidades Retiradas no Recorte</div>
+                        </div>
+                        <div class="db-kpi-card">
+                            <div class="db-kpi-value" id="kpiRankingEpiColaboradores">0</div>
+                            <div class="db-kpi-label">Colaboradores no Ranking</div>
+                        </div>
+                        <div class="db-kpi-card db-kpi-success">
+                            <div class="db-kpi-value" id="kpiRankingEpiMediaColab">0,0</div>
+                            <div class="db-kpi-label">Média por Colaborador (un.)</div>
+                        </div>
+                        <div class="db-kpi-card db-kpi-warning">
+                            <div class="db-kpi-value" id="kpiRankingEpiLider" style="font-size:18px; line-height:1.2;">—</div>
+                            <div class="db-kpi-label" id="kpiRankingEpiLiderSub">Maior Retirada Individual</div>
+                        </div>
+                        <div class="db-kpi-card db-kpi-danger">
+                            <div class="db-kpi-value" id="kpiRankingEpiReposicoes">0%</div>
+                            <div class="db-kpi-label" id="kpiRankingEpiReposicoesSub">Taxa de Reposição / Troca</div>
+                        </div>
+                    </div>
+
+                    <div class="db-chart-card" style="margin-bottom: 16px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                            <div>
+                                <div class="db-chart-title" style="margin-bottom:2px;">🏢 Comparativo por Equipe / Setor</div>
+                                <div style="font-size:11.5px; color:var(--text-light);">Clique em uma equipe para filtrar o ranking e comparar os colaboradores da mesma frente lado a lado.</div>
+                            </div>
+                            <span id="epiRankingEquipesCount" style="font-size:12px; color:var(--text-light); font-weight:600;"></span>
+                        </div>
+                        <div id="epiRankingResumoEquipes" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px;"></div>
+                    </div>
+
+                    <div class="db-chart-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                            <div>
+                                <div class="db-chart-title" style="margin-bottom:2px;">🏅 Ranking de Colaboradores que Mais Retiraram EPI</div>
+                                <div style="font-size:11.5px; color:var(--text-light);">Indicador <b>"Vs. Média da Equipe"</b> compara o colaborador apenas com colegas do mesmo setor no período (referência estatística, não diagnóstico automático).</div>
+                            </div>
+                            <span id="epiRankingContagemLinhas" style="font-size:12px; color:var(--text-light); font-weight:600;"></span>
+                        </div>
+                        <div id="epiRankingTabelaWrap" style="overflow-x:auto;"></div>
                     </div>
                 </div>
 
@@ -10684,7 +10827,7 @@
     <script src="modules/saude_psicossocial.js?v=303.7"></script>
     <script src="modules/pcmso.js?v=295"></script>
     <script src="modules/saude_prestadores.js?v=295"></script>
-    <script src="modules/epi_estoque.js?v=303.4"></script>
+    <script src="modules/epi_estoque.js?v=303.5"></script>
     <script src="modules/ambiental_compras_hht.js?v=303.6"></script>
     <script src="modules/apr_cipa.js?v=299"></script>
     <script src="modules/documentos_brigada.js?v=295.3"></script>

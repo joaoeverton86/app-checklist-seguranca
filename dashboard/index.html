@@ -33,7 +33,7 @@
         <div style="width:100%; max-width:380px; margin:20px; background:#fff; border:1px solid var(--border); border-radius:16px; padding:32px 28px; box-shadow:0 8px 32px rgba(0,0,0,0.08); box-sizing:border-box;">
             <div style="text-align:center; margin-bottom:22px;">
                 <div style="font-size:34px; margin-bottom:6px;">🛡️</div>
-                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.24</span></div>
+                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.25</span></div>
                 <div style="font-size:11px; color:var(--text-light); text-transform:uppercase; letter-spacing:.5px; margin-top:2px;">PISF Ramal do Agreste</div>
             </div>
             <div style="display:flex; flex-direction:column; gap:12px;">
@@ -149,7 +149,7 @@
             <div class="db-brand">
                 <div class="db-brand-icon">🛡️</div>
                 <div>
-                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.24</span></div>
+                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.25</span></div>
                     <div class="db-brand-sub">PISF Ramal do Agreste</div>
                 </div>
             </div>
@@ -8657,6 +8657,9 @@
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                             <label style="font-weight:700; font-size:12.5px;">Avaliação e Controle de Riscos (Matriz 5×5 - P × S)</label>
                             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                <button type="button" id="btnAuditarAprSst" class="db-clear-btn" onclick="acionarAuditoriaAprSst()" style="font-size:12px; font-weight:700; padding:6px 12px; color:#b45309; border-color:#fcd34d; background:#fffbeb;" title="Diagnóstico orientativo e contextual das etapas, matriz P×S, EPIs/EPCs e riscos transversais (sem alterar notas automaticamente)">
+                                    🩺 Auditar APR (SST)
+                                </button>
                                 <button type="button" class="db-clear-btn" onclick="acionarAssistenteIaNaAprAtual()" style="font-size:12px; font-weight:700; padding:6px 12px; color:#4f46e5; border-color:#c7d2fe; background:#eef2ff;" title="Consulta os Exemplos e Gatilhos Aprendidos da Engenharia SST para identificar riscos ocultos nesta atividade">
                                     🧠 Detectar Riscos Ocultos (IA SST)
                                 </button>
@@ -8682,6 +8685,7 @@
                         <div style="background:#fff8e1; border:1px solid #f0dca0; border-radius:8px; padding:8px 10px; margin-bottom:10px; font-size:10.5px; line-height:1.5;">
                             💡 <b>Risco Puro</b> = P e S da tarefa <b>sem nenhum cuidado especial</b> (só a exposição natural). <b>Risco Residual</b> = P e S <b>depois</b> de aplicar de verdade a medida de prevenção escrita ao lado. Se a medida funciona, o Residual normalmente deve ficar <b>menor</b> que o Puro (a medida reduz a chance de acontecer e/ou a gravidade se acontecer) — deixar os dois iguais em toda linha geralmente é sinal de que a medida não foi considerada na hora de reavaliar.
                         </div>
+                        <div id="aprFormAuditoriaResultado" style="display:none; margin-bottom:12px;"></div>
                         <div id="aprFormRiscosLista"></div>
                         <div style="margin-top:12px; padding:10px 12px; border:1px dashed var(--border); border-radius:8px; background:var(--bg);">
                             <label for="aprForm_riscoNovo" style="font-weight:700; font-size:12.5px; display:block;">Novo risco identificado</label>
@@ -10818,7 +10822,7 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="../data.js?v=295"></script>
     <script src="logo_cop_base64.js?v=295"></script>
-    <script src="dashboard.js?v=303.24"></script>
+    <script src="dashboard.js?v=303.25"></script>
     <script src="modules/treinamentos_ddsma.js?v=303.17"></script>
     <script src="modules/treinamentos_profissionais.js?v=1"></script>
     <script src="modules/kits_admissionais.js?v=4"></script>
@@ -10834,7 +10838,7 @@
     <script src="modules/saude_prestadores.js?v=295"></script>
     <script src="modules/epi_estoque.js?v=303.5"></script>
     <script src="modules/ambiental_compras_hht.js?v=303.6"></script>
-    <script src="modules/apr_cipa.js?v=299"></script>
+    <script src="modules/apr_cipa.js?v=299.1"></script>
     <script src="modules/documentos_brigada.js?v=295.3"></script>
     <script src="modules/ergonomia_periculosidade_pgr.js?v=296.1"></script>
     <script src="modules/gerador_prompts.js?v=299"></script>

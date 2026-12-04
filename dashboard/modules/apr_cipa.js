@@ -199,8 +199,13 @@ function onMudarPuroApr(i, campo, valor) {
 }
 
 // 2. Biblioteca de Riscos Padrão da Obra Pesada (Ramal do Agreste)
+// Todas as etapas nascem com p_puro, s_puro, p_residual e s_residual vazios:
+// a classificação de risco (Matriz 5x5) é sempre decisão técnica manual do avaliador.
+// Parâmetros operacionais específicos (capacidade de extintores, distâncias, alturas de
+// empilhamento, critérios de paralisação climática) permanecem sujeitos à validação de João.
 var BIBLIOTECA_RISCOS_OBRA = [
     {
+        chave: "escavacao_vala_mecanica",
         categoria: "🚧 Escavação de Vala e Movimentação de Terra",
         riscos: [
             {
@@ -208,22 +213,23 @@ var BIBLIOTECA_RISCOS_OBRA = [
                 perigo_fonte: "Tráfego de máquina pesada e desmoronamento de talude",
                 evento_risco: "Tombamento de escavadeira ou desabamento das paredes da vala",
                 danos_provaveis: "Soterramento, fraturas múltiplas, traumatismo, asfixia",
-                p_puro: 3, s_puro: 4,
-                medidas_prevencao: "Respeitar ângulo de talude natural ou implantar escoramento/blindagem metálica de vala; isolar raio de giro da máquina (mín. 1,5m da borda); proibir presença de trabalhadores no fundo da vala durante a operação da concha.",
-                p_residual: 1, s_residual: 2, responsavel: "Encarregado / Operador"
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Respeitar ângulo de talude natural ou implantar escoramento/blindagem metálica de vala; isolar raio de giro da máquina conforme porte do equipamento e plano de escavação; proibir presença de trabalhadores no fundo da vala durante a operação da concha.",
+                p_residual: '', s_residual: '', responsavel: "Encarregado / Operador"
             },
             {
                 passo_tarefa: "Acesso e permanência de colaboradores no interior da vala",
-                perigo_fonte: "Vala profunda sem escada de emergência e material na borda",
+                perigo_fonte: "Vala profunda sem escada de emergência e material acumulado na borda",
                 evento_risco: "Queda de material da borda sobre o trabalhador ou dificuldade de evacuação",
                 danos_provaveis: "Traumatismo craniano, cortes, contusões",
-                p_puro: 4, s_puro: 3,
-                medidas_prevencao: "Manter bota-fora de material a no mínimo 1,0 metro da borda da vala; instalar escadas de acesso a cada 15 metros; uso obrigatório de capacete com jugular e botina com biqueira.",
-                p_residual: 1, s_residual: 2, responsavel: "Encarregado"
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Afastar bota-fora de material da borda da vala conforme estabilidade do solo e projeto/NR-18; instalar escadas ou rampas de acesso e fuga segura; uso obrigatório de capacete com jugular e calçado de segurança com biqueira.",
+                p_residual: '', s_residual: '', responsavel: "Encarregado"
             }
         ]
     },
     {
+        chave: "icamento_cargas",
         categoria: "🏗️ Içamento e Cargas Críticas (Guindaste / Caminhão Munck)",
         riscos: [
             {
@@ -231,36 +237,38 @@ var BIBLIOTECA_RISCOS_OBRA = [
                 perigo_fonte: "Terreno irregular, solo instável ou patolamento incompleto",
                 evento_risco: "Afundamento de patola e tombamento do veículo com carga",
                 danos_provaveis: "Esmagamento de trabalhadores, danos patrimoniais graves, fatalidade",
-                p_puro: 3, s_puro: 5,
-                medidas_prevencao: "Patolamento 100% aberto com utilização de pranchões de madeira de apoio nivelados; inspeção prévia da compactação do solo; proibição de patolar próximo a bordas de taludes sem ART.",
-                p_residual: 1, s_residual: 3, responsavel: "Operador de Munck / Rigger"
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Patolamento 100% aberto com utilização de pranchões de apoio nivelados; inspeção prévia da capacidade de suporte do solo; proibição de patolar próximo a bordas de taludes sem avaliação técnica.",
+                p_residual: '', s_residual: '', responsavel: "Operador de Munck / Rigger"
             },
             {
                 passo_tarefa: "Amarração, içamento e movimentação de tubos de grande diâmetro",
                 perigo_fonte: "Cintas desgastadas, cabo de aço desfiado ou sobrecarga",
                 evento_risco: "Rompimento do dispositivo de içamento e queda da carga suspensa",
                 danos_provaveis: "Esmagamento, amputação, lesões incapacitantes, óbito",
-                p_puro: 3, s_puro: 5,
-                medidas_prevencao: "Inspeção diária de cintas e laços com tag de cor do mês; uso obrigatório de corda-guia para direcionamento da carga (proibido tocar com as mãos); isolamento e sinalização total do raio de içamento.",
-                p_residual: 1, s_residual: 2, responsavel: "Rigger / Sinaleiro"
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Inspeção diária de cintas e laços antes do uso; uso obrigatório de corda-guia para direcionamento da carga (proibido guiar com as mãos); isolamento e sinalização total do raio de içamento.",
+                p_residual: '', s_residual: '', responsavel: "Rigger / Sinaleiro"
             }
         ]
     },
     {
+        chave: "trabalho_altura",
         categoria: "🪜 Trabalho em Altura (Andaime, Plataforma e Escada)",
         riscos: [
             {
                 passo_tarefa: "Montagem, subida e execução de serviços em andaimes ou estruturas elevadas (> 2,0m)",
                 perigo_fonte: "Falta de ponto de ancoragem, piso incompleto ou ausência de guarda-corpo",
                 evento_risco: "Queda de colaborador em altura ou queda de ferramentas sobre terceiros",
-                danos_provaveis: "Politraumantismo, lesão na coluna vertebral, fraturas graves, óbito",
-                p_puro: 4, s_puro: 5,
-                medidas_prevencao: "Uso mandatório de cinto tipo paraquedista com talabarte duplo em Y ancorado 100% do tempo em linha de vida ou estrutura aprovada; piso do andaime 100% forrado com rodapé de 20cm e guarda-corpo duplo (1,20m e 0,70m); amarração de todas as ferramentas manuais.",
-                p_residual: 1, s_residual: 2, responsavel: "Supervisor NR-35"
+                danos_provaveis: "Politraumatismo, lesão na coluna vertebral, fraturas graves, óbito",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Uso de cinto tipo paraquedista com talabarte duplo em Y ancorado em ponto aprovado (NR-35); piso do andaime completo com rodapé e guarda-corpo conforme NR-18; amarração de ferramentas manuais e isolamento da área inferior.",
+                p_residual: '', s_residual: '', responsavel: "Supervisor NR-35"
             }
         ]
     },
     {
+        chave: "eletricidade_nr10",
         categoria: "⚡ Eletricidade e Instalações Provisórias de Canteiro (NR-10)",
         riscos: [
             {
@@ -268,53 +276,253 @@ var BIBLIOTECA_RISCOS_OBRA = [
                 perigo_fonte: "Partes vivas desprotegidas, cabos danificados e ausência de aterramento",
                 evento_risco: "Choque elétrico, arco voltaico, queimaduras térmicas",
                 danos_provaveis: "Fibrilação ventricular, queimaduras de 2º e 3º grau, morte por eletrocussão",
-                p_puro: 3, s_puro: 5,
-                medidas_prevencao: "Atividade exclusiva para eletricistas qualificados e autorizados com NR-10 e SEP; desenergização prévia com bloqueio LOTO e teste de ausência de tensão; uso de vestimenta antichama 100% algodão ou ATPV, luva isolante e óculos contra arco elétrico.",
-                p_residual: 1, s_residual: 2, responsavel: "Eletricista / Encarregado Elétrica"
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Atividade exclusiva para eletricistas qualificados e autorizados com NR-10 (e SEP quando aplicável); desenergização prévia com bloqueio LOTO e teste de ausência de tensão; uso de vestimenta adequada ao risco de arco/chama, luva isolante e proteção facial.",
+                p_residual: '', s_residual: '', responsavel: "Eletricista / Encarregado Elétrica"
             }
         ]
     },
     {
+        chave: "trabalho_quente",
         categoria: "🔥 Trabalho a Quente (Solda, Oxicorte e Esmerilhamento)",
         riscos: [
             {
                 passo_tarefa: "Corte e soldagem de tubulações e estruturas metálicas",
                 perigo_fonte: "Projeção de fagulhas incandescentes, gases comprimidos e radiação UV",
                 evento_risco: "Incêndio em vegetação/materiais combustíveis ou queimadura ocular/dérmica",
-                danos_provaveis: "Queimaduras, incêndio florestal/canteiro, ceratite ocular, asfixia",
-                p_puro: 4, s_puro: 4,
-                medidas_prevencao: "Limpeza e umedecimento do solo num raio de 10 metros; instalação de biombos incombustíveis de proteção; extintor de incêndio ABC/PQS pressurizado ao lado da frente de serviço; uso de máscara de solda com lente adequada, avental, mangote e perneira de raspa.",
-                p_residual: 1, s_residual: 2, responsavel: "Soldador / Vigia de Fogo"
+                danos_provaveis: "Queimaduras, incêndio em canteiro/vegetação, ceratite ocular, asfixia",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Retirada de materiais combustíveis e controle da área ao redor da atividade conforme avaliação local; instalação de biombos/mantas incombustíveis; extintor compatível com a classe de fogo e carga térmica disponível no local (tipo/capacidade conforme avaliação SST); máscara de solda, avental, mangote e perneira de raspa.",
+                p_residual: '', s_residual: '', responsavel: "Soldador / Vigia de Fogo"
             }
         ]
     },
     {
+        chave: "espaco_confinado",
         categoria: "🕳️ Espaço Confinado (Adutora, Caixa de Válvula, Poço) (NR-33)",
         riscos: [
             {
                 passo_tarefa: "Entrada e permanência no interior de adutora ou caixa de transição",
-                perigo_fonte: "Atmosfera deficiente de O₂ (< 19,5%) ou enriquecida com gases tóxicos (H₂S, CO, LEL)",
+                perigo_fonte: "Atmosfera deficiente de O₂ (< 19,5%) ou enriquecida com gases tóxicos/inflamáveis (H₂S, CO, LEL)",
                 evento_risco: "Asfixia súbita, perda de consciência, intoxicação aguda",
                 danos_provaveis: "Parada cardiorrespiratória, dano neurológico irreversível, óbito",
-                p_puro: 3, s_puro: 5,
-                medidas_prevencao: "Emissão obrigatória de PET (Permissão de Entrada e Trabalho); teste atmosférico prévio contínuo com detector multigás calibrado; ventilação forçada contínua (insuflador/exaustor); vigia dedicado e permanente na entrada com tripé e guincho de resgate.",
-                p_residual: 1, s_residual: 3, responsavel: "Supervisor de Entrada / Vigia NR-33"
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Emissão obrigatória de PET (Permissão de Entrada e Trabalho); monitoramento atmosférico prévio e contínuo com detector multigás calibrado; ventilação forçada contínua; vigia dedicado na entrada e equipe/equipamento de resgate prontos.",
+                p_residual: '', s_residual: '', responsavel: "Supervisor de Entrada / Vigia NR-33"
+            }
+        ]
+    },
+    {
+        chave: "gerador_gasolina",
+        categoria: "⛽ Gerador Portátil a Gasolina / Combustível",
+        riscos: [
+            {
+                passo_tarefa: "Posicionamento, ligação e operação de gerador portátil a gasolina",
+                perigo_fonte: "Emissão de gases de exaustão (monóxido de carbono), partes quentes, ruído intenso e circuitos energizados",
+                evento_risco: "Intoxicação por monóxido de carbono, queimadura por contato, choque elétrico ou perda auditiva",
+                danos_provaveis: "Intoxicação aguda, asfixia, queimaduras térmicas, choque elétrico, PAIR",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Operar o gerador exclusivamente em área aberta e ventilada, afastado de aberturas de ambientes fechados; verificar aterramento, integridade dos cabos/plugues e proteção diferencial conforme orientação elétrica; manter protetor auditivo e isolamento de partes quentes.",
+                p_residual: '', s_residual: '', responsavel: "Operador / Encarregado"
+            },
+            {
+                passo_tarefa: "Abastecimento e armazenamento temporário de combustível (gasolina)",
+                perigo_fonte: "Vapores inflamáveis, superfície aquecida do motor, eletricidade estática e derramamento de combustível",
+                evento_risco: "Incêndio, explosão súbita ou contaminação do solo",
+                danos_provaveis: "Queimaduras graves, intoxicação por vapores, incêndio no canteiro, contaminação ambiental",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Desligar o gerador e aguardar o resfriamento do motor/escapamento antes de abastecer; utilizar recipientes homologados e bandeja de contenção contra derramamentos; proibir fontes de ignição/fagulhas nas proximidades; disponibilizar extintor adequado para líquidos inflamáveis (tipo e capacidade conforme avaliação do SESMT).",
+                p_residual: '', s_residual: '', responsavel: "Operador / Encarregado"
+            }
+        ]
+    },
+    {
+        chave: "ferramentas_rotativas",
+        categoria: "⚙️ Ferramentas Elétricas Rotativas e Serra Circular de Bancada (Esmerilhadeira, Serra Mármore, Furadeira, Serra de Bancada)",
+        riscos: [
+            {
+                passo_tarefa: "Corte e desbaste com esmerilhadeira angular ou lixadeira",
+                perigo_fonte: "Disco rotativo em alta velocidade, projeção de fagulhas/partículas e contragolpe (kickback)",
+                evento_risco: "Ruptura de disco, corte profundo, projeção de partículas nos olhos/face ou princípio de incêndio",
+                danos_provaveis: "Cortes profundos, lacerações, lesão ocular grave, queimaduras",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Manter coifa de proteção íntegra e punho auxiliar instalados; usar disco compatível com o material e com a rotação da máquina; inspecionar trincas antes do uso; segurar com ambas as mãos em postura firme; usar óculos de proteção + protetor facial, protetor auditivo e luvas adequadas.",
+                p_residual: '', s_residual: '', responsavel: "Executante / Encarregado"
+            },
+            {
+                passo_tarefa: "Corte de materiais minerais com serra mármore",
+                perigo_fonte: "Disco diamantado em alta rotação, poeira mineral (sílica) e uso indevido de disco para madeira",
+                evento_risco: "Contragolpe violento, corte grave, inalação de poeira mineral ou choque elétrico",
+                danos_provaveis: "Cortes graves, amputação de dedos, irritação/lesão respiratória, choque elétrico",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Proibir terminantemente o uso de disco dentado de madeira em serra mármore; utilizar corte a úmido quando viável para abater poeira e respirador PFF2/mecânico conforme exposição; verificar cabos/extensões íntegros e apoio firme da peça.",
+                p_residual: '', s_residual: '', responsavel: "Executante / Encarregado"
+            },
+            {
+                passo_tarefa: "Perfuração e rompimento com furadeira elétrica ou martelete",
+                perigo_fonte: "Travamento súbito de broca/ponteiros, vibração, ruído e interferências ocultas (cabos/tubulações)",
+                evento_risco: "Torção de punho/braço, projeção de fragmentos, choque elétrico ao atingir eletroduto",
+                danos_provaveis: "Entorses, fraturas em mãos/punhos, lesão ocular, choque elétrico",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Verificar previamente a ausência de tubulações elétricas/hidráulicas ocultas; utilizar punho auxiliar e broca/ponteiro em bom estado; desconectar da energia ao trocar acessórios; usar óculos de proteção, protetor auditivo e luvas compatíveis (evitando folgas que enrosquem em partes giratórias).",
+                p_residual: '', s_residual: '', responsavel: "Executante / Encarregado"
+            },
+            {
+                passo_tarefa: "Corte de madeiras e peças em serra circular de bancada",
+                perigo_fonte: "Lâmina dentada exposta em alta rotação, retrocesso (kickback) de peça, ruído e risco de enroscamento em partes giratórias",
+                evento_risco: "Corte grave, amputação de dedos/mãos, projeção de peça contra o operador ou enroscamento",
+                danos_provaveis: "Amputação de dedos/mãos, cortes profundos, traumatismo por retrocesso, PAIR",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Manter coifa protetora da lâmina e cutelo divisor íntegros e ajustados; utilizar empurrador/guia para conduzir peças estreitas (nunca aproximar mãos da linha de corte); avaliar uso ou restrição de luvas conforme manual do fabricante e análise de risco de enroscamento (NR-12), sem generalizar para todas as rotativas; usar óculos/protetor facial, protetor auditivo e dispositivo de parada de emergência acessível.",
+                p_residual: '', s_residual: '', responsavel: "Carpinteiro / Encarregado"
+            }
+        ]
+    },
+    {
+        chave: "ferramentas_manuais",
+        categoria: "🔨 Ferramentas Manuais (Marreta, Talhadeira, Enxada, Alavanca, Chaves)",
+        riscos: [
+            {
+                passo_tarefa: "Uso de ferramentas manuais de impacto, corte e alavanca",
+                perigo_fonte: "Cabos soltos ou rachados, cabeças com rebarbas ('cogumelo'), improvisação e espaço reduzido entre executantes",
+                evento_risco: "Batida contra, prensamento de dedos, projeção de lascas/estilhaços ou corte",
+                danos_provaveis: "Contusões, esmagamento de dedos, cortes, lesão ocular por estilhaços",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Inspecionar cabos, cunhas e cabeças antes do uso (substituir ferramentas avariadas ou com rebarbas); usar a ferramenta adequada à tarefa sem improvisos; manter distância segura entre colegas durante o manejo; usar luvas de proteção adequadas e óculos de segurança.",
+                p_residual: '', s_residual: '', responsavel: "Executante / Encarregado"
+            }
+        ]
+    },
+    {
+        chave: "escavacao_fundacao",
+        categoria: "⛏️ Escavação Manual, Fundações e Armação (Sapatas / Blocos / Valetas)",
+        riscos: [
+            {
+                passo_tarefa: "Escavação manual de valetas, sapatas e blocos de fundação",
+                perigo_fonte: "Solo instável, interferências subterrâneas (cabos/tubos), esforço físico repetitivo e acúmulo de água",
+                evento_risco: "Deslizamento de bordas, rompimento de linha energizada/tubulação, escorregamento ou sobrecarga lombar",
+                danos_provaveis: "Contusões, soterramento parcial, choque elétrico, lombalgia",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Realizar sondagem/liberação prévia de interferências subterrâneas; sinalizar e isolar a escavação; manter solo escavado afastado da borda conforme avaliação técnica do terreno; providenciar drenagem/bombeamento se houver acúmulo de água e revezamento ergonômico.",
+                p_residual: '', s_residual: '', responsavel: "Encarregado"
+            },
+            {
+                passo_tarefa: "Armação, corte e montagem de ferragens de fundação",
+                perigo_fonte: "Pontas de vergalhões expostas, arames recozidos e peso das armações",
+                evento_risco: "Empalamento, perfuração ou corte em mãos e pernas",
+                danos_provaveis: "Perfurações graves, cortes, traumatismo por empalamento",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Proteger imediatamente todas as pontas verticais/salientes de vergalhões com capuzes protetores ou dobramento seguro; utilizar luvas resistentes a corte/abrasão e calçado de segurança; organizar áreas de circulação livres de pontas metálicas.",
+                p_residual: '', s_residual: '', responsavel: "Armador / Encarregado"
+            }
+        ]
+    },
+    {
+        chave: "alvenaria_reboco_cobertura",
+        categoria: "🧱 Alvenaria, Reboco, Concretagem e Cobertura",
+        riscos: [
+            {
+                passo_tarefa: "Preparo e aplicação de argamassa, reboco e concretagem",
+                perigo_fonte: "Contato com cimento, cal e aditivos alcalinos; projeção de massa nos olhos e postura agachada/repetitiva",
+                evento_risco: "Contato dérmico prolongado com cimento/cal, respingo ocular ou sobrecarga musculoesquelética",
+                danos_provaveis: "Dermatite de contato, queimadura química na pele/olhos, irritação ocular, dores lombares",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Usar luvas impermeáveis (PVC/nitrílica) ao manusear cimento/argamassa fresca, óculos de proteção e bota impermeável quando houver piso molhado ou concreto fresco; disponibilizar água limpa para lavagem imediata em caso de respingo; evitar contato direto com a pele.",
+                p_residual: '', s_residual: '', responsavel: "Pedreiro / Encarregado"
+            },
+            {
+                passo_tarefa: "Execução de alvenaria, estocagem de blocos e serviços em cobertura/telhado",
+                perigo_fonte: "Queda de blocos/materiais, pilhas instáveis e superfícies frágeis ou elevadas em cobertura",
+                evento_risco: "Queda de materiais sobre terceiros, desabamento de pilha ou queda de altura em telhado/beiral",
+                danos_provaveis: "Traumatismo craniano, fraturas, politraumatismo, lesões graves",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Isolar área abaixo da frente de alvenaria/cobertura; organizar pilhas de blocos/tijolos em base firme e estável conforme orientação da obra; em cobertura/telhado frágil, usar pranchões/tábuas de caminhamento e sistema de proteção contra quedas (NR-35) sempre que houver desnível > 2,0m.",
+                p_residual: '', s_residual: '', responsavel: "Pedreiro / Supervisor NR-35"
+            }
+        ]
+    },
+    {
+        chave: "animais_peconhentos",
+        categoria: "🐍 Animais Peçonhentos e Fauna Silvestre (Obra Linear / Campo)",
+        riscos: [
+            {
+                passo_tarefa: "Acesso, roçagem e movimentação de materiais em área aberta, vegetação ou valas",
+                perigo_fonte: "Presença de serpentes, escorpiões, aranhas, abelhas e marimbondos em mato alto, frestas, tubos e pilhas",
+                evento_risco: "Picada ou ferroada de animal peçonhento / ataque de enxame",
+                danos_provaveis: "Envenenamento, reação anafilática, edema grave, necrose local, risco de morte",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Uso obrigatório de perneira 3 talas e botina de segurança em área de vegetação/terreno natural; inspecionar visualmente antes de introduzir mãos ou pés em frestas, tubos, caixas e materiais estocados (usar gancho/ferramenta para movimentar); manter área limpa; em caso de acidente, não fazer torniquete e acionar imediatamente o plano de emergência para encaminhamento à unidade com soroterapia.",
+                p_residual: '', s_residual: '', responsavel: "Encarregado / SESMT"
+            }
+        ]
+    },
+    {
+        chave: "intemperies_chuva_raios",
+        categoria: "⛈️ Intempéries (Chuva, Ventos Fortes e Descargas Atmosféricas)",
+        riscos: [
+            {
+                passo_tarefa: "Execução de atividades a céu aberto sob mudança climática, ventania ou tempestade",
+                perigo_fonte: "Descargas atmosféricas (raios), rajadas de vento, piso escorregadio/lama e redução de visibilidade",
+                evento_risco: "Atingimento por descarga atmosférica, queda de mesmo nível, tombamento de materiais/tendas ou choque elétrico em equipamentos molhados",
+                danos_provaveis: "Eletrocussão/fatalidade por raio, fraturas, contusões, choque elétrico",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Monitorar continuamente as condições climáticas; paralisar imediatamente atividades em altura, içamento e área aberta sob chuva forte, ventania ou aproximação de tempestade elétrica (seguindo critério de paralisação e retomada definido pela Engenharia de Segurança/procedimento interno); abrigar a equipe em estrutura protegida ou veículo fechado; proteger equipamentos elétricos contra umidade e usar capa de chuva quando a atividade residual for liberada.",
+                p_residual: '', s_residual: '', responsavel: "Encarregado / Supervisor"
+            }
+        ]
+    },
+    {
+        chave: "limpeza_residuos_desmobilizacao",
+        categoria: "🧹 Limpeza, Segregação de Resíduos (CONAMA 307) e Desmobilização",
+        riscos: [
+            {
+                passo_tarefa: "Organização 5S, recolhimento de sobras e segregação de resíduos da construção (CONAMA 307)",
+                perigo_fonte: "Pregos expostos em madeiras, sobras metálicas cortantes, materiais dispersos e resíduos contaminados",
+                evento_risco: "Perfuração de pés/mãos, cortes, tropeços/quedas ou contaminação ambiental por descarte incorreto",
+                danos_provaveis: "Perfurações, cortes, entorses, contaminação de solo/água",
+                p_puro: '', s_puro: '',
+                medidas_prevencao: "Retirar ou rebater pregos imediatamente ao desmontar fôrmas/madeiras; manter acessos desobstruídos; segregar os resíduos conforme Resolução CONAMA 307 em Classe A (entulho/reutilizáveis minerais), Classe B (recicláveis: plástico, papel, metal, madeira), Classe C (sem tecnologia viável de reciclagem) e Classe D (perigosos: tintas, solventes, óleos e embalagens contaminadas); usar luvas adequadas e calçado de segurança; conferir a área antes da liberação final.",
+                p_residual: '', s_residual: '', responsavel: "Encarregado / Meio Ambiente"
             }
         ]
     }
 ];
 
-// Inserir pacote de riscos da biblioteca
-function inserirPacoteRiscosDaBiblioteca(idxCat) {
+function normalizarTextoComparacaoApr(texto) {
+    return String(texto || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function assinaturaEtapaRiscoApr(r) {
+    return `${normalizarTextoComparacaoApr(r && r.passo_tarefa)}||${normalizarTextoComparacaoApr(r && r.evento_risco)}`;
+}
+
+// Inserir pacote de riscos da biblioteca (sem duplicar etapas já cadastradas e sempre com P/S vazios)
+function inserirPacoteRiscosDaBiblioteca(idxCat, opcoes) {
+    const opts = opcoes || {};
     const cat = BIBLIOTECA_RISCOS_OBRA[idxCat];
-    if (!cat) return;
-    
+    if (!cat) return { inseridos: 0, ignoradosDuplicados: 0 };
+
     // Se o primeiro risco estiver vazio, remove ele antes de adicionar
     if (aprRiscosForm.length === 1 && !aprRiscosForm[0].perigo_fonte && !aprRiscosForm[0].passo_tarefa) {
         aprRiscosForm = [];
     }
 
+    const existentes = new Set(aprRiscosForm.map(assinaturaEtapaRiscoApr));
+    let inseridos = 0;
+    let ignoradosDuplicados = 0;
+
     cat.riscos.forEach(r => {
+        const sig = assinaturaEtapaRiscoApr(r);
+        if (existentes.has(sig)) {
+            ignoradosDuplicados++;
+            return;
+        }
+        existentes.add(sig);
         aprRiscosForm.push({
             ...r,
             p_puro: '',
@@ -322,13 +530,23 @@ function inserirPacoteRiscosDaBiblioteca(idxCat) {
             p_residual: '',
             s_residual: ''
         });
+        inseridos++;
     });
 
     renderRiscosAprForm();
-    fecharModalBibliotecaRiscos();
-    if (typeof showToast === 'function') {
-        showToast(`✅ ${cat.riscos.length} risco(s) adicionados da categoria "${cat.categoria}"!`);
+    if (!opts.manterModalAberto) {
+        fecharModalBibliotecaRiscos();
     }
+    if (!opts.silencioso && typeof showToast === 'function') {
+        if (inseridos > 0 && ignoradosDuplicados > 0) {
+            showToast(`✅ ${inseridos} risco(s) adicionado(s) de "${cat.categoria}" (${ignoradosDuplicados} já existente(s) preservado(s)).`);
+        } else if (inseridos > 0) {
+            showToast(`✅ ${inseridos} risco(s) adicionados da categoria "${cat.categoria}"!`);
+        } else {
+            showToast(`ℹ️ Os riscos de "${cat.categoria}" já estão cadastrados nesta APR.`);
+        }
+    }
+    return { inseridos, ignoradosDuplicados };
 }
 
 // 3. Duplicação de APR com 1 Clique
@@ -660,6 +878,610 @@ function fecharModalBibliotecaRiscos() {
     if (modal) modal.style.display = 'none';
 }
 
+// ================================================================
+// 6. AUDITORIA ORIENTATIVA / CONTEXTUAL DE APR (SST) — SOMENTE LOCAL
+// - Nunca altera ou recalibra notas P/S (puro ou residual).
+// - Nunca impõe residual menor que puro (igualdade não é erro).
+// - Nunca afirma conformidade normativa integral nem bloqueia salvamento.
+// - Exibe motivo + trecho que disparou cada alerta para julgamento técnico.
+// ================================================================
+
+function extrairTrechoContextualApr(textoOriginal, regexPositivo, regexExcecao) {
+    const bruto = String(textoOriginal || '');
+    if (!bruto.trim()) return null;
+    const segmentos = bruto.split(/[\r\n.;!?]+/);
+    for (let i = 0; i < segmentos.length; i++) {
+        const segOriginal = segmentos[i].trim();
+        if (!segOriginal) continue;
+        const segNorm = normalizarTextoComparacaoApr(segOriginal);
+        if (regexExcecao && regexExcecao.test(segNorm)) continue;
+        const match = segNorm.match(regexPositivo);
+        if (match) {
+            return segOriginal.length > 140 ? segOriginal.slice(0, 137) + '...' : segOriginal;
+        }
+    }
+    return null;
+}
+
+// Verifica se um controle (extintor, luva impermeável, colete, cinto/linha de vida, detector)
+// consta de forma AFIRMATIVA no texto, rejeitando menções negadas ("sem extintor",
+// "não possui detector", "ausência de colete", "extintor vencido/ausente/indisponível").
+function temControlePositivoNoTexto(textoOriginal, regexControle) {
+    const bruto = String(textoOriginal || '');
+    if (!bruto.trim()) return false;
+    const regexNegacaoControle = /\b(sem|nao\s+(ha|tem|possui|utiliza\w*|usa\w*|disponivel|houve|foi|contem)|ausencia\s+de|falta\s+de|desprovid\w*\s+de|inexistente|indisponivel|ausente|vencid\w*|descarregad\w*)\b/;
+    const segmentos = bruto.split(/[\r\n.;!?]+/);
+    for (let i = 0; i < segmentos.length; i++) {
+        const segNorm = normalizarTextoComparacaoApr(segmentos[i]);
+        if (!segNorm) continue;
+        if (!regexControle.test(segNorm)) continue;
+        // Divide também por vírgula/" e "/" mas " para evitar que "com sinalização, sem extintor" passe
+        const subClausulas = segNorm.split(/[,]|(?:\bmas\b)/);
+        for (let j = 0; j < subClausulas.length; j++) {
+            const clausula = subClausulas[j].trim();
+            if (!clausula || !regexControle.test(clausula)) continue;
+            if (!regexNegacaoControle.test(clausula)) return true;
+        }
+    }
+    return false;
+}
+
+// Localiza quais etapas (e/ou cabeçalho) disparam um contexto de risco, permitindo checar
+// controles NA PRÓPRIA ETAPA afetada (evitando que medida de outra etapa suprima o alerta).
+function localizarContextoNasEtapasApr(textoCabecalho, riscos, regexPositivo, regexExcecao) {
+    const etapasAfetadas = [];
+    riscos.forEach((r, idx) => {
+        const txtEtapa = [r.passo_tarefa, r.perigo_fonte, r.evento_risco, r.danos_provaveis, r.medidas_prevencao].filter(Boolean).join('. ');
+        const trecho = extrairTrechoContextualApr(txtEtapa, regexPositivo, regexExcecao);
+        if (trecho) {
+            etapasAfetadas.push({ idx, num: idx + 1, etapa: r, trecho });
+        }
+    });
+    const trechoCab = extrairTrechoContextualApr(textoCabecalho, regexPositivo, regexExcecao);
+    return { etapasAfetadas, trechoCab };
+}
+
+function coletarDadosFormularioAprParaAuditoria() {
+    const val = id => String((document.getElementById(id) || {}).value || '').trim();
+    const ativCriticas = Array.from(document.querySelectorAll('.aprAtivCriticaCheckbox:checked')).map(cb => cb.value);
+    const outrosCheck = document.getElementById('aprForm_outrosCheck');
+    const outrosTxt = val('aprForm_outrosTexto');
+    if (outrosCheck && outrosCheck.checked && outrosTxt) {
+        ativCriticas.push('Outros: ' + outrosTxt);
+    }
+    const episBasicos = Array.from(document.querySelectorAll('.aprEpiBasicoCheckbox:checked')).map(cb => cb.value);
+    const episEspecificos = Array.from(document.querySelectorAll('.aprEpiEspecificoCheckbox:checked')).map(cb => cb.value);
+
+    return {
+        titulo: val('aprForm_titulo'),
+        descricao_atividade: val('aprForm_descricaoAtividade'),
+        local_especifico: val('aprForm_local'),
+        setor_unidade: val('aprForm_setor'),
+        pt_numero: val('aprForm_ptNumero'),
+        atividades_criticas: ativCriticas,
+        epis_basicos: episBasicos,
+        epi_luva_tipo: val('aprForm_luvaTipo'),
+        epis_especificos: episEspecificos,
+        epi_extintor_tipo: val('aprForm_extintorTipo'),
+        riscos: Array.isArray(aprRiscosForm) ? aprRiscosForm.map(r => ({ ...r })) : []
+    };
+}
+
+function auditarAprContextual(dadosInput) {
+    const dados = dadosInput || coletarDadosFormularioAprParaAuditoria();
+    const riscos = Array.isArray(dados.riscos) ? dados.riscos : [];
+    const ativCriticas = Array.isArray(dados.atividades_criticas) ? dados.atividades_criticas : [];
+    const episBasicos = Array.isArray(dados.epis_basicos) ? dados.epis_basicos : [];
+    const episEspecificos = Array.isArray(dados.epis_especificos) ? dados.epis_especificos : [];
+
+    const alertas = [];
+    const recomendacoesTransversais = [];
+
+    const temAtiv = nome => ativCriticas.includes(nome);
+    const temEpiBasico = nome => episBasicos.includes(nome);
+    const temEpiEsp = nome => episEspecificos.includes(nome);
+
+    const textoCabecalho = [dados.titulo, dados.descricao_atividade, dados.local_especifico, dados.setor_unidade].filter(Boolean).join('. ');
+    const textoEtapas = riscos.map(r => [r.passo_tarefa, r.perigo_fonte, r.evento_risco, r.danos_provaveis, r.medidas_prevencao].filter(Boolean).join('. ')).join('\n');
+    const textoMedidas = normalizarTextoComparacaoApr(riscos.map(r => r.medidas_prevencao || '').join(' '));
+    const textoContextoGeral = [textoCabecalho, textoEtapas].filter(Boolean).join('\n');
+
+    // 1. Diagnóstico por etapa: completude, coerência danos × S e residual > puro (sem exigir residual < puro)
+    const regexDanoGraveFatal = /\b(obito|morte|fatal|fatalidade|eletrocuss\w*|soterrament\w*|afogament\w*|esmagament\w*|amputa\w*|parada cardiorrespirat\w*)\b/;
+
+    if (riscos.length === 0) {
+        alertas.push({
+            nivel: 'atencao',
+            categoria: 'Etapas da APR',
+            etapa: null,
+            motivo: 'Nenhuma etapa de risco cadastrada na APR até o momento.',
+            trecho: 'Lista de riscos vazia'
+        });
+    }
+
+    riscos.forEach((r, idx) => {
+        const num = idx + 1;
+        const faltantes = [];
+        if (!String(r.passo_tarefa || '').trim()) faltantes.push('Passo/Tarefa');
+        if (!String(r.perigo_fonte || '').trim()) faltantes.push('Perigo/Fonte');
+        if (!String(r.evento_risco || '').trim()) faltantes.push('Evento/Risco');
+        if (!String(r.danos_provaveis || '').trim()) faltantes.push('Danos prováveis');
+        if (!String(r.medidas_prevencao || '').trim()) faltantes.push('Medidas de prevenção');
+        if (!String(r.responsavel || '').trim()) faltantes.push('Responsável');
+        if (!String(r.p_puro || '').trim() || !String(r.s_puro || '').trim()) faltantes.push('P/S Puro');
+        if (!String(r.p_residual || '').trim() || !String(r.s_residual || '').trim()) faltantes.push('P/S Residual');
+
+        if (faltantes.length > 0) {
+            alertas.push({
+                nivel: 'atencao',
+                categoria: 'Completude da Etapa',
+                etapa: num,
+                motivo: `Campos ainda não preenchidos na etapa ${num}: ${faltantes.join(', ')}.`,
+                trecho: String(r.passo_tarefa || r.evento_risco || r.perigo_fonte || `Etapa ${num}`).slice(0, 120)
+            });
+        }
+
+        const danosTxt = String(r.danos_provaveis || '');
+        const trechoDanoGrave = extrairTrechoContextualApr(danosTxt, regexDanoGraveFatal, null);
+        const sPuroNum = parseInt(r.s_puro, 10);
+        const sResNum = parseInt(r.s_residual, 10);
+        if (trechoDanoGrave && Number.isFinite(sPuroNum) && sPuroNum > 0 && sPuroNum < 4) {
+            alertas.push({
+                nivel: 'critico',
+                categoria: 'Coerência Danos × Severidade (S)',
+                etapa: num,
+                motivo: `Etapa ${num} descreve dano potencialmente grave/fatal, mas Severidade Pura (S) está em ${sPuroNum}. Avalie se S=4 (Grave) ou S=5 (Catastrófica) reflete melhor o dano (decisão manual do avaliador).`,
+                trecho: trechoDanoGrave
+            });
+        }
+        if (trechoDanoGrave && Number.isFinite(sResNum) && sResNum > 0 && sResNum < 4) {
+            alertas.push({
+                nivel: 'atencao',
+                categoria: 'Coerência Danos × Severidade Residual',
+                etapa: num,
+                motivo: `Etapa ${num} mantém dano potencialmente grave/fatal com Severidade Residual (S) em ${sResNum}. Verifique se os controles realmente reduzem a gravidade do dano caso o evento ocorra (não é erro automático; decisão manual).`,
+                trecho: trechoDanoGrave
+            });
+        }
+
+        const puro = nivelRiscoApr(r.p_puro, r.s_puro);
+        const residual = nivelRiscoApr(r.p_residual, r.s_residual);
+        if (puro.valor !== null && residual.valor !== null && residual.valor > puro.valor) {
+            alertas.push({
+                nivel: 'critico',
+                categoria: 'Coerência Puro × Residual',
+                etapa: num,
+                motivo: `Etapa ${num}: Risco Residual (${residual.valor}) está maior que o Risco Puro (${puro.valor}). Revise a coerência entre controles e classificação (redução não é presumida).`,
+                trecho: String(r.evento_risco || r.passo_tarefa || `Etapa ${num}`).slice(0, 120)
+            });
+        }
+    });
+
+    // 2. Cruzamentos contextuais (Atividades Críticas × EPIs/EPCs × Texto) — com proteção contra falsos positivos,
+    // validação de negações nos controles ("sem extintor" NÃO conta como controle) e verificação por etapa afetada
+    // (evitando que texto de outra etapa suprima o alerta de uma atividade desprotegida).
+
+    // 2.1 Cimento / Argamassa / Concreto / Cal
+    const regexCimentoPos = /\b(cimento|argamassa|concret\w*|reboco|cal\s+hidratada|chapisc\w*|betoneira)\b/;
+    const regexCimentoExc = /\b(sem\s+cimento|nao\s+envolve\s+cimento|piso\s+de\s+concreto\s+pronto|acesso\s+de\s+concreto)\b/;
+    const ctxCimento = localizarContextoNasEtapasApr(textoCabecalho, riscos, regexCimentoPos, regexCimentoExc);
+    if (ctxCimento.etapasAfetadas.length > 0 || ctxCimento.trechoCab) {
+        const luvaTipoNorm = normalizarTextoComparacaoApr(dados.epi_luva_tipo);
+        const temLuvaGlobal = temEpiBasico('Luvas de Proteção') && /\b(pvc|nitril\w*|impermeav\w*|borracha|latex)\b/.test(luvaTipoNorm);
+        const temOculosGlobal = temEpiBasico('Óculos de Proteção');
+        const regexLuvaImp = /\b(luva\w*\s+(de\s+)?(pvc|nitril\w*|impermeav\w*|borracha))\b/;
+        const regexOculos = /\boculos\b/;
+
+        if (ctxCimento.etapasAfetadas.length > 0) {
+            ctxCimento.etapasAfetadas.forEach(hit => {
+                const temLuvaEtapa = temLuvaGlobal || temControlePositivoNoTexto(hit.etapa.medidas_prevencao, regexLuvaImp);
+                const temOculosEtapa = temOculosGlobal || temControlePositivoNoTexto(hit.etapa.medidas_prevencao, regexOculos);
+                if (!temLuvaEtapa || !temOculosEtapa) {
+                    const itensFalt = [];
+                    if (!temLuvaEtapa) itensFalt.push('Luvas impermeáveis (PVC/nitrílica)');
+                    if (!temOculosEtapa) itensFalt.push('Óculos de Proteção');
+                    alertas.push({
+                        nivel: 'atencao',
+                        categoria: 'Cruzamento EPI — Cimento/Argamassa',
+                        etapa: hit.num,
+                        motivo: `Etapa ${hit.num} indica manuseio de cimento/argamassa/concreto sem controle afirmativo para: ${itensFalt.join(' e ')}. Avalie proteção contra dermatite e respingo alcalino.`,
+                        trecho: hit.trecho
+                    });
+                }
+            });
+        } else if (!temLuvaGlobal || !temOculosGlobal) {
+            const itensFalt = [];
+            if (!temLuvaGlobal) itensFalt.push('Luvas impermeáveis (PVC/nitrílica)');
+            if (!temOculosGlobal) itensFalt.push('Óculos de Proteção');
+            alertas.push({
+                nivel: 'atencao',
+                categoria: 'Cruzamento EPI — Cimento/Argamassa',
+                etapa: null,
+                motivo: `Contexto indica manuseio de cimento/argamassa/concreto, mas não foram identificados: ${itensFalt.join(' e ')}. Avalie proteção contra dermatite e respingo alcalino.`,
+                trecho: ctxCimento.trechoCab
+            });
+        }
+    }
+
+    // 2.2 Água / Afogamento (sem disparar por água potável, hidratação, bebedouro ou corte a úmido)
+    const regexAguaPos = /\b(afogament\w*|lamina\s+d'?agua|margem\s+d[eo]\s+(canal|rio|acude|reservatorio|barragem)|canal\s+com\s+agua|adutora\s+com\s+agua|reservatorio\s+com\s+agua|sobre\s+agua|proximo\s+a\s+agua|vala\s+alagada|poco\s+alagado)\b/;
+    const regexAguaExc = /\b(agua\s+potavel|agua\s+limpa|hidratac\w*|bebedour\w*|lavagem|lavar\s+as\s+maos|corte\s+a\s+umido|umedeciment\w*|sem\s+agua|canal\s+seco)\b/;
+    const ctxAgua = localizarContextoNasEtapasApr(textoCabecalho, riscos, regexAguaPos, regexAguaExc);
+    if (ctxAgua.etapasAfetadas.length > 0 || ctxAgua.trechoCab) {
+        const temColeteGlobal = temEpiEsp('Colete Salva-Vidas');
+        const regexColete = /\b(colete\s+salva|boia|resgate\s+aquatico|guarda-corpo\s+na\s+margem)\b/;
+        if (ctxAgua.etapasAfetadas.length > 0) {
+            ctxAgua.etapasAfetadas.forEach(hit => {
+                if (!temColeteGlobal && !temControlePositivoNoTexto(hit.etapa.medidas_prevencao, regexColete)) {
+                    alertas.push({
+                        nivel: 'critico',
+                        categoria: 'Cruzamento EPI/EPC — Risco de Afogamento',
+                        etapa: hit.num,
+                        motivo: `Etapa ${hit.num} indica exposição próxima a lâmina d'água/canal/área alagada sem "Colete Salva-Vidas" ou controle afirmativo de prevenção contra afogamento.`,
+                        trecho: hit.trecho
+                    });
+                }
+            });
+        } else if (!temColeteGlobal) {
+            alertas.push({
+                nivel: 'critico',
+                categoria: 'Cruzamento EPI/EPC — Risco de Afogamento',
+                etapa: null,
+                motivo: 'Contexto indica exposição próxima a lâmina d\'água/canal/área alagada sem "Colete Salva-Vidas" ou controle equivalente de prevenção contra afogamento marcado.',
+                trecho: ctxAgua.trechoCab
+            });
+        }
+    }
+
+    // 2.3 Gerador / Combustível / Fagulhas / Trabalho a Quente
+    const regexFogoPos = /\b(gerador|gasolina|combustivel|fagulha\w*|solda\w*|oxicorte|esmerilh\w*|trabalho\s+a\s+quente)\b/;
+    const regexFogoExc = /\b(sem\s+gerador|sem\s+fagulha|nao\s+envolve\s+solda|sem\s+trabalho\s+a\s+quente)\b/;
+    const ctxFogo = localizarContextoNasEtapasApr(textoCabecalho, riscos, regexFogoPos, regexFogoExc);
+    if (ctxFogo.etapasAfetadas.length > 0 || ctxFogo.trechoCab) {
+        const temExtintorGlobal = temEpiEsp('Extintor de Incêndio Dedicado');
+        const regexExtintor = /\bextintor\w*\b/;
+        if (ctxFogo.etapasAfetadas.length > 0) {
+            ctxFogo.etapasAfetadas.forEach(hit => {
+                if (!temExtintorGlobal && !temControlePositivoNoTexto(hit.etapa.medidas_prevencao, regexExtintor)) {
+                    alertas.push({
+                        nivel: 'atencao',
+                        categoria: 'Cruzamento Combate a Incêndio — Gerador / Fagulhas',
+                        etapa: hit.num,
+                        motivo: `Etapa ${hit.num} cita gerador, combustível ou fonte de fagulhas sem "Extintor de Incêndio Dedicado" marcado ou previsto afirmativamente nas medidas desta etapa (avalie tipo e capacidade com o SESMT).`,
+                        trecho: hit.trecho
+                    });
+                }
+            });
+        } else if (!temExtintorGlobal) {
+            alertas.push({
+                nivel: 'atencao',
+                categoria: 'Cruzamento Combate a Incêndio — Gerador / Fagulhas',
+                etapa: null,
+                motivo: 'Contexto cita gerador, combustível ou fonte de fagulhas sem "Extintor de Incêndio Dedicado" marcado (avalie tipo e capacidade adequados ao risco com o SESMT).',
+                trecho: ctxFogo.trechoCab
+            });
+        }
+        const trechoQuente = (ctxFogo.etapasAfetadas.find(h => /\b(fagulha\w*|solda\w*|oxicorte|trabalho\s+a\s+quente)\b/.test(normalizarTextoComparacaoApr(h.trecho))) || {}).trecho
+            || (ctxFogo.trechoCab && /\b(fagulha\w*|solda\w*|oxicorte|trabalho\s+a\s+quente)\b/.test(normalizarTextoComparacaoApr(ctxFogo.trechoCab)) ? ctxFogo.trechoCab : null);
+        if (trechoQuente && !temAtiv('Trabalho a Quente / Fogo')) {
+            alertas.push({
+                nivel: 'atencao',
+                categoria: 'Cruzamento Atividade Crítica — Trabalho a Quente',
+                etapa: null,
+                motivo: 'Contexto indica solda/oxicorte/fagulhas, mas a atividade crítica "Trabalho a Quente / Fogo" não está marcada.',
+                trecho: trechoQuente
+            });
+        }
+    }
+
+    // 2.4 Trabalho em Altura (NR-35) — sem disparar por "altura do peito", "sem trabalho em altura", etc.
+    const regexAlturaPos = /\b(trabalho\s+em\s+altura|nr-?35|andaime\w*|telhad\w*|cobertura|beiral|plataforma\s+elevat\w*|escada\s+(de\s+mao|extensivel|marinheiro)|acima\s+de\s+2\s*,?\s*0?\s*m|>\s*2\s*,?\s*0?\s*m)\b/;
+    const regexAlturaExc = /\b(sem\s+trabalho\s+em\s+altura|nao\s+envolve\s+(trabalho\s+em\s+)?altura|altura\s+do\s+(peito|solo|ombro|cintura)|nivel\s+do\s+solo)\b/;
+    const ctxAltura = localizarContextoNasEtapasApr(textoCabecalho, riscos, regexAlturaPos, regexAlturaExc);
+    if (ctxAltura.etapasAfetadas.length > 0 || ctxAltura.trechoCab || temAtiv('Trabalho em Altura (NR-35)')) {
+        const trechoRefAltura = (ctxAltura.etapasAfetadas[0] && ctxAltura.etapasAfetadas[0].trecho)
+            || ctxAltura.trechoCab
+            || 'Atividade crítica marcada: Trabalho em Altura (NR-35)';
+        if (!temAtiv('Trabalho em Altura (NR-35)')) {
+            alertas.push({
+                nivel: 'atencao',
+                categoria: 'Cruzamento Atividade Crítica — Altura (NR-35)',
+                etapa: ctxAltura.etapasAfetadas[0] ? ctxAltura.etapasAfetadas[0].num : null,
+                motivo: 'Contexto indica serviço em altura/andaime/cobertura, mas "Trabalho em Altura (NR-35)" não está marcado em Atividades Críticas.',
+                trecho: trechoRefAltura
+            });
+        }
+        const temSistemaQuedaGlobal = temEpiEsp('Cinto de Segurança Tipo Paraquedista c/ Talabarte Duplo Y')
+            || temEpiEsp('Linha de Vida / Trava-quedas');
+        const regexQueda = /\b(cinto\s+(de\s+seguranca\s+)?tipo\s+paraquedista|talabarte|linha\s+de\s+vida|trava-?quedas)\b/;
+        if (ctxAltura.etapasAfetadas.length > 0) {
+            ctxAltura.etapasAfetadas.forEach(hit => {
+                if (!temSistemaQuedaGlobal && !temControlePositivoNoTexto(hit.etapa.medidas_prevencao, regexQueda)) {
+                    alertas.push({
+                        nivel: 'critico',
+                        categoria: 'Cruzamento EPI/EPC — Proteção contra Quedas',
+                        etapa: hit.num,
+                        motivo: `Etapa ${hit.num} indica atividade em altura sem "Cinto Tipo Paraquedista c/ Talabarte Duplo Y" ou "Linha de Vida / Trava-quedas" marcados ou previstos afirmativamente nesta etapa. Avalie aplicabilidade conforme NR-35.`,
+                        trecho: hit.trecho
+                    });
+                }
+            });
+        } else if (!temSistemaQuedaGlobal) {
+            alertas.push({
+                nivel: 'critico',
+                categoria: 'Cruzamento EPI/EPC — Proteção contra Quedas',
+                etapa: null,
+                motivo: 'Atividade em altura identificada sem "Cinto Tipo Paraquedista c/ Talabarte Duplo Y" ou "Linha de Vida / Trava-quedas" marcados. Avalie aplicabilidade conforme NR-35.',
+                trecho: trechoRefAltura
+            });
+        }
+        if (!dados.pt_numero) {
+            alertas.push({
+                nivel: 'recomendacao',
+                categoria: 'Permissão de Trabalho (PT) — Altura',
+                etapa: null,
+                motivo: 'Campo "PT Nº" em branco para atividade com referência a altura. Pela NR-35, PT é exigida para atividades não rotineiras; para atividades rotineiras, confirmar se há exigência por procedimento interno COP.',
+                trecho: trechoRefAltura
+            });
+        }
+    }
+
+    // 2.5 Eletricidade (NR-10)
+    const trechoEletricidade = extrairTrechoContextualApr(
+        textoContextoGeral,
+        /\b(qgbt|quadro\s+eletric\w*|painel\s+energizad\w*|alta\s+tensao|media\s+tensao|subestacao|nr-?10|arco\s+eletrico|desenergizac\w*)\b/,
+        /\b(sem\s+eletricidade|nao\s+envolve\s+eletricidade|equipamento\s+desligado\s+da\s+tomada)\b/
+    );
+    if (trechoEletricidade && !temAtiv('Eletricidade / SEP (NR-10)')) {
+        alertas.push({
+            nivel: 'atencao',
+            categoria: 'Cruzamento Atividade Crítica — Eletricidade (NR-10)',
+            etapa: null,
+            motivo: 'Contexto cita instalações elétricas/QGBT/NR-10, mas "Eletricidade / SEP (NR-10)" não está marcado.',
+            trecho: trechoEletricidade
+        });
+    }
+
+    // 2.6 Escavação (NR-18)
+    const trechoEscavacao = extrairTrechoContextualApr(
+        textoContextoGeral,
+        /\b(escavac\w*|vala\w*|talude\w*|sapata\w*|fundac\w*|escorament\w*)\b/,
+        /\b(sem\s+escavac\w*|nao\s+envolve\s+escavac\w*)\b/
+    );
+    if (trechoEscavacao && !temAtiv('Escavação / Solo (NR-18)')) {
+        alertas.push({
+            nivel: 'atencao',
+            categoria: 'Cruzamento Atividade Crítica — Escavação (NR-18)',
+            etapa: null,
+            motivo: 'Contexto cita escavação/vala/fundação, mas "Escavação / Solo (NR-18)" não está marcado.',
+            trecho: trechoEscavacao
+        });
+    }
+
+    // 2.7 Espaço Confinado (NR-33)
+    const regexConfPos = /\b(espaco\s+confinado|nr-?33|interior\s+de\s+adutora|caixa\s+de\s+valvula|poco\s+de\s+visita|atmosfera\s+deficiente)\b/;
+    const regexConfExc = /\b(sem\s+espaco\s+confinado|nao\s+e\s+espaco\s+confinado)\b/;
+    const ctxConf = localizarContextoNasEtapasApr(textoCabecalho, riscos, regexConfPos, regexConfExc);
+    if (ctxConf.etapasAfetadas.length > 0 || ctxConf.trechoCab || temAtiv('Espaço Confinado (NR-33)')) {
+        const refConf = (ctxConf.etapasAfetadas[0] && ctxConf.etapasAfetadas[0].trecho)
+            || ctxConf.trechoCab
+            || 'Atividade crítica marcada: Espaço Confinado (NR-33)';
+        if (!temAtiv('Espaço Confinado (NR-33)')) {
+            alertas.push({
+                nivel: 'critico',
+                categoria: 'Cruzamento Atividade Crítica — Espaço Confinado (NR-33)',
+                etapa: ctxConf.etapasAfetadas[0] ? ctxConf.etapasAfetadas[0].num : null,
+                motivo: 'Contexto indica entrada em espaço confinado, mas "Espaço Confinado (NR-33)" não está marcado.',
+                trecho: refConf
+            });
+        }
+        const temDetectorGlobal = temEpiEsp('Detector de Gases Calibrado');
+        const regexDetector = /\bdetector\s+(de\s+gases|multi\s*gas|multigas)\b/;
+        if (ctxConf.etapasAfetadas.length > 0) {
+            ctxConf.etapasAfetadas.forEach(hit => {
+                if (!temDetectorGlobal && !temControlePositivoNoTexto(hit.etapa.medidas_prevencao, regexDetector)) {
+                    alertas.push({
+                        nivel: 'critico',
+                        categoria: 'Cruzamento EPC — Detector de Gases (NR-33)',
+                        etapa: hit.num,
+                        motivo: `Etapa ${hit.num} indica espaço confinado sem "Detector de Gases Calibrado" marcado ou previsto afirmativamente nesta etapa.`,
+                        trecho: hit.trecho
+                    });
+                }
+            });
+        } else if (!temDetectorGlobal) {
+            alertas.push({
+                nivel: 'critico',
+                categoria: 'Cruzamento EPC — Detector de Gases (NR-33)',
+                etapa: null,
+                motivo: 'Espaço confinado identificado sem "Detector de Gases Calibrado" marcado ou citado nas medidas.',
+                trecho: refConf
+            });
+        }
+    }
+
+    // 3. Recomendações de riscos transversais conforme contexto (inserção voluntária com 1 clique, sem duplicar)
+    const assinaturasExistentes = new Set(riscos.map(assinaturaEtapaRiscoApr));
+    const textoEtapasNorm = normalizarTextoComparacaoApr(textoEtapas);
+
+    function categoriaJaCoberta(chave, regexCobertura) {
+        const cat = BIBLIOTECA_RISCOS_OBRA.find(c => c.chave === chave);
+        if (!cat) return true;
+        const todosJaInseridos = cat.riscos.every(r => assinaturasExistentes.has(assinaturaEtapaRiscoApr(r)));
+        if (todosJaInseridos) return true;
+        if (regexCobertura && regexCobertura.test(textoEtapasNorm)) return true;
+        return false;
+    }
+
+    function sugerirTransversal(chave, motivo, trecho, regexCobertura) {
+        if (categoriaJaCoberta(chave, regexCobertura)) return;
+        const idx = BIBLIOTECA_RISCOS_OBRA.findIndex(c => c.chave === chave);
+        if (idx < 0) return;
+        recomendacoesTransversais.push({
+            chave,
+            idxBiblioteca: idx,
+            categoria: BIBLIOTECA_RISCOS_OBRA[idx].categoria,
+            qtdRiscos: BIBLIOTECA_RISCOS_OBRA[idx].riscos.length,
+            motivo,
+            trecho
+        });
+    }
+
+    const trechoCampoExterno = extrairTrechoContextualApr(
+        textoContextoGeral,
+        /\b(campo|externo|ceu\s+aberto|vegetac\w*|rocag\w*|mato|vala\w*|obra\s+linear|ramal|adutora|terreno|canteiro|escavac\w*|canaleta\w*|bueiro\w*|drenagem|estac\w*\s+elevatoria\w*|\beb\s*-?\s*\d+\b|\bebs\b|captacao\s+d[eo]\s+agua|estrutura\s+de\s+captacao|ponto\s+de\s+captacao|desobstruc\w*\s+de\s+(canaleta|bueiro|drenagem|valeta|galeria)|reservatorio|barragem)\b/,
+        /\b(area\s+interna\s+fechada|escritorio|sala\s+administrativa|captacao\s+de\s+recurso|captacao\s+de\s+cliente)\b/
+    );
+    if (trechoCampoExterno) {
+        sugerirTransversal(
+            'animais_peconhentos',
+            'Atividade em área aberta, campo ou infraestrutura hidráulica (canaletas/bueiros/EBs/captação) — avalie incluir risco de animais peçonhentos e fauna silvestre.',
+            trechoCampoExterno,
+            /\b(peconhent\w*|serpente\w*|cobra\w*|escorpiao|escorpioes|abelha\w*|marimbond\w*|fauna)\b/
+        );
+        sugerirTransversal(
+            'intemperies_chuva_raios',
+            'Atividade sujeita a exposição climática em área aberta ou infraestrutura de drenagem/EBs/captação — avalie incluir controle para chuva, ventos fortes e raios.',
+            trechoCampoExterno,
+            /\b(intemperie\w*|descarga\w*\s+atmosferica\w*|raio\w*|tempestade|ventania|chuva\s+forte)\b/
+        );
+    }
+
+    const trechoObraExecucao = extrairTrechoContextualApr(
+        textoContextoGeral,
+        /\b(obra|manutenc\w*|montag\w*|alvenaria|reboco|concret\w*|escavac\w*|reforma|pintura|instalac\w*|desmobiliz\w*|corte|solda|limpeza|desobstruc\w*|canaleta\w*|bueiro\w*|drenagem|captacao\s+d[eo]\s+agua|estac\w*\s+elevatoria\w*)\b/,
+        /\b(escritorio|sala\s+administrativa|captacao\s+de\s+recurso|captacao\s+de\s+cliente)\b/
+    );
+    if (trechoObraExecucao) {
+        sugerirTransversal(
+            'limpeza_residuos_desmobilizacao',
+            'Serviço de obra, manutenção ou desobstrução sem etapa visível de limpeza, organização 5S e segregação de resíduos (CONAMA 307 A/B/C/D).',
+            trechoObraExecucao,
+            /\b(conama|residuo\w*|desmobiliz\w*|organizacao\s+5s|limpeza\s+final|entulho)\b/
+        );
+    }
+
+    const trechoGerador = extrairTrechoContextualApr(textoContextoGeral, /\b(gerador|gasolina)\b/, /\bsem\s+gerador\b/);
+    if (trechoGerador) {
+        sugerirTransversal(
+            'gerador_gasolina',
+            'Menção a gerador/gasolina no contexto — pacote contextual disponível na biblioteca.',
+            trechoGerador,
+            /\b(monoxido\s+de\s+carbono|abasteciment\w*.*combustivel|gerador\s+portatil)\b/
+        );
+    }
+
+    const trechoRotativas = extrairTrechoContextualApr(textoContextoGeral, /\b(esmerilhadeira|serra\s+marmore|serra\s+(circular\s+)?de\s+bancada|furadeira|martelete|lixadeira)\b/, null);
+    if (trechoRotativas) {
+        sugerirTransversal(
+            'ferramentas_rotativas',
+            'Menção a ferramenta elétrica rotativa ou serra de bancada — pacote distingue esmerilhadeira/lixadeira, serra mármore, furadeira/martelete e serra circular de bancada.',
+            trechoRotativas,
+            /\b(coifa\s+de\s+protecao|disco\s+diamantado|travamento.*broca|cutelo\s+divisor)\b/
+        );
+    }
+
+    const trechoAlvenaria = extrairTrechoContextualApr(textoContextoGeral, /\b(alvenaria|reboco|argamassa|concretagem|cobertura|telhado)\b/, null);
+    if (trechoAlvenaria) {
+        sugerirTransversal(
+            'alvenaria_reboco_cobertura',
+            'Menção a alvenaria, reboco, concretagem ou cobertura — pacote contextual disponível na biblioteca.',
+            trechoAlvenaria,
+            /\b(dermatite\s+de\s+contato|tabuas\s+de\s+caminhamento|argamassa.*cal)\b/
+        );
+    }
+
+    return {
+        totalAlertas: alertas.length,
+        criticos: alertas.filter(a => a.nivel === 'critico').length,
+        atencoes: alertas.filter(a => a.nivel === 'atencao').length,
+        recomendacoes: alertas.filter(a => a.nivel === 'recomendacao').length,
+        alertas,
+        recomendacoesTransversais
+    };
+}
+
+function fecharPainelAuditoriaApr() {
+    const el = document.getElementById('aprFormAuditoriaResultado');
+    if (el) el.style.display = 'none';
+}
+
+function inserirRiscoTransversalDaAuditoria(chave) {
+    const idx = BIBLIOTECA_RISCOS_OBRA.findIndex(c => c.chave === chave);
+    if (idx < 0) return { inseridos: 0, ignoradosDuplicados: 0 };
+    const resultado = inserirPacoteRiscosDaBiblioteca(idx, { manterModalAberto: true });
+    acionarAuditoriaAprSst();
+    return resultado;
+}
+
+function acionarAuditoriaAprSst() {
+    const container = document.getElementById('aprFormAuditoriaResultado');
+    const resultado = auditarAprContextual();
+    if (!container) return resultado;
+
+    const badgeNivel = nivel => {
+        if (nivel === 'critico') return '<span style="padding:2px 7px; border-radius:999px; font-size:10.5px; font-weight:700; background:#fee2e2; color:#b91c1c;">Crítico</span>';
+        if (nivel === 'atencao') return '<span style="padding:2px 7px; border-radius:999px; font-size:10.5px; font-weight:700; background:#fef3c7; color:#b45309;">Atenção</span>';
+        return '<span style="padding:2px 7px; border-radius:999px; font-size:10.5px; font-weight:700; background:#e0e7ff; color:#3730a3;">Orientação</span>';
+    };
+
+    const alertasHtml = resultado.alertas.length === 0
+        ? '<div style="padding:8px 10px; border-radius:8px; background:var(--card); border:1px solid var(--border); font-size:12px; color:var(--text);">Nenhum ponto de atenção contextual detectado pelas regras locais neste momento. Esta verificação é auxiliar e não substitui a revisão técnica de SST.</div>'
+        : resultado.alertas.map(a => `
+            <div style="padding:8px 10px; border-radius:8px; background:var(--card); border:1px solid var(--border); margin-bottom:6px; font-size:12px;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:3px;">
+                    ${badgeNivel(a.nivel)}
+                    <b>${escapeHTML(a.categoria)}</b>
+                    ${a.etapa ? `<span style="font-size:11px; color:var(--text-light);">(Etapa ${a.etapa})</span>` : ''}
+                </div>
+                <div style="color:var(--text); line-height:1.45;">${escapeHTML(a.motivo)}</div>
+                ${a.trecho ? `<div style="margin-top:3px; font-size:11px; color:var(--text-light);">Trecho avaliado: <code>${escapeHTML(a.trecho)}</code></div>` : ''}
+            </div>
+        `).join('');
+
+    const transversaisHtml = resultado.recomendacoesTransversais.length === 0
+        ? ''
+        : `
+            <div style="margin-top:10px; padding-top:10px; border-top:1px dashed var(--border);">
+                <div style="font-weight:700; font-size:12px; margin-bottom:6px; color:var(--text);">➕ Riscos Transversais / Complementares Sugeridos (Inserção Voluntária — P/S Vazios)</div>
+                ${resultado.recomendacoesTransversais.map(rec => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 10px; border-radius:8px; background:var(--card); border:1px solid var(--border); margin-bottom:6px; font-size:12px;">
+                        <div style="flex:1; min-width:220px;">
+                            <b>${escapeHTML(rec.categoria)}</b>
+                            <div style="font-size:11.5px; color:var(--text-light); margin-top:2px;">${escapeHTML(rec.motivo)}</div>
+                            ${rec.trecho ? `<div style="font-size:10.5px; color:var(--text-light); margin-top:2px;">Gatilho contextual: <code>${escapeHTML(rec.trecho)}</code></div>` : ''}
+                        </div>
+                        <button type="button" class="db-apply-btn" style="font-size:11.5px; padding:5px 10px;" onclick="inserirRiscoTransversalDaAuditoria('${escapeHTML(rec.chave)}')">
+                            + Inserir (${rec.qtdRiscos})
+                        </button>
+                    </div>
+                `).join('')}
+            </div>
+        `;
+
+    container.style.display = 'block';
+    container.innerHTML = `
+        <div style="border:1px solid #f59e0b; border-left:4px solid #f59e0b; border-radius:10px; padding:12px 14px; background:var(--bg);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <div>
+                    <div style="font-weight:700; font-size:13px; color:var(--text);">🩺 Diagnóstico Orientativo da APR (SST)</div>
+                    <div style="font-size:11px; color:var(--text-light);">
+                        Apoio técnico contextual — nenhuma nota P/S é alterada automaticamente e igualdade Puro = Residual não é tratada como erro.
+                        Resumo: <b>${resultado.criticos}</b> crítico(s) · <b>${resultado.atencoes}</b> atenção · <b>${resultado.recomendacoes}</b> orientação(ões) · <b>${resultado.recomendacoesTransversais.length}</b> sugestão(ões) transversal(is).
+                    </div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                    <button type="button" class="db-clear-btn" style="font-size:11px; padding:4px 8px;" onclick="acionarAuditoriaAprSst()">🔄 Reavaliar</button>
+                    <button type="button" class="db-clear-btn" style="font-size:11px; padding:4px 8px;" onclick="fecharPainelAuditoriaApr()">✕ Fechar</button>
+                </div>
+            </div>
+            ${alertasHtml}
+            ${transversaisHtml}
+        </div>
+    `;
+    return resultado;
+}
+
 
 function renderAprPanel() {
     const statusList = allAprRegistros.map(a => ({ apr: a, ...statusApr(a) }));
@@ -777,6 +1599,7 @@ function atualizarAvisoRiscoNovoApr() {
 }
 
 function abrirFormNovaApr() {
+    if (typeof fecharPainelAuditoriaApr === 'function') fecharPainelAuditoriaApr();
     document.getElementById('aprForm_id').value = '';
     document.getElementById('aprForm_numero').value = proximoNumeroApr();
     document.getElementById('aprForm_dataEmissao').value = new Date().toISOString().slice(0, 10);
@@ -822,6 +1645,7 @@ function abrirFormNovaApr() {
 function editarApr(id) {
     const a = allAprRegistros.find(x => x.id === id);
     if (!a) return;
+    if (typeof fecharPainelAuditoriaApr === 'function') fecharPainelAuditoriaApr();
     showAprSubtab('nova');
     document.getElementById('aprForm_id').value = a.id;
     document.getElementById('aprForm_numero').value = a.id;
@@ -1369,6 +2193,9 @@ function imprimirApr(id) {
     const linhasTextoRiscoNovo = textoRiscoNovoFolha ? textoRiscoNovoFolha.split(/\r\n|\n|\r/).length : 0;
     const linhasAreaRiscoNovo = Math.max(MIN_LINHAS_RISCO_NOVO, linhasTextoRiscoNovo);
     const alturaAreaRiscoNovo = linhasAreaRiscoNovo * ALTURA_LINHA_RISCO_NOVO;
+    const blocoRiscoNovoHtml = textoRiscoNovoFolha ? `
+        <div class="secao-titulo">NOVO RISCO IDENTIFICADO PELO RESPONSÁVEL DA FRENTE — AGUARDANDO REVISÃO</div>
+        <div class="faixa-risco-novo" style="min-height:${alturaAreaRiscoNovo}px;">${escapeHTML(textoRiscoNovoFolha)}</div>` : '';
 
     const cabecalho = () => `
         <div class="cabecalho">
@@ -1464,9 +2291,7 @@ function imprimirApr(id) {
                 <th>P</th><th>S</th><th>Risco Puro</th><th>Medidas de Prevenção (Hierarquia NR-01)</th><th>P</th><th>S</th><th>Risco Residual</th><th>Resp.</th>
             </tr></thead>
             <tbody>${linhasRisco || '<tr><td colspan="13" style="text-align:center; color:#888;">Nenhum risco cadastrado</td></tr>'}</tbody>
-        </table>
-        <div class="secao-titulo">NOVO RISCO IDENTIFICADO PELO RESPONSÁVEL DA FRENTE — AGUARDANDO REVISÃO</div>
-        <div class="faixa-risco-novo" style="min-height:${alturaAreaRiscoNovo}px;">${escapeHTML(textoRiscoNovoFolha)}</div>
+        </table>${blocoRiscoNovoHtml}
     </div>
 
     <div class="folha">

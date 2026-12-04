@@ -8,7 +8,7 @@ const codigo = fs.readFileSync(path.join(painel, 'modules', 'apr_cipa.js'), 'utf
 const html = fs.readFileSync(path.join(painel, 'index.html'), 'utf8');
 const nucleo = fs.readFileSync(path.join(painel, 'dashboard.js'), 'utf8');
 
-assert.match(html, /modules\/apr_cipa\.js\?v=299/);
+assert.match(html, /modules\/apr_cipa\.js\?v=299\.1/);
 assert.match(html, /id="aprFormAvulsosContainer"/);
 assert.match(html, />Colaborador avulso</);
 assert.match(html, /Nome de quem vai na atividade e não está na equipe\. Ex\.: motorista emprestado\./);
@@ -391,9 +391,8 @@ async function provarGravacao() {
         constructor(partes) { htmlVazio = partes.join(''); }
     };
     sandbox.imprimirApr('902');
-    assert.match(htmlVazio, /NOVO RISCO IDENTIFICADO PELO RESPONSÁVEL DA FRENTE — AGUARDANDO REVISÃO/);
-    assert.match(htmlVazio, /min-height:192px/);
-    assert.match(htmlVazio, /class="faixa-risco-novo" style="min-height:192px;"><\/div>/);
+    assert.doesNotMatch(htmlVazio, /NOVO RISCO IDENTIFICADO PELO RESPONSÁVEL DA FRENTE — AGUARDANDO REVISÃO/);
+    assert.doesNotMatch(htmlVazio, /class="faixa-risco-novo"/);
 
     sandbox.allAprRegistros.push({
         id: '905',

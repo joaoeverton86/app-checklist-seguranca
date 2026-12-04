@@ -59,3 +59,9 @@ O projeto é dividido em duas frentes com finalidades e rotas distintas:
   2. `public.colaboradores_checklist` (base de seleção e validação do PWA de campo)
 - **Regra de Ouro**: Qualquer alteração de status (`Ativo`, `Inativo`, `Demitido`, `Afastado`) ou validade de ASO de colaborador deve refletir **simultaneamente** em ambas as tabelas para evitar divergência cadastral entre a gestão e o campo.
 
+### 6. Regras Revisadas de APR (Impressão, Biblioteca de Riscos e Auditoria SST)
+- **Avaliação manual de P/S (Matriz 5×5)**: etapas vindas da `BIBLIOTECA_RISCOS_OBRA` ou de modelos nascem sempre com `p_puro`, `s_puro`, `p_residual` e `s_residual` **vazios**. O sistema **nunca** recalibra notas automaticamente nem impõe residual menor que puro; igualdade `puro === residual` não é erro automático (cadastro de medidas não comprova eficácia por si só).
+- **Auditoria APR (SST)**: o botão `Auditar APR (SST)` é estritamente **orientativo e contextual**, exibindo motivo e trecho do alerta para julgamento técnico do avaliador, sem bloquear `salvarApr()`, sem criar ciclo de finalização e sem afirmar conformidade normativa integral. Sugestões transversais só entram por inserção voluntária com 1 clique, sem duplicar etapas e mantendo P/S vazios.
+- **Impressão condicional de Novo Risco**: em `imprimirApr`, o título e a faixa `.faixa-risco-novo` só são renderizados quando `risco_novo_identificado` possuir texto normalizado não vazio (preservando texto multilinha, demais folhas e `abrirDocumentoHtmlParaImpressao`).
+- **Conteúdo técnico contextual**: a biblioteca utiliza classificação **CONAMA 307 Classes A, B, C e D** (não Classe I) e evita transformar parâmetros operacionais sem base normativa universal (como extintor de 6 kg, distâncias fixas, altura de pilhas ou regra 30/30) em exigências obrigatórias — parâmetros específicos dependem de validação técnica de João.
+

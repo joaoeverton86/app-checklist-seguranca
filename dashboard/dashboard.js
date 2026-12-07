@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.25';
+var VERSAO_PAINEL = 'v303.26';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -42485,6 +42485,105 @@ function duplicarAprComoNova(id) {
     renderEquipeAprPreview();
 }
 
+// equipeDaFrente() devolve { matricula, nome, funcao }. Não há c.id nesse objeto.
+// A cópia do módulo (apr_cipa.js) substitui estas funções no navegador; as duas
+// precisam tratar a matrícula do mesmo jeito, senão o × grava vazio e a pessoa volta.
+var MARCA_AVULSOS_APR = '[[apr_colaboradores_avulsos_v1]]';
+var MARCA_EQUIPE_EXCLUIDOS_APR = '[[apr_equipe_excluidos_v1]]';
+var aprEquipeExcluidosApr = new Set();
+
+function trechoJsonDaMarcaApr(texto, marca) {
+    const fonte = String(texto || '');
+    const inicio = fonte.indexOf(marca);
+    if (inicio < 0) return '';
+    let resto = fonte.slice(inicio + marca.length);
+    [MARCA_AVULSOS_APR, MARCA_EQUIPE_EXCLUIDOS_APR].forEach(outra => {
+        if (!outra || outra === marca) return;
+        const corte = resto.indexOf(outra);
+        if (corte >= 0) resto = resto.slice(0, corte);
+    });
+    return resto.trim();
+}
+
+function matriculaMembroEquipeApr(pessoa) {
+    if (!pessoa || typeof pessoa !== 'object') return '';
+    const bruta = pessoa.matricula != null && String(pessoa.matricula).trim() !== ''
+        ? pessoa.matricula
+        : pessoa.id;
+    return String(bruta == null ? '' : bruta).trim();
+}
+
+function chaveMembroEquipeApr(pessoa) {
+    const matricula = matriculaMembroEquipeApr(pessoa);
+    if (matricula) return matricula;
+    const nome = String(pessoa && pessoa.nome != null ? pessoa.nome : '').trim();
+    if (!nome) return '';
+    const funcao = String(pessoa && pessoa.funcao != null ? pessoa.funcao : '').trim();
+    return 'nome:' + nome + '|' + funcao;
+}
+
+function conjuntoExcluidosEquipeApr(origem) {
+    const itens = origem && typeof origem.forEach === 'function' ? Array.from(origem) : [];
+    const conjunto = new Set();
+    itens.forEach(item => {
+        const chave = String(item == null ? '' : item).trim();
+        if (chave) conjunto.add(chave);
+    });
+    return conjunto;
+}
+
+function equipeExcluidosDoRegistroApr(registro) {
+    const texto = registro && registro.observacoes || '';
+    if (String(texto).indexOf(MARCA_EQUIPE_EXCLUIDOS_APR) < 0) return [];
+    try {
+        const parsed = JSON.parse(trechoJsonDaMarcaApr(texto, MARCA_EQUIPE_EXCLUIDOS_APR));
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (e) { return []; }
+}
+
+function filtrarEquipeEscaladaApr(equipe, registro) {
+    const lista = Array.isArray(equipe) ? equipe : [];
+    let origem = typeof equipeExcluidosDoRegistroApr === 'function' ? equipeExcluidosDoRegistroApr(registro) : [];
+    const formId = typeof document !== 'undefined' && document.getElementById ? document.getElementById('aprForm_id') : null;
+    const aberto = !!(registro && formId && String(formId.value || '') === String(registro.id == null ? '' : registro.id));
+    if (aberto && typeof aprEquipeExcluidosApr !== 'undefined' && aprEquipeExcluidosApr) origem = aprEquipeExcluidosApr;
+    const excluidos = conjuntoExcluidosEquipeApr(origem);
+    if (!excluidos.size) return lista;
+    return lista.filter(pessoa => {
+        const chave = chaveMembroEquipeApr(pessoa);
+        return !chave || !excluidos.has(chave);
+    });
+}
+
+function excluirMembroDaEquipeApr(matricula) {
+    const chave = String(matricula == null ? '' : matricula).trim();
+    if (!chave) return;
+    if (!aprEquipeExcluidosApr || typeof aprEquipeExcluidosApr.add !== 'function') aprEquipeExcluidosApr = new Set();
+    aprEquipeExcluidosApr.add(chave);
+    if (typeof renderEquipeAprPreview === 'function') renderEquipeAprPreview();
+}
+
+function observacoesComEquipeExcluidosApr(notasBase, listaExcluidos) {
+    const baseSemMarca = String(notasBase || '').split(MARCA_EQUIPE_EXCLUIDOS_APR)[0].trim();
+    if (!listaExcluidos || !listaExcluidos.length) return baseSemMarca || null;
+    const prefix = baseSemMarca ? baseSemMarca + '\n\n' : '';
+    return prefix + MARCA_EQUIPE_EXCLUIDOS_APR + '\n' + JSON.stringify(listaExcluidos);
+}
+
+function observacoesAprComExclusoesNucleo(existente) {
+    const lista = [];
+    const origem = (typeof aprEquipeExcluidosApr !== 'undefined' && aprEquipeExcluidosApr && typeof aprEquipeExcluidosApr.forEach === 'function')
+        ? aprEquipeExcluidosApr
+        : [];
+    origem.forEach(item => {
+        const chave = String(item == null ? '' : item).trim();
+        if (chave && lista.indexOf(chave) < 0) lista.push(chave);
+    });
+    const base = existente && existente.observacoes ? existente.observacoes : null;
+    if (!lista.length || typeof observacoesComEquipeExcluidosApr !== 'function') return base;
+    return observacoesComEquipeExcluidosApr(base, lista);
+}
+
 // 4. Painel de Visualização de Equipe & Checagem de Treinamentos Obrigatórios
 function renderEquipeAprPreview() {
     const container = document.getElementById('aprFormEquipeContainer');
@@ -42496,13 +42595,21 @@ function renderEquipeAprPreview() {
         return;
     }
 
-    const equipe = typeof equipeDaFrente === 'function' ? equipeDaFrente(responsavel) : [];
+    const equipeCompleta = typeof equipeDaFrente === 'function' ? equipeDaFrente(responsavel) : [];
+    aprEquipeExcluidosApr = conjuntoExcluidosEquipeApr(aprEquipeExcluidosApr);
+    const equipe = equipeCompleta.filter(c => {
+        const chave = chaveMembroEquipeApr(c);
+        return !chave || !aprEquipeExcluidosApr.has(chave);
+    });
     if (equipe.length === 0) {
         container.style.display = 'block';
-        container.innerHTML = `
-            <div style="font-size:12px; color:var(--text-light); display:flex; align-items:center; gap:6px;">
-                <span>ℹ️</span> Nenhum colaborador ativo encontrado vinculado ao responsável "${escapeHTML(responsavel)}".
-            </div>`;
+        const todosExcluidos = equipeCompleta.some(c => {
+            const chave = chaveMembroEquipeApr(c);
+            return chave && aprEquipeExcluidosApr.has(chave);
+        });
+        container.innerHTML = todosExcluidos
+            ? `<div style="font-size:12px; color:var(--text-light); display:flex; align-items:center; gap:6px;"><span>ℹ️</span> Todos os colaboradores da frente foram removidos desta APR. Altere o responsável para restaurar a equipe.</div>`
+            : `<div style="font-size:12px; color:var(--text-light); display:flex; align-items:center; gap:6px;"><span>ℹ️</span> Nenhum colaborador ativo encontrado vinculado ao responsável "${escapeHTML(responsavel)}".</div>`;
         return;
     }
 
@@ -42518,7 +42625,7 @@ function renderEquipeAprPreview() {
         let tagsAptidao = '';
 
         if (requerNR35) {
-            const t35 = (allTreinamentosStatus || []).find(t => t.matricula === c.id && (t.codigo === 'NR-35' || (t.nome_curso || '').includes('NR-35')));
+            const t35 = (allTreinamentosStatus || []).find(t => String(t.matricula == null ? '' : t.matricula).trim() === matriculaMembroEquipeApr(c) && matriculaMembroEquipeApr(c) !== '' && (t.codigo === 'NR-35' || (t.nome_curso || '').includes('NR-35')));
             const valido = t35 && (!t35.data_proxima_reciclagem || parseLocalDate(t35.data_proxima_reciclagem) >= new Date());
             if (valido) {
                 tagsAptidao += `<span style="font-size:10.5px; padding:2px 6px; border-radius:4px; background:#d1fae5; color:#065f46; font-weight:700;">✅ NR-35</span> `;
@@ -42529,7 +42636,7 @@ function renderEquipeAprPreview() {
         }
 
         if (requerNR33) {
-            const t33 = (allTreinamentosStatus || []).find(t => t.matricula === c.id && (t.codigo === 'NR-33' || (t.nome_curso || '').includes('NR-33')));
+            const t33 = (allTreinamentosStatus || []).find(t => String(t.matricula == null ? '' : t.matricula).trim() === matriculaMembroEquipeApr(c) && matriculaMembroEquipeApr(c) !== '' && (t.codigo === 'NR-33' || (t.nome_curso || '').includes('NR-33')));
             const valido = t33 && (!t33.data_proxima_reciclagem || parseLocalDate(t33.data_proxima_reciclagem) >= new Date());
             if (valido) {
                 tagsAptidao += `<span style="font-size:10.5px; padding:2px 6px; border-radius:4px; background:#d1fae5; color:#065f46; font-weight:700;">✅ NR-33</span> `;
@@ -42540,7 +42647,7 @@ function renderEquipeAprPreview() {
         }
 
         if (requerNR10) {
-            const t10 = (allTreinamentosStatus || []).find(t => t.matricula === c.id && (t.codigo === 'NR-10' || (t.nome_curso || '').includes('NR-10')));
+            const t10 = (allTreinamentosStatus || []).find(t => String(t.matricula == null ? '' : t.matricula).trim() === matriculaMembroEquipeApr(c) && matriculaMembroEquipeApr(c) !== '' && (t.codigo === 'NR-10' || (t.nome_curso || '').includes('NR-10')));
             const valido = t10 && (!t10.data_proxima_reciclagem || parseLocalDate(t10.data_proxima_reciclagem) >= new Date());
             if (valido) {
                 tagsAptidao += `<span style="font-size:10.5px; padding:2px 6px; border-radius:4px; background:#d1fae5; color:#065f46; font-weight:700;">✅ NR-10</span> `;
@@ -42554,9 +42661,12 @@ function renderEquipeAprPreview() {
             <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:var(--card, #fff); border:1px solid var(--border); border-radius:6px; font-size:12px;">
                 <div>
                     <strong>${i + 1}. ${escapeHTML(c.nome)}</strong>
-                    <span style="color:var(--text-light); font-size:11px;">(Matr. ${escapeHTML(c.id)} — ${escapeHTML(c.funcao || '—')})</span>
+                    <span style="color:var(--text-light); font-size:11px;">(Matr. ${escapeHTML(matriculaMembroEquipeApr(c) || '—')} — ${escapeHTML(c.funcao || '—')})</span>
                 </div>
-                <div>${tagsAptidao}</div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <div>${tagsAptidao}</div>
+                    <button onclick="excluirMembroDaEquipeApr(decodeURIComponent('${encodeURIComponent(chaveMembroEquipeApr(c))}'))" title="Remover desta APR (mantém no cadastro da frente)" style="background:none; border:none; cursor:pointer; font-size:16px; color:#c0392b; padding:2px 6px; border-radius:4px; line-height:1;" onmouseover="this.style.background='#fee'" onmouseout="this.style.background='none'">&times;</button>
+                </div>
             </div>`;
     }).join('');
 
@@ -42582,7 +42692,8 @@ function renderEquipeAprPreview() {
         ${bannerAlerta}
         <div style="display:flex; flex-direction:column; gap:4px; max-height:180px; overflow-y:auto;">
             ${linhasHtml}
-        </div>`;
+        </div>
+        ${aprEquipeExcluidosApr && aprEquipeExcluidosApr.size ? `<div style="margin-top:6px; font-size:11px; color:#b91c1c;">⚠️ ${aprEquipeExcluidosApr.size} colaborador(es) removido(s) desta APR. Mantido(s) no cadastro da frente — podem ser restaurados ao alterar o responsável ou reabrindo a APR.</div>` : ''}`;
 }
 
 // 5. Modal de Biblioteca Rápida de Riscos da Obra
@@ -42801,6 +42912,10 @@ function editarApr(id) {
 
     aprRiscosForm = Array.isArray(a.riscos) && a.riscos.length > 0 ? a.riscos.map(r => ({ ...r })) : [rowRiscoVazio()];
     renderRiscosAprForm();
+    if (typeof conjuntoExcluidosEquipeApr === 'function' && typeof equipeExcluidosDoRegistroApr === 'function') {
+        aprEquipeExcluidosApr = conjuntoExcluidosEquipeApr(equipeExcluidosDoRegistroApr(a));
+    }
+    if (typeof renderEquipeAprPreview === 'function') renderEquipeAprPreview();
 
     document.getElementById('aprFormTitle').textContent = `✏️ Editando APR ${escapeHTML(a.id)}`;
     document.getElementById('aprForm_btnImprimir').style.display = 'inline-block';
@@ -42988,7 +43103,7 @@ async function salvarApr() {
         elaborador_sesmt: document.getElementById('aprForm_elaborador').value.trim() || null,
         supervisor_tarefa: document.getElementById('aprForm_supervisor').value.trim() || null,
         responsavel_area: document.getElementById('aprForm_responsavelArea').value.trim() || null,
-        observacoes: existente?.observacoes || null
+        observacoes: observacoesAprComExclusoesNucleo(existente)
     };
 
     statusEl.textContent = 'Salvando...';
@@ -43244,7 +43359,9 @@ function imprimirApr(id) {
     const ativCriticas = Array.isArray(a.atividades_criticas) ? a.atividades_criticas : [];
     const episBasicos = Array.isArray(a.epis_basicos) ? a.epis_basicos : [];
     const episEspecificos = Array.isArray(a.epis_especificos) ? a.epis_especificos : [];
-    const equipe = equipeDaFrente(a.responsavel);
+    const equipe = typeof filtrarEquipeEscaladaApr === 'function'
+        ? filtrarEquipeEscaladaApr(equipeDaFrente(a.responsavel), a)
+        : equipeDaFrente(a.responsavel);
 
     const marcadoAtiv = label => ativCriticas.includes(label) ? '☑' : '☐';
     const marcadoBasico = label => episBasicos.includes(label) ? '☑' : '☐';

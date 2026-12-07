@@ -639,13 +639,28 @@ function listaAvulsosAprValida(lista) {
     return { erro: '', lista: usados };
 }
 
+// Corta o JSON na marca seguinte. Avulsos e excluidos dividem o mesmo campo
+// observacoes; ler "até o fim" engolia o bloco seguinte e perdia a lista.
+function trechoJsonDaMarcaApr(texto, marca) {
+    const fonte = String(texto || '');
+    const inicio = fonte.indexOf(marca);
+    if (inicio < 0) return '';
+    let resto = fonte.slice(inicio + marca.length);
+    [MARCA_AVULSOS_APR, MARCA_EQUIPE_EXCLUIDOS_APR].forEach(outra => {
+        if (!outra || outra === marca) return;
+        const corte = resto.indexOf(outra);
+        if (corte >= 0) resto = resto.slice(0, corte);
+    });
+    return resto.trim();
+}
+
 function separarObservacoesAvulsosApr(observacoes) {
     const texto = String(observacoes || '');
     const marca = texto.indexOf(MARCA_AVULSOS_APR);
     if (marca < 0) return { notas: texto.trim(), avulsos: [] };
-    const notas = texto.slice(0, marca).trim();
+    const notas = texto.slice(0, marca).split(MARCA_EQUIPE_EXCLUIDOS_APR)[0].trim();
     try {
-        const parsed = JSON.parse(texto.slice(marca + MARCA_AVULSOS_APR.length).trim());
+        const parsed = JSON.parse(trechoJsonDaMarcaApr(texto, MARCA_AVULSOS_APR));
         const lidos = listaAvulsosAprValida(Array.isArray(parsed) ? parsed : []);
         if (lidos.erro) return { notas: texto.trim(), avulsos: [] };
         return { notas, avulsos: lidos.lista };
@@ -662,11 +677,63 @@ function observacoesComAvulsosApr(notas, lista) {
 
 function equipeExcluidosDoRegistroApr(registro) {
     const texto = registro && registro.observacoes || '';
-    const marca = texto.indexOf(MARCA_EQUIPE_EXCLUIDOS_APR);
-    if (marca < 0) return [];
+    if (String(texto).indexOf(MARCA_EQUIPE_EXCLUIDOS_APR) < 0) return [];
     try {
-        return JSON.parse(texto.slice(marca + MARCA_EQUIPE_EXCLUIDOS_APR.length).trim());
+        const parsed = JSON.parse(trechoJsonDaMarcaApr(texto, MARCA_EQUIPE_EXCLUIDOS_APR));
+        return Array.isArray(parsed) ? parsed : [];
     } catch { return []; }
+}
+
+// equipeDaFrente() devolve { matricula, nome, funcao }. Não há c.id nesse objeto.
+// O botão × lia c.id, gravava string vazia, a pessoa reaparecia e a folha de ciência
+// continuava com a equipe inteira.
+function matriculaMembroEquipeApr(pessoa) {
+    if (!pessoa || typeof pessoa !== 'object') return '';
+    const bruta = pessoa.matricula != null && String(pessoa.matricula).trim() !== ''
+        ? pessoa.matricula
+        : pessoa.id;
+    return String(bruta == null ? '' : bruta).trim();
+}
+
+function chaveMembroEquipeApr(pessoa) {
+    const matricula = matriculaMembroEquipeApr(pessoa);
+    if (matricula) return matricula;
+    const nome = String(pessoa && pessoa.nome != null ? pessoa.nome : '').trim();
+    if (!nome) return '';
+    const funcao = String(pessoa && pessoa.funcao != null ? pessoa.funcao : '').trim();
+    return 'nome:' + nome + '|' + funcao;
+}
+
+function conjuntoExcluidosEquipeApr(origem) {
+    const itens = origem && typeof origem.forEach === 'function'
+        ? Array.from(origem)
+        : [];
+    const conjunto = new Set();
+    itens.forEach(item => {
+        const chave = String(item == null ? '' : item).trim();
+        if (chave) conjunto.add(chave);
+    });
+    return conjunto;
+}
+
+function filtrarEquipeEscaladaApr(equipe, registro) {
+    const lista = Array.isArray(equipe) ? equipe : [];
+    let origem = typeof equipeExcluidosDoRegistroApr === 'function'
+        ? equipeExcluidosDoRegistroApr(registro)
+        : [];
+    const formId = typeof document !== 'undefined' && document.getElementById
+        ? document.getElementById('aprForm_id')
+        : null;
+    const aberto = !!(registro && formId && String(formId.value || '') === String(registro.id == null ? '' : registro.id));
+    if (aberto && typeof aprEquipeExcluidosApr !== 'undefined' && aprEquipeExcluidosApr) {
+        origem = aprEquipeExcluidosApr;
+    }
+    const excluidos = conjuntoExcluidosEquipeApr(origem);
+    if (!excluidos.size) return lista;
+    return lista.filter(pessoa => {
+        const chave = chaveMembroEquipeApr(pessoa);
+        return !chave || !excluidos.has(chave);
+    });
 }
 
 function observacoesComEquipeExcluidosApr(notasBase, listaExcluidos) {
@@ -769,10 +836,18 @@ function renderEquipeAprPreview() {
         return;
     }
 
-    const equipe = typeof equipeDaFrente === 'function' ? equipeDaFrente(responsavel).filter(c => !aprEquipeExcluidosApr.has(c.id)) : [];
+    const equipeCompleta = typeof equipeDaFrente === 'function' ? equipeDaFrente(responsavel) : [];
+    aprEquipeExcluidosApr = conjuntoExcluidosEquipeApr(aprEquipeExcluidosApr);
+    const equipe = equipeCompleta.filter(c => {
+        const chave = chaveMembroEquipeApr(c);
+        return !chave || !aprEquipeExcluidosApr.has(chave);
+    });
     if (equipe.length === 0) {
         container.style.display = 'block';
-        const todosExcluidos = typeof equipeDaFrente === 'function' ? equipeDaFrente(responsavel).some(c => aprEquipeExcluidosApr.has(c.id)) : false;
+        const todosExcluidos = equipeCompleta.some(c => {
+            const chave = chaveMembroEquipeApr(c);
+            return chave && aprEquipeExcluidosApr.has(chave);
+        });
         container.innerHTML = todosExcluidos
             ? `<div style="font-size:12px; color:var(--text-light); display:flex; align-items:center; gap:6px;"><span>ℹ️</span> Todos os colaboradores da frente foram removidos desta APR. Altere o responsável para restaurar a equipe.</div>`
             : `<div style="font-size:12px; color:var(--text-light); display:flex; align-items:center; gap:6px;"><span>ℹ️</span> Nenhum colaborador ativo encontrado vinculado ao responsável "${escapeHTML(responsavel)}".</div>`;
@@ -791,7 +866,7 @@ function renderEquipeAprPreview() {
         let tagsAptidao = '';
 
         if (requerNR35) {
-            const t35 = (allTreinamentosStatus || []).find(t => t.matricula === c.id && (t.codigo === 'NR-35' || (t.nome_curso || '').includes('NR-35')));
+            const t35 = (allTreinamentosStatus || []).find(t => String(t.matricula == null ? '' : t.matricula).trim() === matriculaMembroEquipeApr(c) && matriculaMembroEquipeApr(c) !== '' && (t.codigo === 'NR-35' || (t.nome_curso || '').includes('NR-35')));
             const valido = t35 && (!t35.data_proxima_reciclagem || parseLocalDate(t35.data_proxima_reciclagem) >= new Date());
             if (valido) {
                 tagsAptidao += `<span style="font-size:10.5px; padding:2px 6px; border-radius:4px; background:#d1fae5; color:#065f46; font-weight:700;">✅ NR-35</span> `;
@@ -802,7 +877,7 @@ function renderEquipeAprPreview() {
         }
 
         if (requerNR33) {
-            const t33 = (allTreinamentosStatus || []).find(t => t.matricula === c.id && (t.codigo === 'NR-33' || (t.nome_curso || '').includes('NR-33')));
+            const t33 = (allTreinamentosStatus || []).find(t => String(t.matricula == null ? '' : t.matricula).trim() === matriculaMembroEquipeApr(c) && matriculaMembroEquipeApr(c) !== '' && (t.codigo === 'NR-33' || (t.nome_curso || '').includes('NR-33')));
             const valido = t33 && (!t33.data_proxima_reciclagem || parseLocalDate(t33.data_proxima_reciclagem) >= new Date());
             if (valido) {
                 tagsAptidao += `<span style="font-size:10.5px; padding:2px 6px; border-radius:4px; background:#d1fae5; color:#065f46; font-weight:700;">✅ NR-33</span> `;
@@ -813,7 +888,7 @@ function renderEquipeAprPreview() {
         }
 
         if (requerNR10) {
-            const t10 = (allTreinamentosStatus || []).find(t => t.matricula === c.id && (t.codigo === 'NR-10' || (t.nome_curso || '').includes('NR-10')));
+            const t10 = (allTreinamentosStatus || []).find(t => String(t.matricula == null ? '' : t.matricula).trim() === matriculaMembroEquipeApr(c) && matriculaMembroEquipeApr(c) !== '' && (t.codigo === 'NR-10' || (t.nome_curso || '').includes('NR-10')));
             const valido = t10 && (!t10.data_proxima_reciclagem || parseLocalDate(t10.data_proxima_reciclagem) >= new Date());
             if (valido) {
                 tagsAptidao += `<span style="font-size:10.5px; padding:2px 6px; border-radius:4px; background:#d1fae5; color:#065f46; font-weight:700;">✅ NR-10</span> `;
@@ -827,11 +902,11 @@ function renderEquipeAprPreview() {
             <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:var(--card, #fff); border:1px solid var(--border); border-radius:6px; font-size:12px;">
                 <div>
                     <strong>${i + 1}. ${escapeHTML(c.nome)}</strong>
-                    <span style="color:var(--text-light); font-size:11px;">(Matr. ${escapeHTML(c.id)} — ${escapeHTML(c.funcao || '—')})</span>
+                    <span style="color:var(--text-light); font-size:11px;">(Matr. ${escapeHTML(matriculaMembroEquipeApr(c) || '—')} — ${escapeHTML(c.funcao || '—')})</span>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px;">
                     <div>${tagsAptidao}</div>
-                    <button onclick="excluirMembroDaEquipeApr('${escapeHTML(c.id)}')" title="Remover desta APR (mantém no cadastro da frente)" style="background:none; border:none; cursor:pointer; font-size:16px; color:#c0392b; padding:2px 6px; border-radius:4px; line-height:1;" onmouseover="this.style.background='#fee'" onmouseout="this.style.background='none'">&times;</button>
+                    <button onclick="excluirMembroDaEquipeApr(decodeURIComponent('${encodeURIComponent(chaveMembroEquipeApr(c))}'))" title="Remover desta APR (mantém no cadastro da frente)" style="background:none; border:none; cursor:pointer; font-size:16px; color:#c0392b; padding:2px 6px; border-radius:4px; line-height:1;" onmouseover="this.style.background='#fee'" onmouseout="this.style.background='none'">&times;</button>
                 </div>
             </div>`;
     }).join('');
@@ -875,10 +950,12 @@ function renderEquipeAprPreview() {
 // Remove um colaborador da equipe escalonada desta APR (mantém no cadastro da frente).
 // Usa o botão × ao lado de cada nome na seção "Equipe Executante Escalonada".
 function excluirMembroDaEquipeApr(matricula) {
-    if (!aprEquipeExcluidosApr || typeof aprEquipeExcluidosApr.size !== 'number' || typeof aprEquipeExcluidosApr.has !== 'function') {
+    const chave = String(matricula == null ? '' : matricula).trim();
+    if (!chave) return;
+    if (!aprEquipeExcluidosApr || typeof aprEquipeExcluidosApr.add !== 'function') {
         aprEquipeExcluidosApr = new Set();
     }
-    aprEquipeExcluidosApr.add(matricula);
+    aprEquipeExcluidosApr.add(chave);
     renderEquipeAprPreview();
 }
 
@@ -1720,7 +1797,7 @@ function editarApr(id) {
     document.getElementById('aprForm_riscoNovo').value = a.risco_novo_identificado || '';
     atualizarAvisoRiscoNovoApr();
     aprAvulsosForm = avulsosDoRegistroApr(a).map(pessoa => ({ nome: pessoa.nome, matricula: pessoa.matricula, funcao: pessoa.funcao }));
-    aprEquipeExcluidosApr = new Set(equipeExcluidosDoRegistroApr(a));
+    aprEquipeExcluidosApr = conjuntoExcluidosEquipeApr(equipeExcluidosDoRegistroApr(a));
     renderAvulsosAprForm();
 
     aprRiscosForm = Array.isArray(a.riscos) && a.riscos.length > 0 ? a.riscos.map(r => ({ ...r })) : [rowRiscoVazio()];
@@ -1898,13 +1975,18 @@ async function salvarApr() {
     } else {
         observacoesSalvas = notasPuras || null;
     }
-    // Persistir colaboradores removidos da equipe escalonada desta APR
-    const listaExcluidos = (aprEquipeExcluidosApr && typeof aprEquipeExcluidosApr.size === 'number' && typeof aprEquipeExcluidosApr.has === 'function')
-        ? [...aprEquipeExcluidosApr]
+    // Persistir colaboradores removidos da equipe escalonada desta APR.
+    // A marca entra depois dos avulsos: cortar observacoes na marca de avulsos apagava o motorista emprestado.
+    const listaExcluidos = [];
+    const origemExcluidos = (aprEquipeExcluidosApr && typeof aprEquipeExcluidosApr.forEach === 'function')
+        ? aprEquipeExcluidosApr
         : [];
-    if (listaExcluidos.length > 0) {
-        const baseParaExcluir = (observacoesSalvas || '').split(MARCA_AVULSOS_APR)[0].trim();
-        observacoesSalvas = observacoesComEquipeExcluidosApr(baseParaExcluir, listaExcluidos);
+    origemExcluidos.forEach(item => {
+        const chave = String(item == null ? '' : item).trim();
+        if (chave && !listaExcluidos.includes(chave)) listaExcluidos.push(chave);
+    });
+    if (listaExcluidos.length > 0 && typeof observacoesComEquipeExcluidosApr === 'function') {
+        observacoesSalvas = observacoesComEquipeExcluidosApr(observacoesSalvas, listaExcluidos);
     }
     const row = {
         id: numero,
@@ -2204,7 +2286,10 @@ function imprimirApr(id) {
     const ativCriticas = Array.isArray(a.atividades_criticas) ? a.atividades_criticas : [];
     const episBasicos = Array.isArray(a.epis_basicos) ? a.epis_basicos : [];
     const episEspecificos = Array.isArray(a.epis_especificos) ? a.epis_especificos : [];
-    const equipe = typeof equipeDaFrente === 'function' ? equipeDaFrente(a.responsavel) : [];
+    const equipeBruta = typeof equipeDaFrente === 'function' ? equipeDaFrente(a.responsavel) : [];
+    const equipe = typeof filtrarEquipeEscaladaApr === 'function'
+        ? filtrarEquipeEscaladaApr(equipeBruta, a)
+        : equipeBruta;
     const avulsos = typeof avulsosDoRegistroApr === 'function' ? avulsosDoRegistroApr(a) : [];
 
     const marcadoAtiv = label => ativCriticas.includes(label) ? '☑' : '☐';

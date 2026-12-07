@@ -8,7 +8,7 @@ const codigo = fs.readFileSync(path.join(painel, 'modules', 'apr_cipa.js'), 'utf
 const html = fs.readFileSync(path.join(painel, 'index.html'), 'utf8');
 const nucleo = fs.readFileSync(path.join(painel, 'dashboard.js'), 'utf8');
 
-assert.match(html, /modules\/apr_cipa\.js\?v=300\.0/);
+assert.match(html, /modules\/apr_cipa\.js\?v=300\.1/);
 assert.match(html, /id="aprFormAvulsosContainer"/);
 assert.match(html, />Colaborador avulso</);
 assert.match(html, /Nome de quem vai na atividade e não está na equipe\. Ex\.: motorista emprestado\./);
@@ -37,6 +37,15 @@ assert.doesNotMatch(codigo, /Sugerir P\/S|Ajustar Automaticamente|Ajuste a nota|
 assert.match(codigo, /Redução não é presumida/);
 assert.match(codigo, /residual\.valor > puro\.valor/);
 assert.doesNotMatch(codigo, /residual\.valor >= puro\.valor/);
+const renderModulo = codigo.slice(codigo.indexOf('function renderEquipeAprPreview('), codigo.indexOf('function excluirMembroDaEquipeApr('));
+assert.doesNotMatch(renderModulo, /aprEquipeExcluidosApr\.has\(c\.id\)|excluirMembroDaEquipeApr\('\$\{escapeHTML\(c\.id\)\}'\)/);
+assert.match(renderModulo, /matriculaMembroEquipeApr\(c\)/);
+assert.match(renderModulo, /chaveMembroEquipeApr\(c\)/);
+assert.match(codigo.slice(codigo.indexOf('function imprimirApr('), codigo.indexOf('function imprimirApr(') + 2500), /filtrarEquipeEscaladaApr/);
+const renderNucleo = nucleo.slice(nucleo.indexOf('function renderEquipeAprPreview('), nucleo.indexOf('function abrirModalBibliotecaRiscos('));
+assert.doesNotMatch(renderNucleo, /aprEquipeExcluidosApr\.has\(c\.id\)|escapeHTML\(c\.id\)/);
+assert.match(renderNucleo, /matriculaMembroEquipeApr\(c\)/);
+assert.match(nucleo.slice(nucleo.indexOf('function imprimirApr('), nucleo.indexOf('function imprimirApr(') + 1800), /filtrarEquipeEscaladaApr/);
 const ordemNucleo = html.indexOf('dashboard.js');
 const ordemApr = html.indexOf('modules/apr_cipa.js');
 const ordemIa = html.indexOf('modules/ia_aprendizado.js');
@@ -756,8 +765,129 @@ async function provarExclusaoMembroEquipeApr() {
     assert.equal(sandbox.aprEquipeExcluidosApr.size, 0, 'Nova APR deve comecar sem exclusoes');
 }
 
+function chaveDoBotaoNaListaApr(html, nome) {
+    const marca = "excluirMembroDaEquipeApr(decodeURIComponent('";
+    const partes = String(html || '').split(marca);
+    for (let i = 1; i < partes.length; i++) {
+        if (partes[i - 1].includes(nome)) return decodeURIComponent(partes[i].split("'")[0]);
+    }
+    return '';
+}
+
+// Regressão da APR 006: equipeDaFrente devolve matricula, não id. O × lia c.id
+// (vazio na tela, "Matr. —"), gravava "" e a pessoa voltava. A folha de ciência
+// também ignorava a exclusão. Quem está no topo da lista (Aluísio) não pode sair
+// no lugar de quem foi clicado (Sérvulo).
+async function provarRemocaoPelaMatriculaDaFrente() {
+    const frente = [
+        { matricula: '92', nome: 'ALUÍSIO LAURINDO BEZERRA', funcao: 'PEDREIRO' },
+        { matricula: '', nome: 'SEM MATRICULA DA FRENTE', funcao: 'SERVENTE' },
+        { matricula: 85, nome: 'SÉRVULO JOSÉ CÂNDIDO DA SILVA', funcao: 'SERVENTE' }
+    ];
+    sandbox.equipeDaFrente = () => frente.map(pessoa => ({ ...pessoa }));
+    sandbox.allTreinamentosStatus = [];
+    sandbox.confirm = () => { throw new Error('remocao pela matricula nao pede confirmacao'); };
+    sandbox.URL = { createObjectURL: () => 'blob:apr-matricula', revokeObjectURL() {} };
+    sandbox.document.createElement = () => ({ href: '', target: '', rel: '', click() {} });
+    sandbox.document.body = { appendChild() {}, removeChild() {} };
+
+    sandbox.allAprRegistros.push({
+        id: '006',
+        titulo: 'CIVIL - MANUTENÇÃO (ESTRUTURAS)',
+        responsavel: 'CIVIL - MANUTENÇÃO (ESTRUTURAS)',
+        data_emissao: '2026-12-04',
+        validade_dias: 15,
+        riscos: [riscoMinimoAvulso()],
+        observacoes: 'Nota da frente 006.'
+    });
+    sandbox.editarApr('006');
+    sandbox.renderEquipeAprPreview();
+    const htmlLista = campo('aprFormEquipeContainer').innerHTML;
+    assert.match(htmlLista, /Matr\. 92/);
+    assert.match(htmlLista, /Matr\. 85/);
+    assert.match(htmlLista, /SEM MATRICULA DA FRENTE/);
+    assert.match(htmlLista, /Matr\. —/);
+    const chaveAluisio = chaveDoBotaoNaListaApr(htmlLista, 'ALUÍSIO LAURINDO BEZERRA');
+    const chaveSemMatricula = chaveDoBotaoNaListaApr(htmlLista, 'SEM MATRICULA DA FRENTE');
+    const chaveServulo = chaveDoBotaoNaListaApr(htmlLista, 'SÉRVULO JOSÉ CÂNDIDO DA SILVA');
+    assert.equal(chaveAluisio, '92');
+    assert.equal(chaveSemMatricula, 'nome:SEM MATRICULA DA FRENTE|SERVENTE');
+    assert.equal(chaveServulo, '85');
+    assert.notEqual(chaveServulo, chaveAluisio);
+
+    const tamanhoAntes = sandbox.aprEquipeExcluidosApr.size;
+    sandbox.excluirMembroDaEquipeApr('');
+    assert.equal(sandbox.aprEquipeExcluidosApr.size, tamanhoAntes);
+    assert.equal(sandbox.aprEquipeExcluidosApr.has(''), false);
+
+    sandbox.excluirMembroDaEquipeApr(chaveServulo);
+    const htmlSemServulo = campo('aprFormEquipeContainer').innerHTML;
+    assert.equal(htmlSemServulo.includes('SÉRVULO JOSÉ CÂNDIDO DA SILVA'), false);
+    assert.equal(htmlSemServulo.includes('ALUÍSIO LAURINDO BEZERRA'), true);
+    assert.equal(htmlSemServulo.includes('SEM MATRICULA DA FRENTE'), true);
+    assert.match(htmlSemServulo, /1 colaborador\(es\) removido/);
+    assert.equal(sandbox.aprEquipeExcluidosApr.has('85'), true);
+    assert.equal(sandbox.aprEquipeExcluidosApr.has('92'), false);
+    assert.equal(sandbox.aprEquipeExcluidosApr.has(''), false);
+
+    const cienciaAberta = cienciaImpressa(capturarImpressaoApr('006'));
+    assert.equal(cienciaAberta.includes('SÉRVULO JOSÉ CÂNDIDO DA SILVA'), false);
+    assert.equal(cienciaAberta.includes('ALUÍSIO LAURINDO BEZERRA'), true);
+    assert.equal(cienciaAberta.includes('SEM MATRICULA DA FRENTE'), true);
+    assert.match(cienciaAberta, />92</);
+
+    sandbox.allAprRegistros.push({
+        id: '006b',
+        titulo: 'APR com exclusao vazia',
+        responsavel: 'CIVIL - MANUTENÇÃO (ESTRUTURAS)',
+        data_emissao: '2026-12-04',
+        validade_dias: 15,
+        riscos: [riscoMinimoAvulso()],
+        observacoes: 'Nota\n\n[[apr_equipe_excluidos_v1]]\n[""]'
+    });
+    sandbox.editarApr('006b');
+    assert.equal(sandbox.aprEquipeExcluidosApr.size, 0);
+    sandbox.renderEquipeAprPreview();
+    const htmlVazia = campo('aprFormEquipeContainer').innerHTML;
+    assert.equal(htmlVazia.includes('SÉRVULO JOSÉ CÂNDIDO DA SILVA'), true);
+    assert.equal(htmlVazia.includes('ALUÍSIO LAURINDO BEZERRA'), true);
+    campo('aprForm_id').value = '';
+    const cienciaVazia = cienciaImpressa(capturarImpressaoApr('006b'));
+    assert.equal(cienciaVazia.includes('SÉRVULO JOSÉ CÂNDIDO DA SILVA'), true);
+    assert.equal(cienciaVazia.includes('ALUÍSIO LAURINDO BEZERRA'), true);
+
+    sandbox.editarApr('006');
+    sandbox.excluirMembroDaEquipeApr('85');
+    sandbox.aprAvulsosForm = [{ nome: 'Motorista Emprestado', matricula: '555', funcao: 'Motorista' }];
+    campo('aprForm_numero').value = '006';
+    campo('aprForm_dataEmissao').value = '2026-12-04';
+    campo('aprForm_titulo').value = 'CIVIL - MANUTENÇÃO (ESTRUTURAS)';
+    campo('aprForm_responsavel').value = 'CIVIL - MANUTENÇÃO (ESTRUTURAS)';
+    sandbox.aprRiscosForm = [riscoMinimoAvulso()];
+    await sandbox.salvarApr();
+    const salvo = gravacoes.at(-1).linhas[0];
+    assert.equal(salvo.id, '006');
+    assert.equal(JSON.stringify(sandbox.equipeExcluidosDoRegistroApr(salvo)), JSON.stringify(['85']), salvo.observacoes);
+    assert.equal(sandbox.avulsosDoRegistroApr(salvo)[0].nome, 'Motorista Emprestado');
+    assert.equal(sandbox.avulsosDoRegistroApr(salvo)[0].matricula, '555');
+    assert.match(salvo.observacoes, /Nota da frente 006\./);
+    campo('aprForm_id').value = '';
+    sandbox.aprEquipeExcluidosApr = new Set();
+    const cienciaSalva = cienciaImpressa(capturarImpressaoApr('006'));
+    assert.equal(cienciaSalva.includes('SÉRVULO JOSÉ CÂNDIDO DA SILVA'), false);
+    assert.equal(cienciaSalva.includes('ALUÍSIO LAURINDO BEZERRA'), true);
+    assert.equal(cienciaSalva.includes('SEM MATRICULA DA FRENTE'), true);
+    assert.equal(cienciaSalva.includes('Motorista Emprestado'), true);
+    sandbox.editarApr('006');
+    assert.equal(sandbox.aprEquipeExcluidosApr.has('85'), true);
+    sandbox.renderEquipeAprPreview();
+    assert.equal(campo('aprFormEquipeContainer').innerHTML.includes('SÉRVULO JOSÉ CÂNDIDO DA SILVA'), false);
+    assert.equal(campo('aprFormEquipeContainer').innerHTML.includes('ALUÍSIO LAURINDO BEZERRA'), true);
+    assert.equal(sandbox.aprAvulsosForm[0].nome, 'Motorista Emprestado');
+}
+
 provarQueOModuloSubstituiONucleo();
-provarGravacao().then(() => provarColaboradorAvulso()).then(() => provarExclusaoMembroEquipeApr()).then(() => {
+provarGravacao().then(() => provarColaboradorAvulso()).then(() => provarExclusaoMembroEquipeApr()).then(() => provarRemocaoPelaMatriculaDaFrente()).then(() => {
     console.log('apr_nota_manual.test.cjs: nota, avulsos e exclusao de equipe OK');
 }).catch(erro => {
     console.error(erro);

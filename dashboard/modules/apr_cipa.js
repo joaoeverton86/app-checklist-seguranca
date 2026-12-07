@@ -16,10 +16,12 @@ var allAprRegistros = [];
 var aprLoaded = false;
 var aprRiscosForm = [];
 var aprAvulsosForm = [];
+var aprEquipeExcluidosApr = new Set(); // matrículas excluídas desta APR (não remove do cadastro da frente)
 var aprItemExpandidoId = null;
 // Marca dentro de apr_registros.observacoes. A coluna já existe e pode ficar vazia.
 // Não cria coluna, não muda acesso e não cadastra a pessoa na equipe nem no efetivo.
 var MARCA_AVULSOS_APR = '[[apr_colaboradores_avulsos_v1]]';
+var MARCA_EQUIPE_EXCLUIDOS_APR = '[[apr_equipe_excluidos_v1]]';
 
 // Faixas de classificação da matriz 5×5 da APR, padronizadas pelo usuário em
 // 03/09/2026: 1-4 Baixo, 5-9 Moderado, 10-16 Alto, 17-25 Crítico. Cores só de
@@ -658,6 +660,23 @@ function observacoesComAvulsosApr(notas, lista) {
     return (base ? base + '\n\n' : '') + MARCA_AVULSOS_APR + '\n' + JSON.stringify(lista);
 }
 
+function equipeExcluidosDoRegistroApr(registro) {
+    const texto = registro && registro.observacoes || '';
+    const marca = texto.indexOf(MARCA_EQUIPE_EXCLUIDOS_APR);
+    if (marca < 0) return [];
+    try {
+        return JSON.parse(texto.slice(marca + MARCA_EQUIPE_EXCLUIDOS_APR.length).trim());
+    } catch { return []; }
+}
+
+function observacoesComEquipeExcluidosApr(notasBase, listaExcluidos) {
+    // Remove marca antiga se houver
+    const baseSemMarca = (notasBase || '').split(MARCA_EQUIPE_EXCLUIDOS_APR)[0].trim();
+    if (!listaExcluidos || !listaExcluidos.length) return baseSemMarca || null;
+    const prefix = baseSemMarca ? baseSemMarca + '\n\n' : '';
+    return prefix + MARCA_EQUIPE_EXCLUIDOS_APR + '\n' + JSON.stringify(listaExcluidos);
+}
+
 function avulsosDoRegistroApr(registro) {
     return separarObservacoesAvulsosApr(registro && registro.observacoes).avulsos;
 }
@@ -750,13 +769,13 @@ function renderEquipeAprPreview() {
         return;
     }
 
-    const equipe = typeof equipeDaFrente === 'function' ? equipeDaFrente(responsavel) : [];
+    const equipe = typeof equipeDaFrente === 'function' ? equipeDaFrente(responsavel).filter(c => !aprEquipeExcluidosApr.has(c.id)) : [];
     if (equipe.length === 0) {
         container.style.display = 'block';
-        container.innerHTML = `
-            <div style="font-size:12px; color:var(--text-light); display:flex; align-items:center; gap:6px;">
-                <span>ℹ️</span> Nenhum colaborador ativo encontrado vinculado ao responsável "${escapeHTML(responsavel)}".
-            </div>`;
+        const todosExcluidos = typeof equipeDaFrente === 'function' ? equipeDaFrente(responsavel).some(c => aprEquipeExcluidosApr.has(c.id)) : false;
+        container.innerHTML = todosExcluidos
+            ? `<div style="font-size:12px; color:var(--text-light); display:flex; align-items:center; gap:6px;"><span>ℹ️</span> Todos os colaboradores da frente foram removidos desta APR. Altere o responsável para restaurar a equipe.</div>`
+            : `<div style="font-size:12px; color:var(--text-light); display:flex; align-items:center; gap:6px;"><span>ℹ️</span> Nenhum colaborador ativo encontrado vinculado ao responsável "${escapeHTML(responsavel)}".</div>`;
         return;
     }
 
@@ -807,10 +826,13 @@ function renderEquipeAprPreview() {
         return `
             <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:var(--card, #fff); border:1px solid var(--border); border-radius:6px; font-size:12px;">
                 <div>
-                    <strong>${i + 1}. ${escapeHTML(c.nome)}</strong> 
+                    <strong>${i + 1}. ${escapeHTML(c.nome)}</strong>
                     <span style="color:var(--text-light); font-size:11px;">(Matr. ${escapeHTML(c.id)} — ${escapeHTML(c.funcao || '—')})</span>
                 </div>
-                <div>${tagsAptidao}</div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <div>${tagsAptidao}</div>
+                    <button onclick="excluirMembroDaEquipeApr('${escapeHTML(c.id)}')" title="Remover desta APR (mantém no cadastro da frente)" style="background:none; border:none; cursor:pointer; font-size:16px; color:#c0392b; padding:2px 6px; border-radius:4px; line-height:1;" onmouseover="this.style.background='#fee'" onmouseout="this.style.background='none'">&times;</button>
+                </div>
             </div>`;
     }).join('');
 
@@ -846,7 +868,18 @@ function renderEquipeAprPreview() {
         <div style="display:flex; flex-direction:column; gap:4px; max-height:180px; overflow-y:auto;">
             ${linhasHtml}
         </div>
-        ${blocoAvulsos}`;
+        ${blocoAvulsos}
+        ${(() => { const qtd = aprEquipeExcluidosApr ? aprEquipeExcluidosApr.size : 0; return qtd ? `<div style="margin-top:6px; font-size:11px; color:#b91c1c;">⚠️ ${qtd} colaborador(es) removido(s) desta APR. Mantido(s) no cadastro da frente — podem ser restaurados ao alterar o responsável ou reabrindo a APR.</div>` : ''; })()}`;
+}
+
+// Remove um colaborador da equipe escalonada desta APR (mantém no cadastro da frente).
+// Usa o botão × ao lado de cada nome na seção "Equipe Executante Escalonada".
+function excluirMembroDaEquipeApr(matricula) {
+    if (!aprEquipeExcluidosApr || typeof aprEquipeExcluidosApr.size !== 'number' || typeof aprEquipeExcluidosApr.has !== 'function') {
+        aprEquipeExcluidosApr = new Set();
+    }
+    aprEquipeExcluidosApr.add(matricula);
+    renderEquipeAprPreview();
 }
 
 // 5. Modal de Biblioteca Rápida de Riscos da Obra
@@ -1630,6 +1663,7 @@ function abrirFormNovaApr() {
     document.getElementById('aprForm_riscoNovo').value = '';
     document.getElementById('aprForm_riscoNovoAviso').style.display = 'none';
     aprAvulsosForm = [];
+    aprEquipeExcluidosApr = new Set();
     if (typeof renderAvulsosAprForm === 'function') renderAvulsosAprForm();
     document.getElementById('aprFormTitle').textContent = '➕ Nova APR';
     document.getElementById('aprForm_btnImprimir').style.display = 'none';
@@ -1686,6 +1720,7 @@ function editarApr(id) {
     document.getElementById('aprForm_riscoNovo').value = a.risco_novo_identificado || '';
     atualizarAvisoRiscoNovoApr();
     aprAvulsosForm = avulsosDoRegistroApr(a).map(pessoa => ({ nome: pessoa.nome, matricula: pessoa.matricula, funcao: pessoa.funcao }));
+    aprEquipeExcluidosApr = new Set(equipeExcluidosDoRegistroApr(a));
     renderAvulsosAprForm();
 
     aprRiscosForm = Array.isArray(a.riscos) && a.riscos.length > 0 ? a.riscos.map(r => ({ ...r })) : [rowRiscoVazio()];
@@ -1847,6 +1882,10 @@ async function salvarApr() {
 
     const existente = editandoId ? allAprRegistros.find(a => a.id === editandoId) : null;
     let observacoesSalvas = existente?.observacoes || null;
+    // Extrair apenas as notas puras (sem avulsos e sem excluidos) para usar como base
+    const notasPuras = (existente && existente.observacoes
+        ? existente.observacoes.split(MARCA_AVULSOS_APR)[0].split(MARCA_EQUIPE_EXCLUIDOS_APR)[0].trim()
+        : '') || '';
     if (typeof listaAvulsosAprValida === 'function' && typeof separarObservacoesAvulsosApr === 'function' && typeof observacoesComAvulsosApr === 'function') {
         const origemAvulsos = (typeof aprAvulsosForm !== 'undefined' && Array.isArray(aprAvulsosForm)) ? aprAvulsosForm : [];
         const conferidos = listaAvulsosAprValida(origemAvulsos);
@@ -1855,8 +1894,17 @@ async function salvarApr() {
             statusEl.style.color = 'var(--danger)';
             return;
         }
-        const notasApr = separarObservacoesAvulsosApr(existente && existente.observacoes).notas;
-        observacoesSalvas = observacoesComAvulsosApr(notasApr, conferidos.lista);
+        observacoesSalvas = observacoesComAvulsosApr(notasPuras, conferidos.lista);
+    } else {
+        observacoesSalvas = notasPuras || null;
+    }
+    // Persistir colaboradores removidos da equipe escalonada desta APR
+    const listaExcluidos = (aprEquipeExcluidosApr && typeof aprEquipeExcluidosApr.size === 'number' && typeof aprEquipeExcluidosApr.has === 'function')
+        ? [...aprEquipeExcluidosApr]
+        : [];
+    if (listaExcluidos.length > 0) {
+        const baseParaExcluir = (observacoesSalvas || '').split(MARCA_AVULSOS_APR)[0].trim();
+        observacoesSalvas = observacoesComEquipeExcluidosApr(baseParaExcluir, listaExcluidos);
     }
     const row = {
         id: numero,

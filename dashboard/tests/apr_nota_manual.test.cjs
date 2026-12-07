@@ -8,7 +8,7 @@ const codigo = fs.readFileSync(path.join(painel, 'modules', 'apr_cipa.js'), 'utf
 const html = fs.readFileSync(path.join(painel, 'index.html'), 'utf8');
 const nucleo = fs.readFileSync(path.join(painel, 'dashboard.js'), 'utf8');
 
-assert.match(html, /modules\/apr_cipa\.js\?v=299\.1/);
+assert.match(html, /modules\/apr_cipa\.js\?v=300\.0/);
 assert.match(html, /id="aprFormAvulsosContainer"/);
 assert.match(html, />Colaborador avulso</);
 assert.match(html, /Nome de quem vai na atividade e não está na equipe\. Ex\.: motorista emprestado\./);
@@ -690,9 +690,75 @@ async function provarColaboradorAvulso() {
     assert.equal(gravacoes.every(item => item.tabela === 'apr_registros'), true);
 }
 
+async function provarExclusaoMembroEquipeApr() {
+    const efetivoOriginal = [{ id: '101', nome: 'Servente da Civil', funcao: 'Servente', responsavel: 'Frente Civil' }];
+    sandbox.allEfetivo = efetivoOriginal;
+    sandbox.equipeDaFrente = () => [
+        { id: '101', nome: 'Servente da Civil', funcao: 'Servente' },
+        { id: '102', nome: 'Encarregado da Civil', funcao: 'Encarregado' },
+        { id: '103', nome: 'Carpinteiro Silva', funcao: 'Carpinteiro' }
+    ];
+    sandbox.allTreinamentosStatus = [
+        { matricula: '101', codigo: 'NR-35', nome_curso: 'NR-35 Trabalho em Altura', data_proxima_reciclagem: '2027-06-01' },
+        { matricula: '102', codigo: 'NR-35', nome_curso: 'NR-35 Trabalho em Altura', data_proxima_reciclagem: '2027-06-01' },
+        { matricula: '103', codigo: 'NR-01-INT', nome_curso: 'NR-01 Integração de Segurança', data_proxima_reciclagem: '2027-06-01' }
+    ];
+    sandbox.confirm = () => { throw new Error('exclusao equipe nao pede confirmacao'); };
+    sandbox.URL = { createObjectURL: () => 'blob:apr-excluido', revokeObjectURL() {} };
+    sandbox.document.createElement = () => ({ href: '', target: '', rel: '', click() {} });
+    sandbox.document.body = { appendChild() {}, removeChild() {} };
+
+    // Abre uma APR nova para a Frente Civil
+    sandbox.abrirFormNovaApr();
+    campo('aprForm_responsavel').value = 'Frente Civil';
+    sandbox.aprEquipeExcluidosApr = new Set();
+    sandbox.renderEquipeAprPreview();
+    const containerEquipe = campo('aprFormEquipeContainer');
+    assert.ok(containerEquipe.innerHTML.includes('Servente da Civil'), 'Equipe inicial deve mostrar os 3 membros');
+
+    // Exclui o matrícula 102 (Encarregado)
+    sandbox.excluirMembroDaEquipeApr('102');
+    assert.ok(sandbox.aprEquipeExcluidosApr.has('102'), 'Set de excluidos deve conter a matricula removida');
+    assert.ok(!sandbox.aprEquipeExcluidosApr.has('101'), 'Set nao deve conter matricula nao excluida');
+    sandbox.renderEquipeAprPreview();
+    assert.ok(!containerEquipe.innerHTML.includes('Encarregado da Civil'), 'Encarregado removido nao deve aparecer');
+    assert.ok(containerEquipe.innerHTML.includes('Servente da Civil'), 'Servente deve permanecer');
+    assert.ok(containerEquipe.innerHTML.includes('Carpinteiro Silva'), 'Carpinteiro deve permanecer');
+
+    // Exclui também o 101
+    sandbox.excluirMembroDaEquipeApr('101');
+    sandbox.renderEquipeAprPreview();
+    assert.ok(!containerEquipe.innerHTML.includes('Servente da Civil'), 'Servente tambem removido');
+    assert.ok(containerEquipe.innerHTML.includes('Carpinteiro Silva'), 'Carpinteiro continua');
+    assert.match(containerEquipe.innerHTML, /removido.*esta APR|todos.*removidos/i, 'Deve mostrar mensagem de exclusao');
+
+    // Salva a APR com exclusoes
+    sandbox.aprRiscosForm = [{ perigo_fonte: 'queda', evento_risco: 'queda', p_puro: '3', s_puro: '3', p_residual: '2', s_residual: '2', medidas_prevencao: 'cinto' }];
+    campo('aprForm_titulo').value = 'APR com equipe parcial';
+    campo('aprForm_numero').value = '920';
+    await sandbox.salvarApr();
+    const comExclusao = gravacoes.at(-1).linhas[0];
+    assert.equal(comExclusao.id, '920');
+    assert.match(comExclusao.observacoes, /\[\[apr_equipe_excluidos_v1\]\]/, 'observacoes deve conter a marca de excluidos');
+    assert.match(comExclusao.observacoes, /"102"/, 'observacoes deve conter matricula do encarregado excluido');
+    assert.match(comExclusao.observacoes, /"101"/, 'observacoes deve conter matricula do servente excluido');
+    assert.doesNotMatch(comExclusao.observacoes, /"103"/, 'observacoes NAO deve conter o carpinteiro');
+
+    // Reabre a APR e verifica que exclusoes persistem
+    sandbox.editarApr('920');
+    assert.ok(sandbox.aprEquipeExcluidosApr.has('101'), 'Edicao deve restaurar excluido 101');
+    assert.ok(sandbox.aprEquipeExcluidosApr.has('102'), 'Edicao deve restaurar excluido 102');
+    assert.ok(!sandbox.aprEquipeExcluidosApr.has('103'), 'Edicao nao deve marcar como excluido quem nao foi');
+
+    // Nova APR deve comecar com Set vazio
+    sandbox.abrirFormNovaApr();
+    campo('aprForm_responsavel').value = 'Frente Civil';
+    assert.equal(sandbox.aprEquipeExcluidosApr.size, 0, 'Nova APR deve comecar sem exclusoes');
+}
+
 provarQueOModuloSubstituiONucleo();
-provarGravacao().then(() => provarColaboradorAvulso()).then(() => {
-    console.log('apr_nota_manual.test.cjs: a nota da APR permanece com o engenheiro');
+provarGravacao().then(() => provarColaboradorAvulso()).then(() => provarExclusaoMembroEquipeApr()).then(() => {
+    console.log('apr_nota_manual.test.cjs: nota, avulsos e exclusao de equipe OK');
 }).catch(erro => {
     console.error(erro);
     process.exitCode = 1;

@@ -154,6 +154,8 @@ function criarAmbienteTeste(sessaoInicial, storageCompartilhado) {
         allAprRegistros: [],
         allEfetivo: [],
         aprRiscosForm: [],
+        aprAvulsosForm: [],
+        aprEquipeExcluidosApr: new Set(),
         paginasAbertas: [],
         impressoes: [],
         alertas: [],

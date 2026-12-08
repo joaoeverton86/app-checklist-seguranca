@@ -40,7 +40,8 @@ const testes = [
     'dashboard/tests/busca_temas_treinamentos.test.cjs',
     'dashboard/tests/epi_ranking_colaboradores.test.cjs',
     'dashboard/tests/ddsma_historico_aba.test.cjs',
-    'dashboard/tests/apr_auditoria_biblioteca_impressao.test.cjs'
+    'dashboard/tests/apr_auditoria_biblioteca_impressao.test.cjs',
+    'dashboard/tests/ata_cipa_layout.test.cjs'
 ];
 if (process.argv.includes('--list')) {
     console.log(testes.join('\n'));

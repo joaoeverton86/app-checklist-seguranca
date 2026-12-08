@@ -35,7 +35,18 @@
     "abrirDocumentoHtmlParaImpressao": "readonly",
     "inicializarTreinConfigTab": "readonly",
     "obterPadroesTreinProfissionaisAtivos": "readonly",
-    "hidratarTreinProfissionaisDeObjeto": "readonly"
+    "hidratarTreinProfissionaisDeObjeto": "readonly",
+    "calendarioDaDataChecklist": "readonly",
+    "chaveMesDaDataChecklist": "readonly",
+    "mesCivilAmericaSaoPaulo": "readonly",
+    "hojeIsoBrasilia": "readonly",
+    "checklistContaNoMes": "readonly",
+    "chaveMesDoFiltro": "readonly",
+    "dataPadraoChecklist": "readonly",
+    "listarMesesPendencia": "readonly",
+    "rotuloMesChave": "readonly",
+    "equipamentosSemChecklistNoMes": "readonly",
+    "preencherSeletorMesPendencia": "readonly"
   },
   "rules": {
     "no-undef": "error",

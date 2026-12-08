@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.26';
+var VERSAO_PAINEL = 'v303.27';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -1518,6 +1518,7 @@ var allInspecoesExtintores = [];
 var inspecaoExtintorPainelData = {};
 var allRelatos = [];
 var reportFilter = 'mes';
+var reportMesReferencia = null;
 var customFrom = null;
 var customTo = null;
 var chartInstances = {};
@@ -1538,11 +1539,68 @@ function getDateRange() {
     if (reportFilter === 'todos') {
         return { inicio: new Date(2000, 0, 1), fim: fimAjustado };
     }
+    if (reportFilter === 'mes-ref' && reportMesReferencia) {
+        const partes = String(reportMesReferencia).split('-');
+        const ano = parseInt(partes[0], 10);
+        const mes = parseInt(partes[1], 10);
+        if (ano && mes >= 1 && mes <= 12) {
+            return {
+                inicio: new Date(ano, mes - 1, 1, 0, 0, 0, 0),
+                fim: new Date(ano, mes, 0, 23, 59, 59, 999)
+            };
+        }
+    }
+    const civil = (typeof mesCivilAmericaSaoPaulo === 'function') ? mesCivilAmericaSaoPaulo(now) : null;
+    if (civil) {
+        return {
+            inicio: new Date(civil.ano, civil.mes - 1, 1, 0, 0, 0, 0),
+            fim: new Date(civil.ano, civil.mes, 0, 23, 59, 59, 999)
+        };
+    }
     return { inicio: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0), fim: fimAjustado };
+}
+
+// Mês corrente ou mês escolhido: competência civil em America/Sao_Paulo,
+// aceitando data 'YYYY-MM-DD' e instante ISO. Semana, todos e personalizado
+// continuam no intervalo de getDateRange.
+function checklistsNoPeriodoSelecionado(checklists) {
+    const chave = (typeof chaveMesDoFiltro === 'function')
+        ? chaveMesDoFiltro(reportFilter, reportMesReferencia, new Date())
+        : null;
+    if (chave && typeof checklistContaNoMes === 'function') {
+        return (checklists || []).filter(c => checklistContaNoMes(c && c.date, chave));
+    }
+    const { inicio, fim } = getDateRange();
+    return (checklists || []).filter(c => {
+        const d = parseLocalDate(c && c.date);
+        return d >= inicio && d <= fim;
+    });
+}
+
+function sincronizarSeletorMesPendencia() {
+    if (typeof preencherSeletorMesPendencia !== 'function') return;
+    preencherSeletorMesPendencia(document.getElementById('filtroMesPendencia'), {
+        filtro: reportFilter,
+        mesReferencia: reportMesReferencia
+    });
+}
+
+function setReportMesReferencia(chave) {
+    const hoje = (typeof mesCivilAmericaSaoPaulo === 'function')
+        ? mesCivilAmericaSaoPaulo(new Date()).chave
+        : null;
+    if (!chave || (hoje && chave === hoje)) {
+        reportMesReferencia = null;
+        setReportFilter('mes');
+        return;
+    }
+    reportMesReferencia = chave;
+    setReportFilter('mes-ref');
 }
 
 function setReportFilter(filter) {
     reportFilter = filter;
+    if (filter !== 'mes-ref') reportMesReferencia = null;
     ['btnFiltroMes', 'btnFiltroSemana', 'btnFiltroTodos', 'btnFiltroCustom'].forEach(id => {
         document.getElementById(id)?.classList.remove('active');
     });
@@ -1551,6 +1609,8 @@ function setReportFilter(filter) {
 
     const customDiv = document.getElementById('customDateRange');
     if (customDiv) customDiv.style.display = filter === 'custom' ? 'flex' : 'none';
+
+    sincronizarSeletorMesPendencia();
 
     if (filter !== 'custom') renderAll();
 }
@@ -1669,8 +1729,7 @@ function renderAll() {
         return result;
     }
 
-    const { inicio, fim } = getDateRange();
-    let checklistsPeriodo = allChecklists.filter(c => { const d = parseLocalDate(c.date); return d >= inicio && d <= fim; });
+    let checklistsPeriodo = checklistsNoPeriodoSelecionado(allChecklists);
     checklistsPeriodo = filterChecklistArray(checklistsPeriodo);
 
     renderTituloPeriodo();
@@ -1710,7 +1769,18 @@ function renderTituloPeriodo() {
             ? `${formatSimpleDate(customFrom)} a ${formatSimpleDate(customTo)}`
             : 'Período Personalizado';
     }
-    else el.textContent = `${meses[agora.getMonth()]} ${agora.getFullYear()}`;
+    else if (reportFilter === 'mes-ref' && reportMesReferencia) {
+        const partes = String(reportMesReferencia).split('-');
+        const ano = parseInt(partes[0], 10);
+        const mes = parseInt(partes[1], 10);
+        el.textContent = `${meses[mes - 1] || ''} ${ano}`;
+    }
+    else {
+        const civil = (typeof mesCivilAmericaSaoPaulo === 'function') ? mesCivilAmericaSaoPaulo(agora) : null;
+        el.textContent = civil
+            ? `${meses[civil.mes - 1]} ${civil.ano}`
+            : `${meses[agora.getMonth()]} ${agora.getFullYear()}`;
+    }
 }
 
 function renderKPIs(filteredEquips, checklistsPeriodo) {

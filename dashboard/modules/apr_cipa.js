@@ -3048,6 +3048,427 @@ function formatarDataExtensoCipa(dateStr) {
     return `${d.getDate()} DE ${NOMES_MESES[d.getMonth()].toUpperCase()} DE ${d.getFullYear()}`;
 }
 
+function montarHtmlAtaCipa(dados) {
+    const {
+        r,
+        codigoAta,
+        tituloReuniao,
+        modalidadeLabel,
+        gestaoLabel,
+        gruposPresentes,
+        linhaMembro,
+        linhaSuplente,
+        linhasAusentes,
+        listaPauta,
+        itensPauta,
+        linhasAssuntos,
+        periodo,
+        statsAcidentes,
+        linhasPlanoAcao,
+        presidente,
+        vicePresidente,
+        secretario,
+        demaisPresentes
+    } = dados;
+
+    const totalAssinantes = [presidente, vicePresidente, secretario].filter(Boolean).length + (demaisPresentes ? demaisPresentes.length : 0);
+    const pautaCompactaClass = (itensPauta && itensPauta.length <= 10) ? ' nao-quebrar' : '';
+    const encerramentoCompactoClass = totalAssinantes <= 12 ? ' nao-quebrar' : '';
+
+    const itensSuplentesConvidados = [
+        gruposPresentes.suplente_empregado.map(linhaSuplente).join(''),
+        gruposPresentes.suplente_empregador.map(linhaSuplente).join(''),
+        gruposPresentes.convidados.map(p => `<li>${escapeHTML(p.nome)} — ${escapeHTML(p.funcao || 'Convidado(a)')}</li>`).join('')
+    ].join('') || '<li class="vazio">Nenhum</li>';
+
+    const blocoAssinaturas = [
+        presidente ? `<div class="assinatura-item"><div class="linha-assinatura"><b>${escapeHTML(presidente.nome)}</b><br>Presidente da CIPA</div></div>` : '',
+        vicePresidente ? `<div class="assinatura-item"><div class="linha-assinatura"><b>${escapeHTML(vicePresidente.nome)}</b><br>Vice-Presidente da CIPA</div></div>` : '',
+        secretario ? `<div class="assinatura-item"><div class="linha-assinatura"><b>${escapeHTML(secretario.nome)}</b><br>Secretário(a) da CIPA</div></div>` : '',
+        ...demaisPresentes.map(p => `<div class="assinatura-item"><div class="linha-assinatura">${escapeHTML(p.nome)}</div></div>`)
+    ].filter(Boolean).join('');
+
+    return `<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8">
+<title>${escapeHTML(tituloReuniao)} - ${formatSimpleDate(r.data_reuniao)}</title>
+<style>
+    @page { size: A4 portrait; margin: 10mm 11mm 12mm 11mm; }
+    * { box-sizing: border-box; }
+    html, body {
+        margin: 0;
+        padding: 0;
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 10.5px;
+        line-height: 1.38;
+        color: #111;
+        background: #eef1f5;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .no-print {
+        text-align: center;
+        padding: 14px 16px;
+        background: #eef1f5;
+    }
+    .no-print button {
+        padding: 10px 24px;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        border-radius: 8px;
+        border: none;
+        background: #4f46e5;
+        color: #fff;
+        box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25);
+    }
+    .folha {
+        max-width: 210mm;
+        margin: 0 auto 24px;
+        background: #fff;
+        padding: 10mm 11mm;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
+    }
+    table.ata-layout {
+        width: 100%;
+        border-collapse: collapse;
+        border: none;
+    }
+    table.ata-layout > thead { display: table-header-group; }
+    table.ata-layout > thead > tr > td,
+    table.ata-layout > tbody > tr > td {
+        border: none;
+        padding: 0;
+        vertical-align: top;
+    }
+    .cabecalho-wrap {
+        padding-bottom: 8px;
+    }
+    .cabecalho {
+        display: flex;
+        align-items: stretch;
+        border: 1.5px solid #000;
+        background: #fff;
+    }
+    .cabecalho .logo {
+        width: 132px;
+        flex-shrink: 0;
+        padding: 6px 8px;
+        border-right: 1.5px solid #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .cabecalho .logo img {
+        max-width: 100%;
+        max-height: 46px;
+        object-fit: contain;
+    }
+    .cabecalho .titulo-wrap {
+        flex: 1;
+        text-align: center;
+        padding: 6px 10px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+    }
+    .cabecalho .titulo { font-weight: 700; font-size: 13px; letter-spacing: 0.2px; }
+    .cabecalho .subtitulo { font-size: 9.5px; color: #333; margin-top: 2px; }
+    .cabecalho .codigo {
+        width: 112px;
+        flex-shrink: 0;
+        padding: 6px 8px;
+        border-left: 1.5px solid #000;
+        text-align: center;
+        font-weight: 700;
+        font-size: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .secao-box {
+        border: 1.5px solid #000;
+        margin-bottom: 8px;
+        background: #fff;
+    }
+    .secao-box:last-child { margin-bottom: 0; }
+    .nao-quebrar {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .secao-titulo {
+        font-weight: 700;
+        font-size: 11px;
+        background: #d9d9d9;
+        padding: 5px 8px;
+        border-bottom: 1px solid #000;
+        break-after: avoid;
+        page-break-after: avoid;
+    }
+    .subbloco {
+        padding: 5px 8px 6px;
+        border-bottom: 1px solid #d4d4d4;
+    }
+    .subbloco:last-child { border-bottom: none; }
+    .subbloco-tabela { padding: 0; }
+    .subbloco-tabela .subsecao-titulo { padding: 5px 8px; }
+    .subsecao-titulo {
+        font-weight: 700;
+        font-size: 10.5px;
+        margin: 0 0 3px;
+        break-after: avoid;
+        page-break-after: avoid;
+    }
+    .linha {
+        display: flex;
+        border-bottom: 1px solid #000;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .linha:last-child { border-bottom: none; }
+    .campo {
+        flex: 1;
+        padding: 4px 8px;
+        border-right: 1px solid #000;
+        word-break: break-word;
+    }
+    .campo:last-child { border-right: none; }
+    .campo b { margin-right: 3px; }
+    .bloco-texto {
+        white-space: pre-line;
+        min-height: 14px;
+        margin: 0;
+        word-break: break-word;
+    }
+    .texto-multilinha {
+        white-space: pre-line;
+        word-break: break-word;
+    }
+    .bloco-intro { margin: 0 0 3px; }
+    .lista {
+        padding: 0 0 0 20px;
+        margin: 0;
+    }
+    .lista li {
+        margin-bottom: 2px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .lista li:last-child { margin-bottom: 0; }
+    .lista-acidentes {
+        padding: 0 0 0 18px;
+        margin: 0;
+    }
+    .lista-acidentes li { margin-bottom: 2px; }
+    .vazio { color: #777; }
+    table.tabela-dados {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+    table.tabela-dados thead { display: table-header-group; }
+    table.tabela-dados tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    table.tabela-dados th,
+    table.tabela-dados td {
+        border: 1px solid #000;
+        padding: 4px 6px;
+        font-size: 10px;
+        vertical-align: middle;
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+    }
+    table.tabela-dados th:first-child,
+    table.tabela-dados td:first-child { border-left: none; }
+    table.tabela-dados th:last-child,
+    table.tabela-dados td:last-child { border-right: none; }
+    table.tabela-dados tbody tr:last-child td { border-bottom: none; }
+    table.tabela-dados th {
+        background: #e5e5e5;
+        font-size: 9.8px;
+        text-align: center;
+    }
+    .clausula {
+        padding: 6px 8px;
+        font-size: 10px;
+        text-align: justify;
+        border-bottom: 1px solid #d4d4d4;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .clausula:last-child { border-bottom: none; }
+    .clausula b { display: block; margin-bottom: 2px; }
+    .fecho {
+        padding: 8px 10px 4px;
+        font-size: 10.5px;
+        text-align: justify;
+        break-after: avoid;
+        page-break-after: avoid;
+    }
+    .fecho-data {
+        margin-top: 8px;
+        font-weight: 600;
+    }
+    .assinaturas {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px 18px;
+        padding: 10px 12px 14px;
+    }
+    .assinatura-item {
+        width: calc(33.333% - 14px);
+        min-width: 165px;
+        text-align: center;
+        font-size: 9.8px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .assinatura-item .linha-assinatura {
+        border-top: 1px solid #000;
+        margin-top: 28px;
+        padding-top: 4px;
+        line-height: 1.3;
+    }
+    @media print {
+        html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+        .no-print { display: none !important; }
+        .folha { max-width: none !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; }
+    }
+</style></head>
+<body>
+    <div class="no-print"><button onclick="window.print()">🖨️ Imprimir / Salvar como PDF (A4 Retrato)</button></div>
+    <div class="folha">
+        <table class="ata-layout">
+            <thead>
+                <tr>
+                    <td class="cabecalho-wrap">
+                        <div class="cabecalho">
+                            <div class="logo"><img src="${LOGO_COP_BASE64}" alt="COP"></div>
+                            <div class="titulo-wrap">
+                                <div class="titulo">${escapeHTML(tituloReuniao)}</div>
+                                <div class="subtitulo">COMISSÃO INTERNA DE PREVENÇÃO DE ACIDENTES E ASSÉDIO — CIPA${gestaoLabel ? ' — GESTÃO ' + escapeHTML(gestaoLabel) : ''}</div>
+                            </div>
+                            ${codigoAta ? `<div class="codigo">${escapeHTML(codigoAta)}</div>` : ''}
+                        </div>
+                    </td>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>
+                        <section class="secao-box nao-quebrar">
+                            <div class="secao-titulo">1. IDENTIFICAÇÃO E CONTEXTO</div>
+                            <div class="linha">
+                                <div class="campo" style="flex:2;"><b>Razão Social:</b> ${escapeHTML(EMPRESA_INFO.razaoSocial)}</div>
+                            </div>
+                            <div class="linha">
+                                <div class="campo"><b>CNPJ:</b> ${escapeHTML(EMPRESA_INFO.cnpj)}</div>
+                                <div class="campo" style="flex:1.4;"><b>CNAE:</b> ${escapeHTML(EMPRESA_INFO.cnaePrincipal)}</div>
+                                <div class="campo" style="flex:0.7;"><b>Grau de Risco:</b> ${escapeHTML(EMPRESA_INFO.grauRisco) || '(não informado)'}</div>
+                            </div>
+                            <div class="linha">
+                                <div class="campo" style="flex:2;"><b>Unidade/Estabelecimento:</b> Ramal do Agreste${r.local ? ' — ' + escapeHTML(r.local) : ''}</div>
+                                <div class="campo"><b>Modalidade:</b> ${modalidadeLabel}</div>
+                            </div>
+                            <div class="linha">
+                                <div class="campo"><b>Data:</b> ${formatSimpleDate(r.data_reuniao)}</div>
+                                <div class="campo"><b>Horário:</b> ${escapeHTML(r.horario || '')}${r.hora_termino ? ' às ' + escapeHTML(r.hora_termino) : ''}</div>
+                                <div class="campo"><b>Cidade/UF:</b> ${escapeHTML(r.cidade_uf || '')}</div>
+                            </div>
+                            ${r.descricao ? `<div class="linha"><div class="campo"><b>Descrição:</b> ${escapeHTML(r.descricao)}</div></div>` : ''}
+                        </section>
+
+                        <section class="secao-box">
+                            <div class="secao-titulo">2. REGISTRO DE PRESENÇAS E QUORUM (NR-5.6.3)</div>
+                            <div class="subbloco nao-quebrar">
+                                <div class="subsecao-titulo">Membros Efetivos Presentes (Representantes do Empregador):</div>
+                                <ol class="lista">${gruposPresentes.titular_empregador.map(linhaMembro).join('') || '<li class="vazio">Nenhum</li>'}</ol>
+                            </div>
+                            <div class="subbloco nao-quebrar">
+                                <div class="subsecao-titulo">Membros Efetivos Presentes (Representantes dos Empregados):</div>
+                                <ol class="lista">${gruposPresentes.titular_empregado.map(linhaMembro).join('') || '<li class="vazio">Nenhum</li>'}</ol>
+                            </div>
+                            <div class="subbloco nao-quebrar">
+                                <div class="subsecao-titulo">Suplentes / Convidados / Especialistas:</div>
+                                <ul class="lista">${itensSuplentesConvidados}</ul>
+                            </div>
+                            <div class="subbloco nao-quebrar">
+                                <div class="subsecao-titulo">Ausências Justificadas / Injustificadas:</div>
+                                <ul class="lista">${linhasAusentes || '<li class="vazio">Nenhuma</li>'}</ul>
+                            </div>
+                        </section>
+
+                        <section class="secao-box${pautaCompactaClass}">
+                            <div class="secao-titulo">3. PAUTA DA REUNIÃO</div>
+                            <div class="subbloco">
+                                <ol class="lista">${listaPauta || '<li class="vazio">Nenhum item de pauta registrado</li>'}</ol>
+                            </div>
+                        </section>
+
+                        <section class="secao-box">
+                            <div class="secao-titulo">4. DELIBERAÇÕES E REGISTRO DAS DISCUSSÕES</div>
+                            <div class="subbloco nao-quebrar">
+                                <div class="subsecao-titulo">4.1 Análise de Acidentes e Incidentes</div>
+                                <div class="bloco-intro">No período de ${formatSimpleDate(periodo.inicio.toISOString().slice(0, 10))} a ${formatSimpleDate(periodo.fim.toISOString().slice(0, 10))}, foram registrados:</div>
+                                <ul class="lista-acidentes">
+                                    <li>Acidentes CPT (Com Perda de Tempo): ${statsAcidentes.cpt} | SPT (Sem Perda de Tempo): ${statsAcidentes.spt}</li>
+                                    <li>Quase-Acidentes (Near Miss): ${r.quase_acidentes_qtd ?? '(não informado)'} | Acidentes de Trajeto: ${r.acidentes_trajeto_qtd ?? '(não informado)'}</li>
+                                    <li>Detalhamento das Análises: <span class="texto-multilinha">${escapeHTML(r.detalhamento_acidentes || '(nenhum registro adicional)')}</span></li>
+                                </ul>
+                            </div>
+                            <div class="subbloco nao-quebrar">
+                                <div class="subsecao-titulo">4.2 Ações de Combate ao Assédio e Outras Formas de Violência</div>
+                                <div class="bloco-texto">${escapeHTML(r.acoes_assedio || '(nenhum registro nesta reunião)')}</div>
+                            </div>
+                            <div class="subbloco nao-quebrar">
+                                <div class="subsecao-titulo">4.3 Relato das Inspeções de Campo</div>
+                                <div class="bloco-texto">${escapeHTML(r.relato_inspecoes || '(nenhum registro nesta reunião)')}</div>
+                            </div>
+                            <div class="subbloco subbloco-tabela">
+                                <div class="subsecao-titulo">4.4 Outros Assuntos Tratados</div>
+                                <table class="tabela-dados">
+                                    <thead><tr><th style="width:7%;">Nº</th><th style="width:45%;">ASSUNTO</th><th style="width:28%;">RESPOSTA</th><th style="width:20%;">RESPONSÁVEL</th></tr></thead>
+                                    <tbody>${linhasAssuntos || '<tr><td colspan="4" style="text-align:center;" class="vazio">Nenhum assunto adicional registrado</td></tr>'}</tbody>
+                                </table>
+                            </div>
+                        </section>
+
+                        <section class="secao-box">
+                            <div class="secao-titulo">5. PLANO DE AÇÃO MATRIZ (5W2H)</div>
+                            <table class="tabela-dados">
+                                <thead><tr><th style="width:9%;">ID</th><th style="width:28%;">Descrição da Inconformidade / Risco</th><th style="width:28%;">Medida Preventiva / Corretiva</th><th style="width:15%;">Responsável</th><th style="width:10%;">Prazo</th><th style="width:10%;">Status</th></tr></thead>
+                                <tbody>${linhasPlanoAcao || '<tr><td colspan="6" style="text-align:center;" class="vazio">Nenhuma pendência aberta nesta reunião</td></tr>'}</tbody>
+                            </table>
+                        </section>
+
+                        <section class="secao-box nao-quebrar">
+                            <div class="secao-titulo">6. CLÁUSULAS DE RESGUARDO JURÍDICO E COMPLIANCE</div>
+                            <div class="clausula"><b>6.1. Autonomia de Manifestação e Rastreabilidade das Denúncias:</b>Fica consignado que todos os membros presentes tiveram livre palavra para expor condições de risco e propor melhorias. Todas as solicitações de intervenção em ambientes de trabalho foram devidamente protocoladas e encaminhadas à gestão de SST/Diretoria para viabilidade técnica e orçamentária.</div>
+                            <div class="clausula"><b>6.2. Proteção de Dados e Sigilo (LGPD — Lei 13.709/18):</b>Os dados pessoais e eventuais dados sensíveis de trabalhadores envolvidos em acidentes ou denúncias citados nesta reunião são tratados sob estrito sigilo funcional, sendo vedada a divulgação pública de nomes ou prontuários médicos nesta ata.</div>
+                            <div class="clausula"><b>6.3. Ciência da Representação Operacional:</b>A comissão valida que as inspeções realizadas cobrem as condições reais de trabalho e que eventuais recusas de trabalho fundamentadas (NR-1) registradas pelos empregados foram tratadas com a devida prioridade técnica.</div>
+                        </section>
+
+                        <section class="secao-box${encerramentoCompactoClass}">
+                            <div class="secao-titulo">7. ENCERRAMENTO E ASSINATURAS</div>
+                            <div class="fecho">
+                                Nada mais havendo a tratar, a reunião foi encerrada às ${r.hora_termino ? escapeHTML(r.hora_termino) : '(horário de término não informado)'}, sendo a presente ata lavrada por mim, ${escapeHTML(secretario?.nome || 'Secretário(a) da CIPA')}, lida, aprovada e assinada pelos membros presentes.
+                                <div class="fecho-data">${escapeHTML(r.cidade_uf || '_____________________')}, ${formatarDataExtensoCipa(r.data_reuniao)}.</div>
+                            </div>
+                            <div class="assinaturas">
+                                ${blocoAssinaturas}
+                            </div>
+                        </section>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</body></html>`;
+}
+
 async function gerarAtaCipa() {
     const id = document.getElementById('cipaReuniaoFormCard').dataset.id;
     const salvo = allCipaReunioes.find(x => x.id === id);
@@ -3122,7 +3543,7 @@ async function gerarAtaCipa() {
 
     const itensAssuntos = normalizarItensCipa(r.assuntos_tratados);
     const linhasAssuntos = itensAssuntos.map((item, i) => `<tr>
-        <td style="text-align:center; width:40px;">${String(i + 1).padStart(2, '0')}</td>
+        <td style="text-align:center;">${String(i + 1).padStart(2, '0')}</td>
         <td>${escapeHTML(item.texto || '')}</td>
         <td>${escapeHTML(item.resposta || '')}</td>
         <td>${escapeHTML(item.responsavel || '')}</td>
@@ -3137,12 +3558,12 @@ async function gerarAtaCipa() {
     // Seção 5: matriz 5W2H com as pendências de Plano de Ação abertas nesta reunião.
     const pendenciasDaReuniao = allCipaPlanoAcao.filter(p => p.reuniao_id === r.id);
     const linhasPlanoAcao = pendenciasDaReuniao.map((p, i) => `<tr>
-        <td style="text-align:center; width:60px;">ACT-${String(i + 1).padStart(2, '0')}</td>
+        <td style="text-align:center;">ACT-${String(i + 1).padStart(2, '0')}</td>
         <td>${escapeHTML(p.descricao || '')}</td>
         <td>${escapeHTML(p.observacoes || '')}</td>
         <td>${escapeHTML(p.responsavel || '')}</td>
-        <td style="text-align:center; width:90px;">${formatSimpleDate(p.prazo)}</td>
-        <td style="text-align:center; width:100px;">${PLANO_ACAO_STATUS_LABELS[p.status] || p.status || ''}</td>
+        <td style="text-align:center;">${formatSimpleDate(p.prazo)}</td>
+        <td style="text-align:center;">${PLANO_ACAO_STATUS_LABELS[p.status] || p.status || ''}</td>
     </tr>`).join('');
 
     // Seção 7: Presidente/Vice-Presidente/Secretário são localizados pelo papel
@@ -3155,127 +3576,29 @@ async function gerarAtaCipa() {
 
     const tituloReuniao = `ATA DE REUNIÃO ${(r.tipo === 'extraordinaria' ? 'EXTRAORDINÁRIA' : r.tipo === 'posse' ? 'DE POSSE' : 'ORDINÁRIA')}${r.numero_ordinaria ? ' Nº ' + String(r.numero_ordinaria).padStart(2, '0') + '/' + parseLocalDate(r.data_reuniao).getFullYear() : ''}`;
     const modalidadeLabel = r.modalidade === 'videoconferencia' ? 'Videoconferência' : 'Presencial';
+    const gestaoLabel = allCipaMembros.some(m => m.gestao) ? (allCipaMembros.find(m => m.gestao)?.gestao || '') : '';
 
-    const html = `<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="UTF-8">
-<title>${escapeHTML(tituloReuniao)} - ${formatSimpleDate(r.data_reuniao)}</title>
-<style>
-    body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #111; margin: 20px; }
-    .folha { max-width: 1000px; margin: 0 auto; border: 2px solid #000; }
-    .cabecalho { display: flex; align-items: stretch; border-bottom: 2px solid #000; }
-    .cabecalho .logo { width: 160px; padding: 8px 10px; border-right: 2px solid #000; text-align: center; display: flex; align-items: center; justify-content: center; }
-    .cabecalho .titulo-wrap { flex: 1; text-align: center; padding: 8px 10px; display:flex; flex-direction:column; align-items:center; justify-content:center; }
-    .cabecalho .titulo { font-weight: 700; font-size: 14px; }
-    .cabecalho .subtitulo { font-size: 11px; color: #444; margin-top: 2px; }
-    .cabecalho .codigo { width: 120px; padding: 8px 10px; border-left: 2px solid #000; text-align: center; font-weight: 700; font-size: 11px; display:flex; align-items:center; justify-content:center; }
-    .secao-titulo { font-weight: 700; font-size: 12.5px; background: #d9d9d9; padding: 6px 10px; border-bottom: 1px solid #000; border-top: 2px solid #000; }
-    .subsecao-titulo { font-weight: 700; font-size: 12px; padding: 8px 10px 2px; }
-    .linha { display: flex; border-bottom: 1px solid #000; }
-    .campo { flex: 1; padding: 6px 10px; border-right: 1px solid #000; }
-    .campo:last-child { border-right: none; }
-    .campo b { margin-right: 4px; }
-    .campo-titulo { font-weight: 700; text-align: center; }
-    .bloco-texto { padding: 4px 10px 10px; white-space: pre-line; min-height: 16px; }
-    .lista { padding: 4px 10px 10px 28px; margin: 0; }
-    .lista li { margin-bottom: 3px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #000; padding: 5px 6px; font-size: 11px; }
-    th { background: #e5e5e5; font-size: 10.5px; }
-    .clausula { padding: 8px 10px; font-size: 11px; text-align: justify; border-bottom: 1px solid #ccc; }
-    .clausula b { display:block; margin-bottom: 3px; }
-    .fecho { padding: 10px; font-size: 12px; }
-    .assinaturas { display: flex; flex-wrap: wrap; gap: 20px; padding: 16px 10px; }
-    .assinatura-item { width: 220px; text-align: center; font-size: 11px; }
-    .assinatura-item .linha-assinatura { border-top: 1px solid #000; margin-top: 30px; padding-top: 4px; }
-    .no-print { text-align: center; margin: 16px 0; }
-    .no-print button { padding: 10px 24px; font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 8px; border: none; background: #4f46e5; color: #fff; }
-    @media print { .no-print { display: none; } body { margin: 0; } .folha { border: 2px solid #000; } }
-</style></head>
-<body>
-    <div class="no-print"><button onclick="window.print()">🖨️ Imprimir / Salvar como PDF</button></div>
-    <div class="folha">
-        <div class="cabecalho">
-            <div class="logo"><img src="${LOGO_COP_BASE64}" alt="COP" style="max-width:100%; max-height:56px; object-fit:contain;"></div>
-            <div class="titulo-wrap">
-                <div class="titulo">${escapeHTML(tituloReuniao)}</div>
-                <div class="subtitulo">COMISSÃO INTERNA DE PREVENÇÃO DE ACIDENTES E ASSÉDIO — CIPA${allCipaMembros.some(m => m.gestao) ? ' — GESTÃO ' + escapeHTML(allCipaMembros.find(m => m.gestao)?.gestao || '') : ''}</div>
-            </div>
-            ${codigoAta ? `<div class="codigo">${escapeHTML(codigoAta)}</div>` : ''}
-        </div>
-
-        <div class="secao-titulo">1. IDENTIFICAÇÃO E CONTEXTO</div>
-        <div class="linha">
-            <div class="campo" style="flex:2;"><b>Razão Social:</b> ${escapeHTML(EMPRESA_INFO.razaoSocial)}</div>
-        </div>
-        <div class="linha">
-            <div class="campo"><b>CNPJ:</b> ${escapeHTML(EMPRESA_INFO.cnpj)}</div>
-            <div class="campo"><b>CNAE:</b> ${escapeHTML(EMPRESA_INFO.cnaePrincipal)}</div>
-            <div class="campo"><b>Grau de Risco:</b> ${escapeHTML(EMPRESA_INFO.grauRisco) || '(não informado)'}</div>
-        </div>
-        <div class="linha">
-            <div class="campo" style="flex:2;"><b>Unidade/Estabelecimento:</b> Ramal do Agreste${r.local ? ' — ' + escapeHTML(r.local) : ''}</div>
-            <div class="campo"><b>Modalidade:</b> ${modalidadeLabel}</div>
-        </div>
-        <div class="linha">
-            <div class="campo"><b>Data:</b> ${formatSimpleDate(r.data_reuniao)}</div>
-            <div class="campo"><b>Horário:</b> ${escapeHTML(r.horario || '')}${r.hora_termino ? ' às ' + escapeHTML(r.hora_termino) : ''}</div>
-            <div class="campo"><b>Cidade/UF:</b> ${escapeHTML(r.cidade_uf || '')}</div>
-        </div>
-        ${r.descricao ? `<div class="linha"><div class="campo"><b>Descrição:</b> ${escapeHTML(r.descricao)}</div></div>` : ''}
-
-        <div class="secao-titulo">2. REGISTRO DE PRESENÇAS E QUORUM (NR-5.6.3)</div>
-        <div class="subsecao-titulo">Membros Efetivos Presentes (Representantes do Empregador):</div>
-        <ol class="lista">${gruposPresentes.titular_empregador.map(linhaMembro).join('') || '<li style="color:#888;">Nenhum</li>'}</ol>
-        <div class="subsecao-titulo">Membros Efetivos Presentes (Representantes dos Empregados):</div>
-        <ol class="lista">${gruposPresentes.titular_empregado.map(linhaMembro).join('') || '<li style="color:#888;">Nenhum</li>'}</ol>
-        <div class="subsecao-titulo">Suplentes / Convidados / Especialistas:</div>
-        <ul class="lista">${gruposPresentes.suplente_empregado.map(linhaSuplente).join('')}${gruposPresentes.suplente_empregador.map(linhaSuplente).join('')}${gruposPresentes.convidados.map(p => `<li>${escapeHTML(p.nome)} — ${escapeHTML(p.funcao || 'Convidado(a)')}</li>`).join('') || (gruposPresentes.suplente_empregado.length + gruposPresentes.suplente_empregador.length === 0 ? '<li style="color:#888;">Nenhum</li>' : '')}</ul>
-        <div class="subsecao-titulo">Ausências Justificadas / Injustificadas:</div>
-        <ul class="lista">${linhasAusentes || '<li style="color:#888;">Nenhuma</li>'}</ul>
-
-        <div class="secao-titulo">3. PAUTA DA REUNIÃO</div>
-        <ol class="lista">${listaPauta || '<li style="color:#888;">Nenhum item de pauta registrado</li>'}</ol>
-
-        <div class="secao-titulo">4. DELIBERAÇÕES E REGISTRO DAS DISCUSSÕES</div>
-        <div class="subsecao-titulo">4.1 Análise de Acidentes e Incidentes</div>
-        <div class="bloco-texto">No período de ${formatSimpleDate(periodo.inicio.toISOString().slice(0, 10))} a ${formatSimpleDate(periodo.fim.toISOString().slice(0, 10))}, foram registrados:<br>
-        • Acidentes CPT (Com Perda de Tempo): ${statsAcidentes.cpt} | SPT (Sem Perda de Tempo): ${statsAcidentes.spt}<br>
-        • Quase-Acidentes (Near Miss): ${r.quase_acidentes_qtd ?? '(não informado)'} | Acidentes de Trajeto: ${r.acidentes_trajeto_qtd ?? '(não informado)'}<br>
-        • Detalhamento das Análises: ${escapeHTML(r.detalhamento_acidentes || '(nenhum registro adicional)')}</div>
-        <div class="subsecao-titulo">4.2 Ações de Combate ao Assédio e Outras Formas de Violência</div>
-        <div class="bloco-texto">${escapeHTML(r.acoes_assedio || '(nenhum registro nesta reunião)')}</div>
-        <div class="subsecao-titulo">4.3 Relato das Inspeções de Campo</div>
-        <div class="bloco-texto">${escapeHTML(r.relato_inspecoes || '(nenhum registro nesta reunião)')}</div>
-        <div class="subsecao-titulo">4.4 Outros Assuntos Tratados</div>
-        <table>
-            <thead><tr><th style="width:40px;">Nº</th><th>ASSUNTO</th><th style="width:220px;">RESPOSTA</th><th style="width:150px;">RESPONSÁVEL</th></tr></thead>
-            <tbody>${linhasAssuntos || '<tr><td colspan="4" style="text-align:center; color:#888;">Nenhum assunto adicional registrado</td></tr>'}</tbody>
-        </table>
-
-        <div class="secao-titulo">5. PLANO DE AÇÃO MATRIZ (5W2H)</div>
-        <table>
-            <thead><tr><th>ID</th><th>Descrição da Inconformidade / Risco</th><th>Medida Preventiva / Corretiva</th><th>Responsável</th><th>Prazo</th><th>Status</th></tr></thead>
-            <tbody>${linhasPlanoAcao || '<tr><td colspan="6" style="text-align:center; color:#888;">Nenhuma pendência aberta nesta reunião</td></tr>'}</tbody>
-        </table>
-
-        <div class="secao-titulo">6. CLÁUSULAS DE RESGUARDO JURÍDICO E COMPLIANCE</div>
-        <div class="clausula"><b>6.1. Autonomia de Manifestação e Rastreabilidade das Denúncias:</b>Fica consignado que todos os membros presentes tiveram livre palavra para expor condições de risco e propor melhorias. Todas as solicitações de intervenção em ambientes de trabalho foram devidamente protocoladas e encaminhadas à gestão de SST/Diretoria para viabilidade técnica e orçamentária.</div>
-        <div class="clausula"><b>6.2. Proteção de Dados e Sigilo (LGPD — Lei 13.709/18):</b>Os dados pessoais e eventuais dados sensíveis de trabalhadores envolvidos em acidentes ou denúncias citados nesta reunião são tratados sob estrito sigilo funcional, sendo vedada a divulgação pública de nomes ou prontuários médicos nesta ata.</div>
-        <div class="clausula"><b>6.3. Ciência da Representação Operacional:</b>A comissão valida que as inspeções realizadas cobrem as condições reais de trabalho e que eventuais recusas de trabalho fundamentadas (NR-1) registradas pelos empregados foram tratadas com a devida prioridade técnica.</div>
-
-        <div class="secao-titulo">7. ENCERRAMENTO E ASSINATURAS</div>
-        <div class="fecho">
-            Nada mais havendo a tratar, a reunião foi encerrada às ${r.hora_termino ? escapeHTML(r.hora_termino) : '(horário de término não informado)'}, sendo a presente ata lavrada por mim, ${escapeHTML(secretario?.nome || 'Secretário(a) da CIPA')}, lida, aprovada e assinada pelos membros presentes.<br><br>
-            ${escapeHTML(r.cidade_uf || '_____________________')}, ${formatarDataExtensoCipa(r.data_reuniao)}.
-        </div>
-        <div class="assinaturas">
-            ${presidente ? `<div class="assinatura-item"><div class="linha-assinatura">${escapeHTML(presidente.nome)} — Presidente da CIPA</div></div>` : ''}
-            ${vicePresidente ? `<div class="assinatura-item"><div class="linha-assinatura">${escapeHTML(vicePresidente.nome)} — Vice-Presidente da CIPA</div></div>` : ''}
-            ${secretario ? `<div class="assinatura-item"><div class="linha-assinatura">${escapeHTML(secretario.nome)} — Secretário(a) da CIPA</div></div>` : ''}
-            ${demaisPresentes.map(p => `<div class="assinatura-item"><div class="linha-assinatura">${escapeHTML(p.nome)}</div></div>`).join('')}
-        </div>
-    </div>
-</body></html>`;
+    const html = montarHtmlAtaCipa({
+        r,
+        codigoAta,
+        tituloReuniao,
+        modalidadeLabel,
+        gestaoLabel,
+        gruposPresentes,
+        linhaMembro,
+        linhaSuplente,
+        linhasAusentes,
+        listaPauta,
+        itensPauta,
+        linhasAssuntos,
+        periodo,
+        statsAcidentes,
+        linhasPlanoAcao,
+        presidente,
+        vicePresidente,
+        secretario,
+        demaisPresentes
+    });
 
     const blob = new Blob([html], { type: 'text/html' });
     const url = URL.createObjectURL(blob);

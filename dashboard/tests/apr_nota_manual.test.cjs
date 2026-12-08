@@ -8,7 +8,7 @@ const codigo = fs.readFileSync(path.join(painel, 'modules', 'apr_cipa.js'), 'utf
 const html = fs.readFileSync(path.join(painel, 'index.html'), 'utf8');
 const nucleo = fs.readFileSync(path.join(painel, 'dashboard.js'), 'utf8');
 
-assert.match(html, /modules\/apr_cipa\.js\?v=300\.1/);
+assert.match(html, /modules\/apr_cipa\.js\?v=300\.2/);
 assert.match(html, /id="aprFormAvulsosContainer"/);
 assert.match(html, />Colaborador avulso</);
 assert.match(html, /Nome de quem vai na atividade e não está na equipe\. Ex\.: motorista emprestado\./);

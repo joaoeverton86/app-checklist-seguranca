@@ -233,9 +233,9 @@ test('1. Verificações estáticas, rota Opção 2 no menu lateral, cache-buster
     assert.match(html, /modules\/apresentacoes_sst\.js\?v=2/, 'apresentacoes_sst.js?v=2 deve estar carregado no HTML');
     assert.match(html, /modules\/ia_mapa_mental\.js\?v=2/, 'ia_mapa_mental.js?v=2 deve estar carregado');
     assert.match(html, /modules\/ia_aprendizado\.js\?v=5/, 'ia_aprendizado.js?v=5 deve estar carregado');
-    assert.match(html, /dashboard\.js\?v=303\.28/, 'dashboard.js?v=303.28 deve estar atualizado');
+    assert.match(html, /dashboard\.js\?v=303\.29/, 'dashboard.js?v=303.29 deve estar atualizado');
     assert.match(html, /modules\/epi_estoque\.js\?v=303\.5/, 'epi_estoque.js?v=303.5 deve estar atualizado');
-    assert.match(html, /modules\/apr_cipa\.js\?v=300\.1/, 'apr_cipa.js?v=300.1 acompanha a faixa de escrita na impressão da APR');
+    assert.match(html, /modules\/apr_cipa\.js\?v=300\.2/, 'apr_cipa.js?v=300.2 acompanha a faixa de escrita na impressão da APR');
 
     const posMapa = html.indexOf('modules/ia_mapa_mental.js?v=2');
     const posIa = html.indexOf('modules/ia_aprendizado.js?v=5');

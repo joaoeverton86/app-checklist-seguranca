@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cache-v221';
+const CACHE_NAME = 'cache-v222';
 const SHELL_URLS = [
     './',
     './index.html',

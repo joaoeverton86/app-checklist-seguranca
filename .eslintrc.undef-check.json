@@ -46,7 +46,12 @@
     "listarMesesPendencia": "readonly",
     "rotuloMesChave": "readonly",
     "equipamentosSemChecklistNoMes": "readonly",
-    "preencherSeletorMesPendencia": "readonly"
+    "preencherSeletorMesPendencia": "readonly",
+    "dataLancamentoPendenciaPainel": "readonly",
+    "montarUrlChecklistCampo": "readonly",
+    "lerParametrosAberturaChecklist": "readonly",
+    "validarDataChecklistCampo": "readonly",
+    "validarAberturaChecklistCampo": "readonly"
   },
   "rules": {
     "no-undef": "error",

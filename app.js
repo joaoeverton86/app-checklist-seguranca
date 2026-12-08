@@ -278,6 +278,7 @@ async function initDynamicEquipmentTypes() {
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
+    guardarAberturaChecklistDaUrl();
     const savedVersion = localStorage.getItem('app_version');
     if (savedVersion && savedVersion !== APP_VERSION) {
         localStorage.setItem('app_version', APP_VERSION);
@@ -337,7 +338,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const session = JSON.parse(sessionStr);
             updateNavigationForRole(session.role);
             updateWelcomeBanner();
-            showPage('pageHome');
+            await seguirParaHomeOuChecklistDoPainel();
             verificarEAtualizarPapelSessao();
         } catch (e) {
             console.error('Erro ao restaurar sessão:', e);
@@ -8599,11 +8600,69 @@ function startChecklistWithTypeInput(category) {
     startChecklist(category, equipment.id);
 }
 
-async function startChecklistFromPending(patrimonio) {
+var CHAVE_ABERTURA_CHECKLIST = 'checklist_campo_abertura';
+
+function guardarAberturaChecklistDaUrl() {
+    if (typeof lerParametrosAberturaChecklist !== 'function') return;
+    const pedido = lerParametrosAberturaChecklist(window.location.search);
+    if (!pedido) return;
+    try {
+        sessionStorage.setItem(CHAVE_ABERTURA_CHECKLIST, JSON.stringify(pedido));
+    } catch (e) {}
+    if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    }
+}
+
+async function abrirChecklistGuardadoDoPainel() {
+    let bruto = null;
+    try { bruto = sessionStorage.getItem(CHAVE_ABERTURA_CHECKLIST); } catch (e) { return false; }
+    if (!bruto) return false;
+    if (!localStorage.getItem('active_session')) return false;
+
+    let pedido = null;
+    try { pedido = JSON.parse(bruto); } catch (e) {
+        try { sessionStorage.removeItem(CHAVE_ABERTURA_CHECKLIST); } catch (err) {}
+        return false;
+    }
+
+    let cadastros = [];
+    try { cadastros = await getAllFromIndexedDB('cadastros'); } catch (e) { cadastros = []; }
+    const alvo = String(pedido.patrimonio || '').trim().toUpperCase();
+    const jaTem = (cadastros || []).some(c => String((c && (c.patrimonio || c.id)) || '').trim().toUpperCase() === alvo);
+    if (!jaTem && navigator.onLine && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+        try { await sincronizarComSupabase(true); } catch (e) {}
+        try { cadastros = await getAllFromIndexedDB('cadastros'); } catch (e) {}
+    }
+
+    const resultado = (typeof validarAberturaChecklistCampo === 'function')
+        ? validarAberturaChecklistCampo(pedido, cadastros, new Date())
+        : { ok: false, mensagem: 'Não foi possível validar o checklist.' };
+    try { sessionStorage.removeItem(CHAVE_ABERTURA_CHECKLIST); } catch (e) {}
+    if (!resultado.ok) {
+        showToast(resultado.mensagem || 'Não foi possível abrir o checklist.');
+        return false;
+    }
+    return await startChecklistFromPending(resultado.patrimonio, resultado.data);
+}
+
+async function seguirParaHomeOuChecklistDoPainel() {
+    try {
+        const abriu = await abrirChecklistGuardadoDoPainel();
+        if (abriu) return;
+    } catch (e) {
+        console.error('Erro ao abrir checklist vindo do painel:', e);
+        try { sessionStorage.removeItem(CHAVE_ABERTURA_CHECKLIST); } catch (err) {}
+        showToast('Não foi possível abrir o checklist indicado pelo painel.');
+    }
+    showPage('pageHome');
+}
+
+async function startChecklistFromPending(patrimonio, dataExplicita) {
     const cadastro = await getFromIndexedDB('cadastros', patrimonio);
     if (!cadastro) {
         showToast('Equipamento não encontrado');
-        return;
+        return false;
     }
     
     const tipo = cadastro.tipo;
@@ -8611,13 +8670,13 @@ async function startChecklistFromPending(patrimonio) {
     
     if (!tipo || !EQUIPMENT_TYPES[tipo]) {
         showToast('Tipo de equipamento inválido');
-        return;
+        return false;
     }
     
     const equipment = EQUIPMENT_TYPES[tipo].find(e => e.id === categoria);
     if (!equipment) {
         showToast('Categoria de equipamento não encontrada');
-        return;
+        return false;
     }
     
     currentEquipment = equipment;
@@ -8625,9 +8684,14 @@ async function startChecklistFromPending(patrimonio) {
     checklistData = {};
     clearReinspectionState();
 
-    // Pendência de mês passado: último dia daquele mês (dentro da competência).
-    // Mês corrente, ou filtro que não é um mês: hoje em Brasília. O campo segue editável.
-    document.getElementById('checklistDate').value = dataPadraoChecklist(
+    // Data vinda do painel (já validada) tem prioridade. Sem ela: mês passado = último
+    // dia daquele mês; mês corrente = hoje em Brasília. O campo segue editável.
+    let dataCampo = '';
+    if (dataExplicita && typeof validarDataChecklistCampo === 'function') {
+        const validada = validarDataChecklistCampo(dataExplicita, new Date());
+        if (validada.ok) dataCampo = validada.iso;
+    }
+    document.getElementById('checklistDate').value = dataCampo || dataPadraoChecklist(
         chaveMesDoFiltro(reportFilter, reportMesReferencia, new Date()),
         new Date()
     );
@@ -8656,6 +8720,7 @@ async function startChecklistFromPending(patrimonio) {
     document.getElementById('prazoAdequacao').style.display = 'none';
     
     showPage('pageChecklistForm');
+    return true;
 }
 
 // ============================================
@@ -9249,7 +9314,7 @@ async function realizarLogin() {
         updateNavigationForRole(userRole);
         updateWelcomeBanner();
         showToast(`Bem-vindo, ${userName}!`);
-        showPage('pageHome');
+        await seguirParaHomeOuChecklistDoPainel();
     } else {
         if (errorDiv) {
             errorDiv.textContent = '❌ Matrícula/E-mail ou senha incorretos.';

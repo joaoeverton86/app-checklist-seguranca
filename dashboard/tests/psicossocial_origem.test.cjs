@@ -177,7 +177,7 @@ test('HTML tem os pontos de montagem da origem e os novos recursos', () => {
     for (const id of ['modalPsico_origemBox', 'baixaLote_origemBox', 'sinPsico_origemBox']) assert.ok(html.includes('id="' + id + '"'), id);
     // Profissional livre da baixa em lote só aparece para os demais exames complementares.
     assert.ok(html.includes('id="baixaLote_profissionalBox" style="display:none;'));
-    assert.ok(html.includes('saude_psicossocial.js?v=303.7') && html.includes('dashboard.js?v=303.26'));
+    assert.ok(html.includes('saude_psicossocial.js?v=303.7') && html.includes('dashboard.js?v=303.27'));
     assert.ok(core.includes('exportarConsultaMensalPcmsoExcel()') && core.includes('id="pcmsoOrigem"'));
     assert.ok(core.includes('id="pcmsoDataInicio"') && core.includes('id="pcmsoDataFim"') && core.includes('definirModoPeriodoConsultaMensalPcmso'));
 });

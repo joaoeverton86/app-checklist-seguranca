@@ -1,7 +1,8 @@
-const CACHE_NAME = 'cache-v220';
+const CACHE_NAME = 'cache-v221';
 const SHELL_URLS = [
     './',
     './index.html',
+    './checklist-pendencias.js',
     './app.js',
     './bloco-anotacoes-mobile.js',
     './bloco-anotacoes.css',

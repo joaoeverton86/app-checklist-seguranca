@@ -648,6 +648,10 @@
                     <button class="status-btn na" id="filterSemana" onclick="setReportFilter('semana')" style="flex: 1; min-width: 80px;">Última Semana</button>
                     <button class="status-btn na" id="filterTodos" onclick="setReportFilter('todos')" style="flex: 1; min-width: 80px;">Todos</button>
                 </div>
+                <div style="margin-bottom: 10px;">
+                    <label class="form-label" for="filtroMesPendencia" style="font-size: 11px;">Mês de referência</label>
+                    <select id="filtroMesPendencia" class="form-input" onchange="setReportMesReferencia(this.value)" aria-label="Mês de referência das pendências" style="padding: 8px; font-size: 13px;"></select>
+                </div>
                 <div id="customDateFilter" style="display: none;">
                     <div style="display: flex; gap: 8px; align-items: center;">
                         <div style="flex: 1;">
@@ -1570,7 +1574,8 @@
 
     <script src="qrcode.min.js?v=219"></script>
     <script src="data.js?v=219"></script>
-    <script src="app.js?v=219"></script>
+    <script src="checklist-pendencias.js?v=1.1"></script>
+    <script src="app.js?v=221"></script>
     <script src="bloco-anotacoes-mobile.js?v=1"></script>
     <script src="dashboard/modules/bloco_anotacoes.js?v=2"></script>
 </body>

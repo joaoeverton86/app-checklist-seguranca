@@ -278,6 +278,7 @@ async function initDynamicEquipmentTypes() {
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
+    guardarAberturaChecklistDaUrl();
     const savedVersion = localStorage.getItem('app_version');
     if (savedVersion && savedVersion !== APP_VERSION) {
         localStorage.setItem('app_version', APP_VERSION);
@@ -337,7 +338,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const session = JSON.parse(sessionStr);
             updateNavigationForRole(session.role);
             updateWelcomeBanner();
-            showPage('pageHome');
+            await seguirParaHomeOuChecklistDoPainel();
             verificarEAtualizarPapelSessao();
         } catch (e) {
             console.error('Erro ao restaurar sessão:', e);
@@ -569,10 +570,11 @@ async function cleanDuplicateCadastros() {
 }
 
 function initDateDefaults() {
-    const today = new Date().toISOString().split('T')[0];
+    const today = dataHojeChecklist();
     const dateInput = document.getElementById('checklistDate');
     if (dateInput) dateInput.value = today;
-    
+    sincronizarSeletorMesPendencia();
+
     const issueDate = document.getElementById('issueDate');
     if (issueDate) {
         const now = new Date();
@@ -2559,7 +2561,7 @@ function startChecklist(category, equipmentId) {
     clearReinspectionState();
     
     // Inicializar dados do formulário
-    document.getElementById('checklistDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('checklistDate').value = dataHojeChecklist();
     document.getElementById('checklistPatrimonio').value = '';
     const nomeInput = document.getElementById('checklistNome');
     const empresaInput = document.getElementById('checklistEmpresa');
@@ -3506,7 +3508,7 @@ async function salvarInterdicaoUrgente() {
     const checklist = {
         id: Date.now().toString(),
         timestamp: new Date().toISOString(),
-        date: new Date().toISOString().split('T')[0],
+        date: dataHojeChecklist(),
         patrimonio: patrimonio,
         nome: cadastro.nome,
         empresa: cadastro.empresa || '',
@@ -3692,7 +3694,7 @@ async function saveChecklist() {
     }
 
     const prazo = document.getElementById('checklistPrazo')?.value || null;
-    const dateVal = formData.date || (document.getElementById('checklistDate')?.value) || new Date().toISOString().split('T')[0];
+    const dateVal = formData.date || (document.getElementById('checklistDate')?.value) || dataHojeChecklist();
     
     const checklist = {
         id: Date.now().toString(),
@@ -5731,7 +5733,7 @@ async function reinspecionarChecklist(id) {
     
     showPage('pageNewChecklist');
 
-    document.getElementById('checklistDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('checklistDate').value = dataHojeChecklist();
     
     const nomeInput = document.getElementById('checklistNome');
     const empresaInput = document.getElementById('checklistEmpresa');
@@ -6085,8 +6087,7 @@ async function renderDashboardCharts() {
 
     const checklists = await getAllFromIndexedDB('checklists');
     const cadastros = await getAllFromIndexedDB('cadastros');
-    const { inicio, fim } = getDateRange();
-    
+
     const selectedCategoria = document.getElementById('reportFilterCategoria')?.value || '';
     const selectedPatrimonio = document.getElementById('reportFilterPatrimonio')?.value || '';
 
@@ -6113,7 +6114,7 @@ async function renderDashboardCharts() {
         return result;
     }
     
-    let checklistsMes = checklists.filter(c => { const d = parseLocalDate(c.date); return d >= inicio && d <= fim; });
+    let checklistsMes = checklistsNoPeriodoSelecionado(checklists);
     checklistsMes = filterChecklistArray(checklistsMes);
     
     if (checklistsMes.length === 0) return;
@@ -6179,9 +6180,54 @@ async function renderDashboardCharts() {
 let reportFilter = 'mes';
 let reportFilterCustomFrom = null;
 let reportFilterCustomTo = null;
+let reportMesReferencia = null;
+
+// Hoje no calendário de Brasília. Não usa toISOString(): depois das 21h o UTC já é o dia seguinte.
+function dataHojeChecklist(instante) {
+    if (typeof hojeIsoBrasilia === 'function') return hojeIsoBrasilia(instante || new Date());
+    const n = instante || new Date();
+    const p = (v) => String(v).padStart(2, '0');
+    return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`;
+}
+
+function sincronizarSeletorMesPendencia() {
+    if (typeof preencherSeletorMesPendencia !== 'function') return;
+    preencherSeletorMesPendencia(document.getElementById('filtroMesPendencia'), {
+        filtro: reportFilter,
+        mesReferencia: reportMesReferencia
+    });
+}
+
+function setReportMesReferencia(chave) {
+    const hoje = (typeof mesCivilAmericaSaoPaulo === 'function')
+        ? mesCivilAmericaSaoPaulo(new Date()).chave
+        : null;
+    if (!chave || (hoje && chave === hoje)) {
+        reportMesReferencia = null;
+        setReportFilter('mes');
+        return;
+    }
+    reportMesReferencia = chave;
+    setReportFilter('mes-ref');
+}
+
+function checklistsNoPeriodoSelecionado(checklists) {
+    const chave = (typeof chaveMesDoFiltro === 'function')
+        ? chaveMesDoFiltro(reportFilter, reportMesReferencia, new Date())
+        : null;
+    if (chave && typeof checklistContaNoMes === 'function') {
+        return (checklists || []).filter(c => checklistContaNoMes(c && c.date, chave));
+    }
+    const { inicio, fim } = getDateRange();
+    return (checklists || []).filter(c => {
+        const d = parseLocalDate(c && c.date);
+        return d >= inicio && d <= fim;
+    });
+}
 
 function setReportFilter(filter) {
     reportFilter = filter;
+    if (filter !== 'mes-ref') reportMesReferencia = null;
     ['filterMes', 'filterSemana', 'filterTodos', 'filterCustom'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.className = 'status-btn na';
@@ -6192,6 +6238,8 @@ function setReportFilter(filter) {
 
     const customDiv = document.getElementById('customDateFilter');
     if (customDiv) customDiv.style.display = filter === 'custom' ? 'block' : 'none';
+
+    sincronizarSeletorMesPendencia();
 
     if (filter !== 'custom') {
         loadReports();
@@ -6239,6 +6287,24 @@ function getDateRange() {
     if (reportFilter === 'todos') {
         return { inicio: new Date(2000, 0, 1), fim: fimAjustado };
     }
+    if (reportFilter === 'mes-ref' && reportMesReferencia) {
+        const partes = String(reportMesReferencia).split('-');
+        const ano = parseInt(partes[0], 10);
+        const mes = parseInt(partes[1], 10);
+        if (ano && mes >= 1 && mes <= 12) {
+            return {
+                inicio: new Date(ano, mes - 1, 1, 0, 0, 0, 0),
+                fim: new Date(ano, mes, 0, 23, 59, 59, 999)
+            };
+        }
+    }
+    const civil = (typeof mesCivilAmericaSaoPaulo === 'function') ? mesCivilAmericaSaoPaulo(now) : null;
+    if (civil) {
+        return {
+            inicio: new Date(civil.ano, civil.mes - 1, 1, 0, 0, 0, 0),
+            fim: new Date(civil.ano, civil.mes, 0, 23, 59, 59, 999)
+        };
+    }
     return { inicio: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0), fim: fimAjustado };
 }
 
@@ -6252,14 +6318,10 @@ function getDateRange() {
 
 async function showStatusDetails(status) {
     const checklists = await getAllFromIndexedDB('checklists');
-    const { inicio, fim } = getDateRange();
     const targetStatus = normalizarStatusChecklist(status);
     
-    let checklistsMes = checklists.filter(c => {
-        const d = parseLocalDate(c.date);
-        const inDate = d >= inicio && d <= fim;
-        const normStatus = normalizarStatusChecklist(c.statusChecklist, c);
-        return inDate && normStatus === targetStatus;
+    let checklistsMes = checklistsNoPeriodoSelecionado(checklists).filter(c => {
+        return normalizarStatusChecklist(c.statusChecklist, c) === targetStatus;
     });
 
     // Se o filtro de data retornou 0 mas existem registros no banco, buscar TODOS do status
@@ -6517,10 +6579,18 @@ async function loadReports() {
             tituloEl.textContent = `📊 Painel - Todos os Dados`;
         } else if (reportFilter === 'custom') {
             tituloEl.textContent = `📊 Painel - Período Personalizado`;
+        } else if (reportFilter === 'mes-ref' && reportMesReferencia) {
+            const partes = String(reportMesReferencia).split('-');
+            const ano = parseInt(partes[0], 10);
+            const mes = parseInt(partes[1], 10);
+            tituloEl.textContent = `📊 Painel do Mês - ${meses[mes - 1] || ''} ${ano}`;
         } else {
-            tituloEl.textContent = `📊 Painel do Mês - ${meses[agora.getMonth()]} ${agora.getFullYear()}`;
+            const civil = (typeof mesCivilAmericaSaoPaulo === 'function') ? mesCivilAmericaSaoPaulo(agora) : null;
+            if (civil) tituloEl.textContent = `📊 Painel do Mês - ${meses[civil.mes - 1]} ${civil.ano}`;
+            else tituloEl.textContent = `📊 Painel do Mês - ${meses[agora.getMonth()]} ${agora.getFullYear()}`;
         }
     }
+    sincronizarSeletorMesPendencia();
     const checklists = await getAllFromIndexedDB('checklists');
     const issues = await getAllFromIndexedDB('issues');
     const cadastros = await getAllFromIndexedDB('cadastros');
@@ -6583,8 +6653,7 @@ async function loadReports() {
     
     const selectedPatrimonio = selectPatrimonio ? selectPatrimonio.value : '';
     
-    const { inicio, fim } = getDateRange();
-    const checklistsMes = checklists.filter(c => { const d = parseLocalDate(c.date); return d >= inicio && d <= fim; });
+    const checklistsMes = checklistsNoPeriodoSelecionado(checklists);
     
     // Filtrar equipamentos ativos para cálculos de pendentes/realizados
     let filteredEquips = [...equipamentosAtivos];
@@ -6680,7 +6749,12 @@ async function loadReports() {
     // Pendentes - lista
     const pendentesContainer = document.getElementById('pendentesList');
     if (pendentes.length === 0 && filteredEquips.length > 0) {
-        pendentesContainer.innerHTML = `<div style="padding: 12px; background: #d5f5e3; border-radius: 8px; text-align: center; color: #1e8449; font-weight: 600;">✓ Todos os equipamentos filtrados foram verificados este mês!</div>`;
+        const rotuloPeriodo = (reportFilter === 'mes-ref' && reportMesReferencia && typeof rotuloMesChave === 'function')
+            ? ('em ' + rotuloMesChave(reportMesReferencia))
+            : (reportFilter === 'semana' ? 'na última semana'
+                : (reportFilter === 'todos' ? 'em todo o período'
+                    : (reportFilter === 'custom' ? 'no período personalizado' : 'neste mês')));
+        pendentesContainer.innerHTML = `<div style="padding: 12px; background: #d5f5e3; border-radius: 8px; text-align: center; color: #1e8449; font-weight: 600;">✓ Todos os equipamentos filtrados foram verificados ${rotuloPeriodo}!</div>`;
     } else if (pendentes.length === 0) {
         pendentesContainer.innerHTML = `<div class="empty-state"><div class="text">Nenhum equipamento cadastrado corresponde ao filtro</div></div>`;
     } else {
@@ -8526,11 +8600,69 @@ function startChecklistWithTypeInput(category) {
     startChecklist(category, equipment.id);
 }
 
-async function startChecklistFromPending(patrimonio) {
+var CHAVE_ABERTURA_CHECKLIST = 'checklist_campo_abertura';
+
+function guardarAberturaChecklistDaUrl() {
+    if (typeof lerParametrosAberturaChecklist !== 'function') return;
+    const pedido = lerParametrosAberturaChecklist(window.location.search);
+    if (!pedido) return;
+    try {
+        sessionStorage.setItem(CHAVE_ABERTURA_CHECKLIST, JSON.stringify(pedido));
+    } catch (e) {}
+    if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    }
+}
+
+async function abrirChecklistGuardadoDoPainel() {
+    let bruto = null;
+    try { bruto = sessionStorage.getItem(CHAVE_ABERTURA_CHECKLIST); } catch (e) { return false; }
+    if (!bruto) return false;
+    if (!localStorage.getItem('active_session')) return false;
+
+    let pedido = null;
+    try { pedido = JSON.parse(bruto); } catch (e) {
+        try { sessionStorage.removeItem(CHAVE_ABERTURA_CHECKLIST); } catch (err) {}
+        return false;
+    }
+
+    let cadastros = [];
+    try { cadastros = await getAllFromIndexedDB('cadastros'); } catch (e) { cadastros = []; }
+    const alvo = String(pedido.patrimonio || '').trim().toUpperCase();
+    const jaTem = (cadastros || []).some(c => String((c && (c.patrimonio || c.id)) || '').trim().toUpperCase() === alvo);
+    if (!jaTem && navigator.onLine && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+        try { await sincronizarComSupabase(true); } catch (e) {}
+        try { cadastros = await getAllFromIndexedDB('cadastros'); } catch (e) {}
+    }
+
+    const resultado = (typeof validarAberturaChecklistCampo === 'function')
+        ? validarAberturaChecklistCampo(pedido, cadastros, new Date())
+        : { ok: false, mensagem: 'Não foi possível validar o checklist.' };
+    try { sessionStorage.removeItem(CHAVE_ABERTURA_CHECKLIST); } catch (e) {}
+    if (!resultado.ok) {
+        showToast(resultado.mensagem || 'Não foi possível abrir o checklist.');
+        return false;
+    }
+    return await startChecklistFromPending(resultado.patrimonio, resultado.data);
+}
+
+async function seguirParaHomeOuChecklistDoPainel() {
+    try {
+        const abriu = await abrirChecklistGuardadoDoPainel();
+        if (abriu) return;
+    } catch (e) {
+        console.error('Erro ao abrir checklist vindo do painel:', e);
+        try { sessionStorage.removeItem(CHAVE_ABERTURA_CHECKLIST); } catch (err) {}
+        showToast('Não foi possível abrir o checklist indicado pelo painel.');
+    }
+    showPage('pageHome');
+}
+
+async function startChecklistFromPending(patrimonio, dataExplicita) {
     const cadastro = await getFromIndexedDB('cadastros', patrimonio);
     if (!cadastro) {
         showToast('Equipamento não encontrado');
-        return;
+        return false;
     }
     
     const tipo = cadastro.tipo;
@@ -8538,13 +8670,13 @@ async function startChecklistFromPending(patrimonio) {
     
     if (!tipo || !EQUIPMENT_TYPES[tipo]) {
         showToast('Tipo de equipamento inválido');
-        return;
+        return false;
     }
     
     const equipment = EQUIPMENT_TYPES[tipo].find(e => e.id === categoria);
     if (!equipment) {
         showToast('Categoria de equipamento não encontrada');
-        return;
+        return false;
     }
     
     currentEquipment = equipment;
@@ -8552,7 +8684,17 @@ async function startChecklistFromPending(patrimonio) {
     checklistData = {};
     clearReinspectionState();
 
-    document.getElementById('checklistDate').value = new Date().toISOString().split('T')[0];
+    // Data vinda do painel (já validada) tem prioridade. Sem ela: mês passado = último
+    // dia daquele mês; mês corrente = hoje em Brasília. O campo segue editável.
+    let dataCampo = '';
+    if (dataExplicita && typeof validarDataChecklistCampo === 'function') {
+        const validada = validarDataChecklistCampo(dataExplicita, new Date());
+        if (validada.ok) dataCampo = validada.iso;
+    }
+    document.getElementById('checklistDate').value = dataCampo || dataPadraoChecklist(
+        chaveMesDoFiltro(reportFilter, reportMesReferencia, new Date()),
+        new Date()
+    );
     document.getElementById('checklistPatrimonio').value = cadastro.patrimonio || '';
     document.getElementById('checklistNome').value = cadastro.nome || equipment.name;
     document.getElementById('checklistEmpresa').value = cadastro.empresa || '';
@@ -8578,6 +8720,7 @@ async function startChecklistFromPending(patrimonio) {
     document.getElementById('prazoAdequacao').style.display = 'none';
     
     showPage('pageChecklistForm');
+    return true;
 }
 
 // ============================================
@@ -9171,7 +9314,7 @@ async function realizarLogin() {
         updateNavigationForRole(userRole);
         updateWelcomeBanner();
         showToast(`Bem-vindo, ${userName}!`);
-        showPage('pageHome');
+        await seguirParaHomeOuChecklistDoPainel();
     } else {
         if (errorDiv) {
             errorDiv.textContent = '❌ Matrícula/E-mail ou senha incorretos.';

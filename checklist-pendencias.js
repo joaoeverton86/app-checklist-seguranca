@@ -198,6 +198,93 @@
         });
     }
 
+    // Data que o painel coloca no link do checklist.
+    // Mês passado: último dia do mês. Mês corrente (ou período que não é um mês): hoje em Brasília.
+    // Nunca devolve data futura.
+    function dataLancamentoPendenciaPainel(filtro, mesReferencia, instante) {
+        var quando = instante || new Date();
+        var chave = chaveMesDoFiltro(filtro, mesReferencia, quando);
+        var iso = dataPadraoChecklist(chave, quando);
+        var hoje = hojeIsoBrasilia(quando);
+        if (iso && hoje && iso > hoje) return hoje;
+        return iso;
+    }
+
+    // Do painel (/dashboard/ ou /dashboard/index.html) para a raiz do app de campo.
+    function montarUrlChecklistCampo(pathname, patrimonio, dataIso) {
+        var path = String(pathname || '/');
+        var corte = path.indexOf('/dashboard');
+        var base = corte >= 0 ? path.slice(0, corte) : '';
+        if (!base.endsWith('/')) base += '/';
+        var params = new URLSearchParams();
+        params.set('patrimonio', String(patrimonio || '').trim());
+        params.set('data', String(dataIso || '').trim());
+        return base + '?' + params.toString();
+    }
+
+    function lerParametrosAberturaChecklist(search) {
+        var texto = String(search || '');
+        if (texto.charAt(0) === '?') texto = texto.slice(1);
+        if (!texto) return null;
+        var params = new URLSearchParams(texto);
+        var patrimonio = String(params.get('patrimonio') || '').trim();
+        var data = String(params.get('data') || '').trim();
+        if (!patrimonio && !data) return null;
+        return { patrimonio: patrimonio, data: data };
+    }
+
+    function validarDataChecklistCampo(dataIso, instante) {
+        var str = String(dataIso || '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+            return { ok: false, mensagem: 'Data inválida. Use o formato AAAA-MM-DD.' };
+        }
+        var partes = str.split('-');
+        var ano = parseInt(partes[0], 10);
+        var mes = parseInt(partes[1], 10);
+        var dia = parseInt(partes[2], 10);
+        var probe = new Date(Date.UTC(ano, mes - 1, dia));
+        if (probe.getUTCFullYear() !== ano || probe.getUTCMonth() !== mes - 1 || probe.getUTCDate() !== dia) {
+            return { ok: false, mensagem: 'Data inválida. Use o formato AAAA-MM-DD.' };
+        }
+        var hoje = hojeIsoBrasilia(instante || new Date());
+        if (hoje && str > hoje) {
+            return { ok: false, mensagem: 'A data não pode ser futura.' };
+        }
+        return { ok: true, iso: str };
+    }
+
+    // Patrimônio tem de existir e estar ativo. A comparação ignora maiúsculas.
+    function validarAberturaChecklistCampo(pedido, cadastros, instante) {
+        if (!pedido || !String(pedido.patrimonio || '').trim() || !String(pedido.data || '').trim()) {
+            return { ok: false, mensagem: 'Link incompleto: informe patrimônio e data.' };
+        }
+        var data = validarDataChecklistCampo(pedido.data, instante);
+        if (!data.ok) return data;
+        var alvo = String(pedido.patrimonio).trim().toUpperCase();
+        var cadastro = null;
+        (cadastros || []).some(function (c) {
+            if (!c) return false;
+            var id = String(c.patrimonio || c.id || '').trim().toUpperCase();
+            if (id === alvo) {
+                cadastro = c;
+                return true;
+            }
+            return false;
+        });
+        if (!cadastro) return { ok: false, mensagem: 'Equipamento não encontrado.' };
+        if (cadastro.ativo === false || cadastro.ativo === 'Não') {
+            return { ok: false, mensagem: 'Equipamento inativo.' };
+        }
+        if (String(cadastro.tipo || '') === 'colaborador') {
+            return { ok: false, mensagem: 'Este cadastro não é um equipamento.' };
+        }
+        return {
+            ok: true,
+            patrimonio: String(cadastro.id || cadastro.patrimonio || '').trim(),
+            data: data.iso
+        };
+    }
+
     function preencherSeletorMesPendencia(selectEl, estado) {
         if (!selectEl || typeof document === 'undefined') return '';
         var opcoes = estado || {};
@@ -233,7 +320,12 @@
         listarMesesPendencia: listarMesesPendencia,
         rotuloMesChave: rotuloMesChave,
         equipamentosSemChecklistNoMes: equipamentosSemChecklistNoMes,
-        preencherSeletorMesPendencia: preencherSeletorMesPendencia
+        preencherSeletorMesPendencia: preencherSeletorMesPendencia,
+        dataLancamentoPendenciaPainel: dataLancamentoPendenciaPainel,
+        montarUrlChecklistCampo: montarUrlChecklistCampo,
+        lerParametrosAberturaChecklist: lerParametrosAberturaChecklist,
+        validarDataChecklistCampo: validarDataChecklistCampo,
+        validarAberturaChecklistCampo: validarAberturaChecklistCampo
     };
 
     var emNode = typeof module !== 'undefined' && module.exports && typeof window === 'undefined';

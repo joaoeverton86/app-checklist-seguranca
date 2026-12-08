@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.27';
+var VERSAO_PAINEL = 'v303.28';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -1832,9 +1832,20 @@ function renderKPIs(filteredEquips, checklistsPeriodo) {
     };
 }
 
-// O KPI já existia, mas só mostrava a contagem - o app de campo (app.js, pendentesList)
-// já lista os equipamentos pendentes por patrimônio/nome/empresa; aqui é a mesma
-// informação, só que no painel somente-leitura (sem ação de iniciar checklist).
+// O painel não grava checklist. O clique só abre o app de campo (mesma origem,
+// na raiz do site) com patrimônio e data na URL. Mês passado: último dia do mês.
+// Mês corrente: hoje em Brasília. O campo continua editável lá.
+function hrefLancamentoChecklistPendente(patrimonio) {
+    const data = (typeof dataLancamentoPendenciaPainel === 'function')
+        ? dataLancamentoPendenciaPainel(reportFilter, reportMesReferencia, new Date())
+        : '';
+    const path = (typeof location !== 'undefined' && location.pathname) ? location.pathname : '/dashboard/';
+    if (typeof montarUrlChecklistCampo === 'function') {
+        return montarUrlChecklistCampo(path, patrimonio, data);
+    }
+    return '/?patrimonio=' + encodeURIComponent(patrimonio || '') + '&data=' + encodeURIComponent(data || '');
+}
+
 function renderChecklistPendentesLista(pendentes) {
     const container = document.getElementById('listChecklistPendentes');
     if (!container) return;
@@ -1847,11 +1858,15 @@ function renderChecklistPendentesLista(pendentes) {
         if (catA !== 0) return catA;
         return (a.patrimonio || '').localeCompare(b.patrimonio || '');
     });
-    container.innerHTML = ordenados.map(p => `
-        <div class="db-list-item">
-            <div class="db-list-item-title">${escapeHTML(p.patrimonio || '')} — ${escapeHTML(p.nome || '')}</div>
+    container.innerHTML = ordenados.map(p => {
+        const href = hrefLancamentoChecklistPendente(p.patrimonio || '');
+        const rotulo = `${p.patrimonio || ''} — ${p.nome || ''}`.trim();
+        return `
+        <a class="db-list-item db-list-item-link" href="${escapeHTML(href)}" aria-label="Abrir checklist de ${escapeHTML(p.patrimonio || '')} no app de campo">
+            <div class="db-list-item-title">${escapeHTML(rotulo)}</div>
             <div class="db-list-item-sub">${escapeHTML(p.categoria || '')}${p.empresa ? ' · ' + escapeHTML(p.empresa) : ''}</div>
-        </div>`).join('');
+        </a>`;
+    }).join('');
 }
 
 // Só destrói os gráficos da própria página de Checklists (chaves abaixo) - chartInstances

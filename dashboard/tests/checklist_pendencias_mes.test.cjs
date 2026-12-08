@@ -78,6 +78,47 @@ test('seletor lista o mês corrente e meses anteriores; personalizado não vira 
     assert.equal(periodo.chaveMesDoFiltro('todos', null, NOITE_BRASILIA), null);
 });
 
+test('link do painel abre o app de campo com patrimônio e data do mês', () => {
+    const noite = new Date('2026-12-09T01:30:00.000Z');
+    assert.equal(periodo.dataLancamentoPendenciaPainel('mes-ref', '2026-11', noite), '2026-11-30');
+    assert.equal(periodo.dataLancamentoPendenciaPainel('mes', null, noite), '2026-12-08');
+    assert.equal(periodo.dataLancamentoPendenciaPainel('custom', null, noite), '2026-12-08');
+    assert.equal(
+        periodo.montarUrlChecklistCampo('/dashboard/index.html', 'CA-01', '2026-11-30'),
+        '/?patrimonio=CA-01&data=2026-11-30'
+    );
+    assert.equal(
+        periodo.montarUrlChecklistCampo('/dashboard/', 'CA-01', '2026-11-30'),
+        '/?patrimonio=CA-01&data=2026-11-30'
+    );
+    const comEspaco = periodo.montarUrlChecklistCampo('/obra/dashboard/index.html', 'CA 01', '2026-11-30');
+    assert.ok(comEspaco.startsWith('/obra/?'));
+    assert.equal(periodo.lerParametrosAberturaChecklist(comEspaco.slice(comEspaco.indexOf('?'))).patrimonio, 'CA 01');
+});
+
+test('abertura do checklist rejeita data futura, data inválida, inativo e patrimônio ausente', () => {
+    const noite = new Date('2026-12-09T01:30:00.000Z');
+    assert.equal(periodo.validarDataChecklistCampo('2026-11-30', noite).ok, true);
+    assert.equal(periodo.validarDataChecklistCampo('2026-12-08', noite).ok, true);
+    assert.equal(periodo.validarDataChecklistCampo('2026-12-09', noite).ok, false);
+    assert.equal(periodo.validarDataChecklistCampo('09/12/2026', noite).ok, false);
+    assert.equal(periodo.validarDataChecklistCampo('2026-02-31', noite).ok, false);
+    const cadastros = [
+        { id: 'CA-01', patrimonio: 'CA-01', ativo: true, tipo: 'maquinas' },
+        { id: 'INATIVO', patrimonio: 'INATIVO', ativo: false, tipo: 'maquinas' },
+        { id: 'COLAB', patrimonio: 'COLAB', ativo: true, tipo: 'colaborador' }
+    ];
+    const ok = periodo.validarAberturaChecklistCampo({ patrimonio: 'ca-01', data: '2026-11-30' }, cadastros, noite);
+    assert.equal(ok.ok, true);
+    assert.equal(ok.patrimonio, 'CA-01');
+    assert.equal(ok.data, '2026-11-30');
+    assert.equal(periodo.validarAberturaChecklistCampo({ patrimonio: 'CA-01', data: '2026-12-09' }, cadastros, noite).ok, false);
+    assert.equal(periodo.validarAberturaChecklistCampo({ patrimonio: 'NAO-EXISTE', data: '2026-11-30' }, cadastros, noite).ok, false);
+    assert.equal(periodo.validarAberturaChecklistCampo({ patrimonio: 'INATIVO', data: '2026-11-30' }, cadastros, noite).ok, false);
+    assert.equal(periodo.validarAberturaChecklistCampo({ patrimonio: 'COLAB', data: '2026-11-30' }, cadastros, noite).ok, false);
+    assert.equal(periodo.validarAberturaChecklistCampo({ patrimonio: 'CA-01' }, cadastros, noite).ok, false);
+});
+
 test('painel e app de campo ligam o seletor e não usam UTC na data do checklist', () => {
     const raiz = path.join(__dirname, '..', '..');
     const app = fs.readFileSync(path.join(raiz, 'app.js'), 'utf8');
@@ -100,4 +141,9 @@ test('painel e app de campo ligam o seletor e não usam UTC na data do checklist
     assert.equal(indexPainel.includes('checklist-pendencias.js?v='), true);
     assert.equal(indexPainel.includes("setReportFilter('custom')"), true);
     assert.equal(sw.includes('./checklist-pendencias.js'), true);
+    assert.equal(painel.includes('function hrefLancamentoChecklistPendente'), true);
+    assert.equal(painel.includes('db-list-item-link'), true);
+    assert.equal(app.includes('function guardarAberturaChecklistDaUrl'), true);
+    assert.equal(app.includes('function abrirChecklistGuardadoDoPainel'), true);
+    assert.equal(app.includes('seguirParaHomeOuChecklistDoPainel'), true);
 });

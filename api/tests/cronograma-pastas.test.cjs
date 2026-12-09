@@ -21,11 +21,25 @@ function ambiente(){
   if(u.hostname==='oauth2.googleapis.com'){state.googleCalls++;return resposta(200,{access_token:'fake'});}
   if(p.endsWith('/files/generateIds'))return resposta(200,{ids:['generated_id_'+(++state.ids)]});
   if(p.endsWith('/files/month_123456789'))return resposta(200,{id:'month_123456789',name:'10_OUTUBRO_2026',mimeType:'application/vnd.google-apps.folder',parents:state.fora?[]:['root_123456789']});
+  if(p.endsWith('/files/root_123456789'))return resposta(200,{id:'root_123456789',name:'SST - Fotos & Evidências',mimeType:'application/vnd.google-apps.folder',trashed:false});
+  if(p.endsWith('/files/1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5'))return resposta(200,{id:'1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5',name:'SST - Fotos & Evidências',mimeType:'application/vnd.google-apps.folder',trashed:false});
   if(p.endsWith('/files')&&op.method==='POST'){
-   if(state.fail){state.fail=false;return resposta(503,{});}state.driveWrites++;
+   if(state.fail){state.fail=false;return resposta(503,{});}
+   if(typeof state.failOnWrite==='number'&&state.driveWrites+1===state.failOnWrite){state.failOnWrite=null;return resposta(503,{});}
+   state.driveWrites++;
    if(state.pastas.has(body.id))return resposta(409,{});state.pastas.set(body.id,body);return resposta(200,{id:body.id});
   }
-  if(p.endsWith('/files'))return resposta(200,{files:[...state.pastas.values()]});
+  if(p.endsWith('/files')){
+   const q=u.searchParams.get('q')||'';
+   if(q.includes("name='SST - Fotos & Evidências'"))return resposta(200,{files:state.rootsBusca||[]});
+   const parentMatch=q.match(/'([^']+)' in parents/);
+   if(parentMatch){
+    const pai=parentMatch[1];
+    const filtradas=[...state.pastas.values()].filter(f=>!f.parents||f.parents.includes(pai));
+    return resposta(200,{files:filtradas});
+   }
+   return resposta(200,{files:[...state.pastas.values()]});
+  }
   if(p.includes('/files/generated_id_'))return state.pastas.has(p.split('/').at(-1))?resposta(200,state.pastas.get(p.split('/').at(-1))):resposta(404,{});
   throw Error('Requisição não simulada: '+u.hostname+p);
  };
@@ -60,4 +74,146 @@ test('revogação depois da prévia bloqueia confirmação sem reserva ou pasta'
 });
 test('editor autorizado usa somente o calendário concedido',async()=>{
  const a=ambiente();try{a.state.concessao={versao:1,modulos:['ddsma'],modulos_edicao:['ddsma']};a.state.perfil={ativo:true,perfil_id:'editor_ddsma',painel_perfis:{ativo:true,modulos:['ddsma'],modulos_edicao:['ddsma']}};assert.equal((await chamar()).codigo,200);const chamadas=a.state.googleCalls;assert.equal((await chamar({fonte:'treinamentos'})).codigo,403);assert.equal(a.state.googleCalls,chamadas);}finally{a.restaurar();}
+});
+
+test('modo automático a partir da raiz: prévia sem escrita, cria ano/mês/categoria/tema e repete sem duplicar',async()=>{
+ const a=ambiente();try{
+  process.env.GOOGLE_DRIVE_FOTOS_ROOT_ID='1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5';
+  const p=await chamar({pastaId:'',fonte:'treinamentos'});
+  assert.equal(p.codigo,200);
+  assert.equal(p.body.modo,'automatico');
+  assert.equal(p.body.raizId,'1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5');
+  assert.equal(p.body.caminho,'SST - Fotos & Evidências / 2026 / 10_OUTUBRO_2026 / 01_Treinamentos');
+  assert.deepEqual(p.body.estrutura.map(e=>`${e.nivel}:${e.nome}:${e.situacao}`),['ano:2026:criar','mes:10_OUTUBRO_2026:criar','categoria:01_Treinamentos:criar']);
+  assert.equal(p.body.itens[0].situacao,'criar');
+  assert.equal(a.state.write,0);assert.equal(a.state.driveWrites,0);
+
+  const r=await chamar({pastaId:'',fonte:'treinamentos',confirmar:true,assinatura:p.body.assinatura});
+  assert.equal(r.codigo,200);
+  assert.equal(a.state.driveWrites,4);
+  assert.equal(a.state.reservas.size,4);
+  assert.deepEqual(r.body.estrutura.map(e=>e.situacao),['criada','criada','criada']);
+  assert.equal(r.body.itens[0].situacao,'criada');
+
+  const p2=await chamar({pastaId:'1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5',fonte:'treinamentos'});
+  assert.equal(p2.codigo,200);
+  assert.deepEqual(p2.body.estrutura.map(e=>e.situacao),['existente','existente','existente']);
+  assert.equal(p2.body.itens[0].situacao,'existente');
+  await chamar({pastaId:'1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5',fonte:'treinamentos',confirmar:true,assinatura:p2.body.assinatura});
+  assert.equal(a.state.driveWrites,4);
+ }finally{a.restaurar();}
+});
+
+test('modo automático reutiliza ano, mês legado (2026-10 - Outubro) e categoria existente (Treinamentos) sem duplicar',async()=>{
+ const a=ambiente();try{
+  process.env.GOOGLE_DRIVE_FOTOS_ROOT_ID='1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5';
+  a.state.pastas.set('ano_2026',{id:'ano_2026',name:'2026',parents:['1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5']});
+  a.state.pastas.set('mes_legado',{id:'mes_legado',name:'2026-10 - Outubro',parents:['ano_2026']});
+  a.state.pastas.set('cat_legada',{id:'cat_legada',name:'Treinamentos',parents:['mes_legado']});
+  const p=await chamar({pastaId:'',fonte:'treinamentos'});
+  assert.equal(p.codigo,200);
+  assert.equal(p.body.caminho,'SST - Fotos & Evidências / 2026 / 2026-10 - Outubro / Treinamentos');
+  assert.deepEqual(p.body.estrutura.map(e=>e.id),['ano_2026','mes_legado','cat_legada']);
+  const r=await chamar({pastaId:'',fonte:'treinamentos',confirmar:true,assinatura:p.body.assinatura});
+  assert.equal(r.codigo,200);
+  assert.equal(a.state.driveWrites,1,'Deve criar somente o tema dentro da categoria reutilizada');
+ }finally{a.restaurar();}
+});
+
+test('modo automático: concorrência, falha parcial e retomada com mesma assinatura sem duplicar níveis',async()=>{
+ const a=ambiente();try{
+  process.env.GOOGLE_DRIVE_FOTOS_ROOT_ID='1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5';
+  const p=await chamar({pastaId:'',fonte:'ddsma'});
+  a.state.failOnWrite=3; // falha ao criar 02_DDSMA após criar 2026 e 10_OUTUBRO_2026
+  assert.equal((await chamar({pastaId:'',fonte:'ddsma',confirmar:true,assinatura:p.body.assinatura})).codigo,502);
+  assert.equal(a.state.driveWrites,2);
+  const [r1,r2]=await Promise.all([
+   chamar({pastaId:'',fonte:'ddsma',confirmar:true,assinatura:p.body.assinatura}),
+   chamar({pastaId:'',fonte:'ddsma',confirmar:true,assinatura:p.body.assinatura})
+  ]);
+  assert.equal(r1.codigo,200);assert.equal(r2.codigo,200);
+  assert.equal(a.state.pastas.size,4);
+  assert.equal(a.state.reservas.size,4);
+ }finally{a.restaurar();}
+});
+
+test('modo automático bloqueia env divergente (omitido, vazio e oficial explícito), duplicidade, criação vazia e não desvia por nome',async()=>{
+ const a=ambiente();try{
+  // Env divergente (root_123456789 != 1qBwKmcprl): bloqueia com 409 e zero escritas nos 3 formatos de entrada
+  for(const entrada of [{pastaId:undefined},{pastaId:''},{pastaId:'1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5'}]){
+   const rDiv=await chamar({...entrada,fonte:'ddsma'});
+   assert.equal(rDiv.codigo,409);
+   assert.match(rDiv.body.erro,/GOOGLE_DRIVE_FOTOS_ROOT_ID/);
+  }
+  assert.equal(a.state.write,0);assert.equal(a.state.driveWrites,0);
+
+  // Com env alinhada à raiz oficial: duplicidade de ano bloqueia com 409
+  process.env.GOOGLE_DRIVE_FOTOS_ROOT_ID='1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5';
+  a.state.pastas.set('a1',{id:'a1',name:'2026',parents:['1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5']});
+  a.state.pastas.set('a2',{id:'a2',name:'2026',parents:['1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5']});
+  assert.equal((await chamar({pastaId:'',fonte:'ddsma'})).codigo,409);
+  a.state.pastas.clear();
+
+  // Sem temas no mês: não cria pastas estruturais vazias
+  a.state.rows=[];
+  const pVazio=await chamar({pastaId:'',fonte:'ddsma'});
+  assert.equal(pVazio.codigo,200);
+  const rVazio=await chamar({pastaId:'',fonte:'ddsma',confirmar:true,assinatura:pVazio.body.assinatura});
+  assert.equal(rVazio.codigo,200);
+  assert.equal(a.state.driveWrites,0);
+
+  // Sem GOOGLE_DRIVE_FOTOS_ROOT_ID: mesmo que exista outra pasta com nome igual 'SST - Fotos & Evidências', usa estritamente 1qBwKmcprl
+  delete process.env.GOOGLE_DRIVE_FOTOS_ROOT_ID;
+  a.state.rootsBusca=[{id:'outra_pasta_homonima',name:'SST - Fotos & Evidências'}];
+  a.state.rows=[{id:'dds1',data:'2026-10-06',tema:'IgE - Abelhas'}];
+  const pOficial=await chamar({pastaId:undefined,fonte:'ddsma'});
+  assert.equal(pOficial.codigo,200);
+  assert.equal(pOficial.body.raizId,'1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5');
+ }finally{a.restaurar();}
+});
+
+test('comparação canônica reutiliza formato operacional YYYY-MM-DD - Tema sem duplicar (automático e mensal) e rejeita ambiguidade',async()=>{
+ const a=ambiente();try{
+  process.env.GOOGLE_DRIVE_FOTOS_ROOT_ID='1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5';
+  // Caso reproduzido pelo Codex no modo automático: pasta criada por montarEstruturaPastaFotos
+  a.state.pastas.set('ano_2026',{id:'ano_2026',name:'2026',parents:['1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5']});
+  a.state.pastas.set('mes_op',{id:'mes_op',name:'2026-10 - Outubro',parents:['ano_2026']});
+  a.state.pastas.set('cat_dds',{id:'cat_dds',name:'02_DDSMA',parents:['mes_op']});
+  a.state.pastas.set('tema_op',{id:'tema_op',name:'2026-10-06 - IgE - Abelhas',parents:['cat_dds']});
+
+  const pAuto=await chamar({pastaId:'',fonte:'ddsma'});
+  assert.equal(pAuto.codigo,200);
+  assert.equal(pAuto.body.itens[0].id,'tema_op','Deve reutilizar pasta operacional 2026-10-06 - IgE - Abelhas');
+  assert.equal(pAuto.body.itens[0].situacao,'existente');
+  await chamar({pastaId:'',fonte:'ddsma',confirmar:true,assinatura:pAuto.body.assinatura});
+  assert.equal(a.state.driveWrites,0);
+
+  // Ambiguidade entre ambos os formatos no mesmo destino bloqueia com 409
+  a.state.pastas.set('tema_crono',{id:'tema_crono',name:'06.10.2026 — IgE - Abelhas',parents:['cat_dds']});
+  assert.equal((await chamar({pastaId:'',fonte:'ddsma'})).codigo,409);
+
+  // No modo mensal legado também reutiliza formato operacional
+  process.env.GOOGLE_DRIVE_FOTOS_ROOT_ID='root_123456789';
+  a.state.pastas.clear();
+  a.state.pastas.set('tema_op_mensal',{id:'tema_op_mensal',name:'2026-10-06 - IgE - Abelhas',parents:['month_123456789']});
+  const pMensal=await chamar({pastaId:'month_123456789',fonte:'ddsma'});
+  assert.equal(pMensal.codigo,200);
+  assert.equal(pMensal.body.itens[0].id,'tema_op_mensal');
+  assert.equal(pMensal.body.itens[0].situacao,'existente');
+ }finally{a.restaurar();}
+});
+
+test('assinatura automática detecta remoção/renomeação de pasta estrutural entre prévia e confirmação',async()=>{
+ const a=ambiente();try{
+  process.env.GOOGLE_DRIVE_FOTOS_ROOT_ID='1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5';
+  a.state.pastas.set('ano_2026',{id:'ano_2026',name:'2026',parents:['1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5']});
+  const p=await chamar({pastaId:'',fonte:'ddsma'});
+  assert.equal(p.codigo,200);
+
+  // Pasta anual pré-existente é removida antes da confirmação
+  a.state.pastas.delete('ano_2026');
+  const rRemovida=await chamar({pastaId:'',fonte:'ddsma',confirmar:true,assinatura:p.body.assinatura});
+  assert.equal(rRemovida.codigo,409);
+  assert.equal(a.state.driveWrites,0);
+ }finally{a.restaurar();}
 });

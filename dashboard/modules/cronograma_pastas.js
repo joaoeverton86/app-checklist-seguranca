@@ -1,8 +1,19 @@
 /* Preparação antecipada do acervo. Não altera execução nem seleção de fotos. */
+var CRONOGRAMA_PASTAS_FOTOS_RAIZ_URL = 'https://drive.google.com/drive/folders/1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5';
 var cronogramaPastasEstado = { busy: false, sequencia: 0, previa: null };
 
 function cronogramaPastasPodeEditar(fonte) {
     return usuarioPodeGravarModulo('relatoriosms') || usuarioPodeGravarModulo(fonte);
+}
+
+function cronogramaPastasExtrairIdLink(link) {
+    const limpo = String(link || '').trim();
+    if (!limpo) return '';
+    const url = new URL(limpo);
+    if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com') throw new Error('Link inválido');
+    const id = url.pathname.match(/^\/drive\/(?:u\/\d+\/)?folders\/([\w-]{10,150})\/?$/)?.[1];
+    if (!id) throw new Error('Link inválido');
+    return id;
 }
 
 function cronogramaPastasAbrir(fonteInicial) {
@@ -23,13 +34,13 @@ function cronogramaPastasAbrir(fonteInicial) {
     const ano = Number(document.getElementById(origemAno)?.value) || new Date().getFullYear();
     cronogramaPastasEstado.previa = null;
     modal.innerHTML = `<h2>Criar pastas de fotos pelo cronograma</h2>
-        <p><strong>Destino: Fotos & Evidências.</strong> As pastas de documentos escaneados são preparadas pelo botão separado de escaneados.</p>
+        <p><strong>Destino: Fotos &amp; Evidências.</strong> Cria automaticamente <strong>Ano / Mês / Categoria / Data — Tema</strong> a partir da raiz oficial, igual a Treinamentos. As pastas de documentos escaneados continuam no botão separado de escaneados.</p>
         <label>Ano <input id="cronogramaPastasAno" type="number" min="2000" max="2100" value="${ano}" style="width:100px"></label>
         <label>Mês <select id="cronogramaPastasMes">${['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'].map((n,i) => `<option value="${i}" ${i === mes ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <p>As pastas serão preparadas pela data prevista, sem marcar realização nem selecionar fotos. Eventos com o mesmo tema e data compartilham a pasta.</p>
-        <label>Calendário <select id="cronogramaPastasFonte"><option value="treinamentos">Treinamentos</option><option value="ddsma">DDSMA — calendário de temas</option></select></label>
-        <p><label>Link da pasta do mês em Fotos & Evidências<br><input id="cronogramaPastasDestino" type="url" style="width:100%;box-sizing:border-box" placeholder="https://drive.google.com/drive/folders/…"></label></p>
-        <p>Escolha a pasta do mês, por exemplo 10_OUTUBRO_2026, na categoria correspondente. As pastas que você já criou serão conferidas antes de gerar novas.</p>
+        <label>Calendário <select id="cronogramaPastasFonte"><option value="treinamentos">Treinamentos (01_Treinamentos)</option><option value="ddsma">DDSMA — calendário de temas (02_DDSMA)</option></select></label>
+        <p><label>Pasta de destino em Fotos &amp; Evidências (opcional — em branco usa a raiz oficial automaticamente)<br><input id="cronogramaPastasDestino" type="url" style="width:100%;box-sizing:border-box" placeholder="${CRONOGRAMA_PASTAS_FOTOS_RAIZ_URL}"></label></p>
+        <p style="font-size:12px;color:#555;">Em branco (ou com o link da raiz oficial), o sistema cria/reutiliza <code>Ano / MM_MÊS_ANO / Categoria / DD.MM.AAAA — Tema</code>. Também aceita o link direto de uma pasta mensal já existente (ex.: <code>10_OUTUBRO_2026</code>).</p>
         <button type="button" id="cronogramaPastasConsultar">Conferir pastas previstas</button>
         <button type="button" id="cronogramaPastasCriar" disabled>Confirmar criação das pastas</button>
         <button type="button" id="cronogramaPastasFechar">Fechar</button>
@@ -66,29 +77,55 @@ async function cronogramaPastasExecutar(confirmar, mes, ano) {
     const fonte = document.getElementById('cronogramaPastasFonte').value;
     if (!cronogramaPastasPodeEditar(fonte)) return;
     const link = document.getElementById('cronogramaPastasDestino').value.trim();
-    let pastaId;
-    try {
-        const url = new URL(link);
-        if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com') throw new Error();
-        pastaId = url.pathname.match(/^\/drive\/(?:u\/\d+\/)?folders\/([\w-]{10,150})\/?$/)?.[1];
-        if (!pastaId) throw new Error();
-    } catch { status.textContent = 'Informe o link da pasta do mês no Google Drive.'; return; }
+    let pastaId = '';
+    if (link) {
+        try {
+            pastaId = cronogramaPastasExtrairIdLink(link);
+        } catch {
+            status.textContent = 'Informe um link válido de pasta do Google Drive ou deixe em branco para usar a raiz oficial.';
+            return;
+        }
+    }
     if (confirmar && (!estado.previa || !confirm('Criar as pastas previstas abaixo? As existentes serão reutilizadas. Nenhum evento será marcado como realizado.'))) return;
     estado.busy = true;
     modal.querySelectorAll('button,input,select').forEach(el => { el.disabled = true; });
     status.textContent = confirmar ? 'Preparando as pastas. Aguarde a confirmação…' : 'Conferindo cronograma e pastas existentes…';
     try {
+        const payload = { mes, ano, fonte, confirmar, assinatura: confirmar ? estado.previa.assinatura : undefined };
+        if (pastaId) payload.pastaId = pastaId;
         const resposta = await fetch('/api/cronograma-pastas', {
             method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await authTokenDashboard(), apikey: SUPABASE_KEY },
-            body: JSON.stringify({ mes, ano, fonte, pastaId, confirmar, assinatura: confirmar ? estado.previa.assinatura : undefined }),
+            body: JSON.stringify(payload),
             signal: AbortSignal.timeout(120000)
         });
         const dados = await resposta.json();
         if (!resposta.ok) throw new Error(dados.erro || 'Falha ao preparar pastas.');
         estado.previa = confirmar ? null : dados;
-        localStorage.setItem(`cronograma_pastas_fotos_${ano}_${mes}_${fonte}`, link);
+        if (link) localStorage.setItem(`cronograma_pastas_fotos_${ano}_${mes}_${fonte}`, link);
+        else localStorage.removeItem(`cronograma_pastas_fotos_${ano}_${mes}_${fonte}`);
+
         const lista = document.getElementById('cronogramaPastasLista'); lista.replaceChildren();
-        for (const item of dados.itens) {
+        if (dados.caminho) {
+            const pCaminho = document.createElement('p');
+            const strong = document.createElement('strong');
+            strong.textContent = 'Caminho: ';
+            pCaminho.appendChild(strong);
+            pCaminho.appendChild(document.createTextNode(dados.caminho));
+            lista.appendChild(pCaminho);
+        }
+        const estrutura = Array.isArray(dados.estrutura) ? dados.estrutura : [];
+        for (const nivel of estrutura) {
+            const linha = document.createElement('p');
+            const rotuloNivel = nivel.nivel === 'ano' ? 'Ano' : nivel.nivel === 'mes' ? 'Mês' : 'Categoria';
+            linha.textContent = `[${rotuloNivel}] ${nivel.situacao === 'criar' ? 'A criar' : nivel.situacao === 'criada' ? 'Criada' : 'Já existe'} — ${nivel.nome} `;
+            if (nivel.id) {
+                const a = document.createElement('a'); a.href = 'https://drive.google.com/drive/folders/' + nivel.id;
+                a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Abrir pasta'; linha.appendChild(a);
+            }
+            lista.appendChild(linha);
+        }
+        const itens = Array.isArray(dados.itens) ? dados.itens : [];
+        for (const item of itens) {
             const linha = document.createElement('p');
             linha.textContent = `${item.situacao === 'criar' ? 'A criar' : item.situacao === 'criada' ? 'Criada' : 'Já existe'} — ${item.nome} `;
             if (item.id) {
@@ -97,13 +134,19 @@ async function cronogramaPastasExecutar(confirmar, mes, ano) {
             }
             lista.appendChild(linha);
         }
-        status.textContent = dados.itens.length ? (confirmar ? 'Pastas preparadas. O cronograma e a seleção de fotos permanecem como estavam.' : 'Confira os nomes e o destino antes de confirmar a criação.') : 'Nenhum tema previsto nesta competência e calendário.';
+        const temAlgo = itens.length > 0 || estrutura.length > 0;
+        status.textContent = itens.length
+            ? (confirmar ? 'Pastas preparadas. O cronograma e a seleção de fotos permanecem como estavam.' : 'Confira os nomes e o caminho antes de confirmar a criação.')
+            : (temAlgo ? 'Nenhum tema previsto nesta competência e calendário.' : 'Nenhum tema previsto nesta competência e calendário.');
     } catch (err) {
         estado.previa = null;
         status.textContent = err.message + (confirmar ? ' Algumas pastas podem ter sido criadas. Consulte novamente para continuar sem repetir as já preparadas.' : '');
     } finally {
         estado.busy = false;
         modal.querySelectorAll('button,input,select').forEach(el => { el.disabled = false; });
-        document.getElementById('cronogramaPastasCriar').disabled = !estado.previa?.itens?.some(i => i.situacao === 'criar');
+        const temItens = Boolean(estado.previa?.itens?.length);
+        const temPendenteEstrutura = Boolean(estado.previa?.estrutura?.some(e => e.situacao === 'criar'));
+        const temPendenteItem = Boolean(estado.previa?.itens?.some(i => i.situacao === 'criar'));
+        document.getElementById('cronogramaPastasCriar').disabled = !(temItens && (temPendenteEstrutura || temPendenteItem));
     }
 }

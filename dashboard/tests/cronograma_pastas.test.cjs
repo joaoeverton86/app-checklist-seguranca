@@ -42,6 +42,41 @@ test('fotos: origem DDSMA, período editável e destinos separados por categoria
  assert.equal(await p.locator('#cronogramaPastasFonte option[value="treinamentos"]').evaluate(el=>el.disabled),true);
  }finally{await b.close();}
 });
+test('modo automático sem link: prévia exibe caminho e níveis ano/mês/categoria e confirma criação',async()=>{
+ const b=await chromium.launch({headless:true});try{
+  const p=await b.newPage();const pedidos=[];
+  await p.route('https://fixture.invalid/**',async r=>{
+   if(r.request().url().endsWith('/api/cronograma-pastas')){
+    const body=r.request().postDataJSON();pedidos.push(body);
+    return r.fulfill({json:{
+     assinatura:'sig-auto',
+     modo:'automatico',
+     caminho:'SST - Fotos & Evidências / 2026 / 10_OUTUBRO_2026 / 01_Treinamentos',
+     estrutura:[
+      {nivel:'ano',nome:'2026',id:body.confirmar?'id_ano':null,situacao:body.confirmar?'criada':'criar'},
+      {nivel:'mes',nome:'10_OUTUBRO_2026',id:body.confirmar?'id_mes':null,situacao:body.confirmar?'criada':'criar'},
+      {nivel:'categoria',nome:'01_Treinamentos',id:body.confirmar?'id_cat':null,situacao:body.confirmar?'criada':'criar'}
+     ],
+     itens:[{nome:'06.10.2026 — NR-35',situacao:body.confirmar?'criada':'criar',id:body.confirmar?'id_tema':null}]
+    }});
+   }
+   return r.fulfill({contentType:'text/html',body:'<input id="cronoFiltroAno" value="2026"><input id="cronoFiltroMes" value="9">'});
+  });
+  await p.goto('https://fixture.invalid/');await p.evaluate(()=>{window.usuarioPodeGravarModulo=()=>true;window.authTokenDashboard=async()=> 'fake';window.SUPABASE_KEY='fake';});
+  await p.addScriptTag({path:'dashboard/modules/cronograma_pastas.js'});await p.evaluate(()=>cronogramaPastasAbrir('treinamentos'));
+  assert.equal(await p.locator('#cronogramaPastasDestino').inputValue(),'');
+  await p.locator('#cronogramaPastasConsultar').click();
+  await p.getByText('SST - Fotos & Evidências / 2026 / 10_OUTUBRO_2026 / 01_Treinamentos').waitFor();
+  await p.getByText('[Ano] A criar — 2026').waitFor();
+  await p.getByText('[Mês] A criar — 10_OUTUBRO_2026').waitFor();
+  await p.getByText('[Categoria] A criar — 01_Treinamentos').waitFor();
+  assert.equal(pedidos[0].pastaId,undefined,'Em branco não envia pastaId arbitrário');
+  p.once('dialog',d=>d.accept());await p.locator('#cronogramaPastasCriar').click();
+  await p.getByText('[Ano] Criada — 2026').waitFor();
+  assert.equal(pedidos[1].confirmar,true);assert.equal(pedidos[1].assinatura,'sig-auto');
+ }finally{await b.close();}
+});
+
 test('entradas de fotos são distintas dos botões existentes de escaneados',()=>{
  const html=require('node:fs').readFileSync('dashboard/index.html','utf8');
  assert.match(html,/onclick="sincronizarPastasDriveCronograma\(\)"/);

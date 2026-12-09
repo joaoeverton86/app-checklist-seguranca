@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.30';
+var VERSAO_PAINEL = 'v303.31';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -41,6 +41,20 @@ async function authTokenDashboard() {
 var sessoesApiAnexos = new Map();
 var sessaoApiAnexosUid = null;
 var versaoSessaoApiAnexos = 0;
+var promessaSincronizacaoAuthPainel = null;
+var ultimoErroSincronizacaoAuthPainel = null;
+var geracaoAuthPainel = 0;
+var modoAuthPainelAtual = 'idle';
+var filaOperacoesAuthPainel = Promise.resolve();
+var TIMEOUT_ESPERA_AUTH_ANEXOS_MS = 8000;
+function enfileirarOperacaoAuthPainel(fn) {
+    const anterior = (typeof filaOperacoesAuthPainel !== 'undefined' && filaOperacoesAuthPainel)
+        ? filaOperacoesAuthPainel
+        : Promise.resolve();
+    const proxima = anterior.catch(() => {}).then(fn);
+    filaOperacoesAuthPainel = proxima.catch(() => {});
+    return proxima;
+}
 function limparSessoesApiAnexos() {
     sessoesApiAnexos.clear();
     sessaoApiAnexosUid = null;
@@ -51,7 +65,25 @@ async function fetchApiAnexos(rota, opcoes = {}) {
         throw new Error('Destino de anexo inválido.');
     }
     const negar = mensagem => Object.assign(new Error(mensagem), { bloquearFallback: true });
+    if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
+        limparSessoesApiAnexos();
+        throw negar('O painel foi aberto como arquivo local (file://). Para acessar o Acervo (Drive) e anexos, abra pelo endereço oficial: https://app-checklist-seguranca.vercel.app/dashboard/');
+    }
     const versaoEntrada = versaoSessaoApiAnexos;
+    if (typeof promessaSincronizacaoAuthPainel !== 'undefined' && promessaSincronizacaoAuthPainel) {
+        const limiteMs = (typeof TIMEOUT_ESPERA_AUTH_ANEXOS_MS === 'number' && TIMEOUT_ESPERA_AUTH_ANEXOS_MS > 0)
+            ? TIMEOUT_ESPERA_AUTH_ANEXOS_MS
+            : 8000;
+        try {
+            await Promise.race([
+                promessaSincronizacaoAuthPainel,
+                new Promise(resolve => setTimeout(resolve, limiteMs))
+            ]);
+        } catch (_) { /* erro tratado na validação abaixo */ }
+        if (versaoEntrada !== versaoSessaoApiAnexos) {
+            throw negar('A sessão mudou durante a operação. Confira o arquivo no Drive antes de continuar.');
+        }
+    }
     let usuario, error, sessao;
     try {
         ({ data: usuario, error } = await sbAuth.auth.getUser());
@@ -62,9 +94,19 @@ async function fetchApiAnexos(rota, opcoes = {}) {
     }
     if (error || !usuario?.user?.id || !sessao?.session?.access_token || sessao.session.user?.id !== usuario.user.id) {
         limparSessoesApiAnexos();
-        throw negar('Entre novamente com seu e-mail e senha do painel para acessar os anexos.');
+        const detalhe = (typeof ultimoErroSincronizacaoAuthPainel === 'string' && ultimoErroSincronizacaoAuthPainel)
+            ? ` (${ultimoErroSincronizacaoAuthPainel})`
+            : '';
+        throw negar('Entre novamente com seu e-mail e senha do painel (opção "Acessar com e-mail") para acessar os anexos.' + detalhe);
     }
     const uid = usuario.user.id;
+    if (typeof sessaoDashboardAtual === 'function') {
+        const sessaoPainelAtiva = sessaoDashboardAtual();
+        if (!sessaoPainelAtiva || !sessaoPainelAtiva.auth_user_id || String(sessaoPainelAtiva.auth_user_id) !== String(uid)) {
+            limparSessoesApiAnexos();
+            throw negar('A identidade da sessão do painel não foi confirmada para anexos. Entre novamente com seu e-mail e senha (opção "Acessar com e-mail").');
+        }
+    }
     if (versaoEntrada !== versaoSessaoApiAnexos && sessaoApiAnexosUid !== uid) throw negar('A sessão mudou durante a operação. Confira o arquivo no Drive antes de continuar.');
     if (sessaoApiAnexosUid !== uid) {
         limparSessoesApiAnexos();
@@ -728,28 +770,51 @@ async function realizarLoginDashboard() {
         };
         localStorage.setItem('active_session', JSON.stringify(session));
 
-        // Fase 3 (ver scratch/roteiro_apr_login_auditoria.txt) - autentica em segundo plano
-        // sem travar nem bloquear a inicialização instantânea do painel
-        if (colab.email) {
-            (async () => {
-                try {
-                    let { error: authErr } = await sbAuth.auth.signInWithPassword({ email: colab.email, password: senha });
-                    if (authErr) {
-                        const ativacaoRes = await fetch(`${SUPABASE_URL}/functions/v1/ativar-conta-auth`, {
-                            method: 'POST',
-                            headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ login: loginVal, senha })
-                        });
-                        const ativacaoData = await ativacaoRes.json().catch(() => ({}));
-                        if (ativacaoRes.ok && ativacaoData.success) {
-                            await sbAuth.auth.signInWithPassword({ email: colab.email, password: senha });
-                        }
+        // Fase 3 (ver scratch/roteiro_apr_login_auditoria.txt) — sincroniza sessão Supabase Auth
+        // de forma aguardada (com limite de 8s para não travar o login), coordenada por geração
+        // contra logout/troca de conta e com fallback de e-mail para evitar falha silenciosa no Drive.
+        const emailAuth = resolverEmailLoginPainel(colab, perfilPainel, loginVal);
+        geracaoAuthPainel++;
+        modoAuthPainelAtual = 'login';
+        const minhaGeracao = geracaoAuthPainel;
+        ultimoErroSincronizacaoAuthPainel = null;
+        if (emailAuth) {
+            const tarefaAuth = sincronizarSessaoAuthPainel({ email: emailAuth, loginVal, senha, geracaoEsperada: minhaGeracao })
+                .then(resAuth => {
+                    if (geracaoAuthPainel === minhaGeracao && resAuth.ok && resAuth.uid) {
+                        try {
+                            const atual = JSON.parse(localStorage.getItem('active_session') || 'null');
+                            if (atual && String(atual.matricula || '') === String(session.matricula || '')) {
+                                atual.auth_user_id = resAuth.uid;
+                                localStorage.setItem('active_session', JSON.stringify(atual));
+                            }
+                        } catch (_) { /* ignora erro de armazenamento */ }
+                    } else if (geracaoAuthPainel === minhaGeracao && !resAuth.ok && !resAuth.cancelada) {
+                        ultimoErroSincronizacaoAuthPainel = resAuth.motivo || 'Sessão Auth não confirmada.';
                     }
-                } catch (authBgErr) {
-                    console.warn('Sincronização em segundo plano Supabase Auth (Fase 3):', authBgErr);
-                }
-            })();
+                    return resAuth;
+                })
+                .catch(errAuth => {
+                    if (geracaoAuthPainel === minhaGeracao) {
+                        ultimoErroSincronizacaoAuthPainel = errAuth?.message || 'Falha ao sincronizar sessão Auth.';
+                    }
+                    console.warn('Sincronização Supabase Auth (Fase 3):', errAuth);
+                    return { ok: false, motivo: ultimoErroSincronizacaoAuthPainel };
+                })
+                .finally(() => {
+                    if (promessaSincronizacaoAuthPainel === tarefaAuth) promessaSincronizacaoAuthPainel = null;
+                });
+            promessaSincronizacaoAuthPainel = tarefaAuth;
+            await Promise.race([
+                tarefaAuth,
+                new Promise(resolve => setTimeout(resolve, TIMEOUT_ESPERA_AUTH_ANEXOS_MS))
+            ]);
+        } else {
+            promessaSincronizacaoAuthPainel = null;
+            ultimoErroSincronizacaoAuthPainel = 'Cadastro sem e-mail vinculado para autenticação do Drive.';
         }
+
+        if (geracaoAuthPainel !== minhaGeracao) return;
 
         aplicarVisibilidadeLoginDashboard();
         init();
@@ -758,6 +823,94 @@ async function realizarLoginDashboard() {
         if (errorDiv) { errorDiv.textContent = '❌ Falha ao verificar login: ' + e.message; errorDiv.style.display = 'block'; }
     } finally {
         if (btn) { btn.disabled = false; btn.textContent = '🔑 Entrar'; }
+    }
+}
+
+function resolverEmailLoginPainel(colab, perfilPainel, loginVal) {
+    const candidatos = [
+        colab && colab.email,
+        perfilPainel && perfilPainel.email,
+        (typeof loginVal === 'string' && loginVal.includes('@')) ? loginVal : ''
+    ];
+    for (const c of candidatos) {
+        const limpo = String(c || '').trim().toLowerCase();
+        if (limpo && limpo.includes('@')) return limpo;
+    }
+    return '';
+}
+
+async function sincronizarSessaoAuthPainel({ email, loginVal, senha, geracaoEsperada }) {
+    const emailLimpo = String(email || '').trim().toLowerCase();
+    if (!emailLimpo) return { ok: false, motivo: 'Conta sem e-mail cadastrado.' };
+    const invalidada = () => (typeof geracaoEsperada === 'number' && typeof geracaoAuthPainel === 'number' && geracaoAuthPainel !== geracaoEsperada);
+    return enfileirarOperacaoAuthPainel(async () => {
+        const desfazerSeLogout = async () => {
+            if (typeof modoAuthPainelAtual === 'string' && modoAuthPainelAtual === 'logout') {
+                try { await sbAuth.auth.signOut(); } catch (_) { /* ignora erro no signOut de limpeza */ }
+            }
+        };
+        if (invalidada()) return { ok: false, cancelada: true };
+        let { error: authErr } = await sbAuth.auth.signInWithPassword({ email: emailLimpo, password: senha });
+        if (invalidada()) {
+            if (!authErr) await desfazerSeLogout();
+            return { ok: false, cancelada: true };
+        }
+        if (authErr) {
+            const ativacaoRes = await fetch(`${SUPABASE_URL}/functions/v1/ativar-conta-auth`, {
+                method: 'POST',
+                headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ login: loginVal, senha })
+            });
+            if (invalidada()) return { ok: false, cancelada: true };
+            const ativacaoData = await ativacaoRes.json().catch(() => ({}));
+            if (invalidada()) return { ok: false, cancelada: true };
+            if (ativacaoRes.ok && ativacaoData && ativacaoData.success) {
+                const emailFinal = String(ativacaoData.email || emailLimpo).trim().toLowerCase();
+                ({ error: authErr } = await sbAuth.auth.signInWithPassword({ email: emailFinal, password: senha }));
+                if (invalidada()) {
+                    if (!authErr) await desfazerSeLogout();
+                    return { ok: false, cancelada: true };
+                }
+            }
+        }
+        if (authErr) {
+            return { ok: false, motivo: 'Use "Acessar com e-mail" na tela de login para autenticar o Drive.' };
+        }
+        const { data: sessaoData } = await sbAuth.auth.getSession();
+        if (invalidada()) {
+            await desfazerSeLogout();
+            return { ok: false, cancelada: true };
+        }
+        const uid = sessaoData?.session?.user?.id || null;
+        if (!uid || !sessaoData?.session?.access_token) {
+            return { ok: false, motivo: 'Sessão de autenticação não confirmada após login.' };
+        }
+        return { ok: true, uid };
+    });
+}
+
+async function abrirLoginComEmailParaAnexos() {
+    const sessaoAnterior = typeof sessaoDashboardAtual === 'function' ? sessaoDashboardAtual() : null;
+    const emailSugerido = (sessaoAnterior && sessaoAnterior.email) ? String(sessaoAnterior.email).trim() : '';
+    if (typeof geracaoAuthPainel === 'number') geracaoAuthPainel++;
+    modoAuthPainelAtual = 'logout';
+    limparSessoesApiAnexos();
+    promessaSincronizacaoAuthPainel = null;
+    ultimoErroSincronizacaoAuthPainel = null;
+    localStorage.removeItem('active_session');
+    await enfileirarOperacaoAuthPainel(async () => {
+        try { await sbAuth.auth.signOut(); } catch (_) { /* ignora se já desconectado */ }
+    });
+    if (typeof pararAutoRefresh === 'function') pararAutoRefresh();
+    if (typeof aplicarVisibilidadeLoginDashboard === 'function') aplicarVisibilidadeLoginDashboard();
+    const formExt = document.getElementById('dbLoginPainelExternoForm');
+    if (formExt) formExt.style.display = 'flex';
+    const emailInput = document.getElementById('dbLoginExternoEmail');
+    if (emailInput && emailSugerido) emailInput.value = emailSugerido;
+    const senhaInput = document.getElementById('dbLoginExternoSenha');
+    if (senhaInput) {
+        senhaInput.value = '';
+        if (typeof senhaInput.focus === 'function') senhaInput.focus();
     }
 }
 
@@ -783,16 +936,37 @@ async function realizarLoginPainelExterno() {
 
     if (btn) { btn.disabled = true; btn.textContent = 'Verificando...'; }
     try {
-        const { data: authData, error: authErr } = await sbAuth.auth.signInWithPassword({ email, password: senha });
+        const usaControleGeracao = typeof geracaoAuthPainel === 'number';
+        let geracaoExterna = null;
+        if (usaControleGeracao) {
+            geracaoAuthPainel++;
+            geracaoExterna = geracaoAuthPainel;
+        }
+        if (typeof modoAuthPainelAtual === 'string') modoAuthPainelAtual = 'login';
+        const chamarSignIn = () => sbAuth.auth.signInWithPassword({ email, password: senha });
+        const { data: authData, error: authErr } = (typeof enfileirarOperacaoAuthPainel === 'function')
+            ? await enfileirarOperacaoAuthPainel(chamarSignIn)
+            : await chamarSignIn();
+        if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
         if (authErr || !authData?.user) {
             if (errorDiv) { errorDiv.textContent = '❌ E-mail ou senha incorretos.'; errorDiv.style.display = 'block'; }
             return;
         }
 
         const puRows = await supabaseFetch('painel_usuarios', `?select=*,painel_perfis(*)&auth_user_id=eq.${authData.user.id}`);
+        if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
         const pu = Array.isArray(puRows) && puRows.length > 0 ? puRows[0] : null;
         if (!pu || pu.ativo === false || !pu.painel_perfis || pu.painel_perfis.ativo === false) {
-            await sbAuth.auth.signOut();
+            const limparRecusado = async () => {
+                if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
+                try { await sbAuth.auth.signOut(); } catch (_) { /* ignora erro ao limpar sessão recusada */ }
+            };
+            if (typeof enfileirarOperacaoAuthPainel === 'function') {
+                await enfileirarOperacaoAuthPainel(limparRecusado);
+            } else {
+                await limparRecusado();
+            }
+            if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
             if (errorDiv) { errorDiv.textContent = '❌ Conta sem acesso liberado no momento. Fale com o administrador do painel.'; errorDiv.style.display = 'block'; }
             return;
         }
@@ -811,7 +985,10 @@ async function realizarLoginPainelExterno() {
             modulos_edicao: isSaude ? ['saude'] : (pu.painel_perfis.modulos_edicao || []),
             loginTime: Date.now()
         };
+        if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
         localStorage.setItem('active_session', JSON.stringify(session));
+        if (typeof ultimoErroSincronizacaoAuthPainel !== 'undefined') ultimoErroSincronizacaoAuthPainel = null;
+        if (typeof promessaSincronizacaoAuthPainel !== 'undefined') promessaSincronizacaoAuthPainel = null;
 
         emailInput.value = '';
         senhaInput.value = '';
@@ -954,9 +1131,20 @@ async function realizarCadastroPrimeiroAcessoDashboard() {
 
 async function realizarLogoutDashboard() {
     if (!confirm('Deseja realmente sair do painel?')) return;
+    if (typeof geracaoAuthPainel === 'number') geracaoAuthPainel++;
+    if (typeof modoAuthPainelAtual === 'string') modoAuthPainelAtual = 'logout';
     limparSessoesApiAnexos();
+    if (typeof promessaSincronizacaoAuthPainel !== 'undefined') promessaSincronizacaoAuthPainel = null;
+    if (typeof ultimoErroSincronizacaoAuthPainel !== 'undefined') ultimoErroSincronizacaoAuthPainel = null;
     localStorage.removeItem('active_session');
-    try { await sbAuth.auth.signOut(); } catch (e) { /* sem sessão Auth pra encerrar, ou já expirada - tudo bem */ }
+    const fazerSignOut = async () => {
+        try { await sbAuth.auth.signOut(); } catch (e) { /* sem sessão Auth pra encerrar, ou já expirada - tudo bem */ }
+    };
+    if (typeof enfileirarOperacaoAuthPainel === 'function') {
+        await enfileirarOperacaoAuthPainel(fazerSignOut);
+    } else {
+        await fazerSignOut();
+    }
     pararAutoRefresh();
     aplicarVisibilidadeLoginDashboard();
 }
@@ -39214,7 +39402,11 @@ async function carregarPastaAcervoDrive(pastaId, appendMode) {
         if (carregarMaisWrap) carregarMaisWrap.style.display = acervoDriveNextPageToken ? 'block' : 'none';
     } catch (err) {
         console.error('Erro ao listar acervo do Drive:', err);
-        listaEl.innerHTML = `<div class="db-list-empty" style="padding:16px; color:var(--danger);"><i class="fas fa-exclamation-triangle" style="margin-right:6px;"></i> ${escapeHTML(err.message)}</div>`;
+        const ehArquivoLocal = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+        const acaoExtra = ehArquivoLocal
+            ? `<div style="margin-top:10px;"><a href="https://app-checklist-seguranca.vercel.app/dashboard/" target="_blank" rel="noopener" class="db-apply-btn" style="display:inline-flex; text-decoration:none;">🌐 Abrir Painel Oficial (Vercel)</a></div>`
+            : `<div style="margin-top:10px;"><button type="button" class="db-apply-btn" onclick="abrirLoginComEmailParaAnexos()">🔑 Entrar com e-mail e senha do painel</button></div>`;
+        listaEl.innerHTML = `<div class="db-list-empty" style="padding:16px; color:var(--danger);"><i class="fas fa-exclamation-triangle" style="margin-right:6px;"></i> ${escapeHTML(err.message)}${acaoExtra}</div>`;
         if (carregarMaisWrap) carregarMaisWrap.style.display = 'none';
     }
 }

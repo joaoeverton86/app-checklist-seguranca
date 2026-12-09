@@ -4,9 +4,13 @@ Implementação local v288 (extensão de acesso a fotos), 04/11/2026. Regra conf
 
 ## Uso
 
-Use **Criar pastas de fotos de treinamentos** no Cronograma, **Criar pastas de fotos DDSMA** no Calendário de Temas ou **Criar pastas de fotos** no Acervo. Também permanece disponível em Fotos do Relatório. Ano/mês vêm da tela de origem e podem ser ajustados. Em seguida, escolher Treinamentos ou DDSMA e informar o link da pasta mensal da categoria correspondente no acervo oficial. Exemplo: `10_OUTUBRO_2026`. Conferir a prévia e confirmar a criação. O destino é lembrado neste navegador por competência e categoria.
+Use **Criar pastas de fotos de treinamentos** no Cronograma, **Criar pastas de fotos DDSMA** no Calendário de Temas ou **Criar pastas de fotos** no Acervo. Também permanece disponível em Fotos do Relatório. Ano/mês vêm da tela de origem e podem ser ajustados.
 
-O usuário escolhe a pasta mensal para preservar a hierarquia que já organizou no Drive. A função cria somente as subpastas de data/tema; não cria ano/mês automaticamente nem move, renomeia ou exclui conteúdo existente. Treinamentos usam `treinamentos_cronograma.data_prevista` e o nome do catálogo; DDSMA usa `dds_temas_cronograma.data` e `tema`. Eventos cancelados são ignorados; turmas de mesmo tema/data compartilham uma pasta. Limite: 200 eventos por competência e 1.000 itens do catálogo.
+**Modo automático a partir da raiz oficial (padrão):** deixando o campo de destino em branco (ou informando o link da raiz oficial `https://drive.google.com/drive/folders/1qBwKmcprl_-NfCWgvD9-F4ibNZURf9j5`), o servidor prepara automaticamente a estrutura completa **`Raiz / AAAA / MM_MÊS_AAAA / Categoria (01_Treinamentos ou 02_DDSMA) / DD.MM.AAAA — Tema`**, reutilizando pastas já existentes (inclusive variações como `2026-10 - Outubro`, `10 - Outubro`, `Treinamentos` ou `DDSMA`) sem renomear, mover ou excluir conteúdo.
+
+**Modo legado por pasta mensal:** continua aceitando o link direto de uma pasta mensal já existente dentro da raiz oficial (exemplo: `10_OUTUBRO_2026`), criando apenas as subpastas de data/tema dentro dela.
+
+Treinamentos usam `treinamentos_cronograma.data_prevista` e o nome do catálogo; DDSMA usa `dds_temas_cronograma.data` e `tema`. Eventos cancelados são ignorados; turmas de mesmo tema/data compartilham uma pasta. Limite: 200 eventos por competência e 1.000 itens do catálogo.
 
 Nomes gerados: `06.10.2026 — IgE - Abelhas`. Pastas existentes com diferenças de caixa, espaços ou separadores hífen/travessão são reaproveitadas. Duplicidade prévia bloqueia a operação para conferência. Reprogramar ou mudar um tema exige nova prévia e pode gerar uma nova pasta: pastas antigas são preservadas, sem afirmar que uma renomeação aconteceu. O nome de uma pasta não comprova realização.
 

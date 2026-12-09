@@ -173,7 +173,11 @@ async function carregarPastaAcervoDrive(pastaId, appendMode) {
         if (carregarMaisWrap) carregarMaisWrap.style.display = acervoDriveNextPageToken ? 'block' : 'none';
     } catch (err) {
         console.error('Erro ao listar acervo do Drive:', err);
-        listaEl.innerHTML = `<div class="db-list-empty" style="padding:16px; color:var(--danger);"><i class="fas fa-exclamation-triangle" style="margin-right:6px;"></i> ${escapeHTML(err.message)}</div>`;
+        const ehArquivoLocal = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+        const acaoExtra = ehArquivoLocal
+            ? `<div style="margin-top:10px;"><a href="https://app-checklist-seguranca.vercel.app/dashboard/" target="_blank" rel="noopener" class="db-apply-btn" style="display:inline-flex; text-decoration:none;">🌐 Abrir Painel Oficial (Vercel)</a></div>`
+            : `<div style="margin-top:10px;"><button type="button" class="db-apply-btn" onclick="abrirLoginComEmailParaAnexos()">🔑 Entrar com e-mail e senha do painel</button></div>`;
+        listaEl.innerHTML = `<div class="db-list-empty" style="padding:16px; color:var(--danger);"><i class="fas fa-exclamation-triangle" style="margin-right:6px;"></i> ${escapeHTML(err.message)}${acaoExtra}</div>`;
         if (carregarMaisWrap) carregarMaisWrap.style.display = 'none';
     }
 }

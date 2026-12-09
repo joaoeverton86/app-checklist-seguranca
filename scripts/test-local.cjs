@@ -43,7 +43,8 @@ const testes = [
     'dashboard/tests/ddsma_historico_aba.test.cjs',
     'dashboard/tests/apr_auditoria_biblioteca_impressao.test.cjs',
     'dashboard/tests/ata_cipa_layout.test.cjs',
-    'dashboard/tests/extintores_pendencias_mes.test.cjs'
+    'dashboard/tests/extintores_pendencias_mes.test.cjs',
+    'dashboard/tests/acervo_drive_auth_sessao.test.cjs'
 ];
 if (process.argv.includes('--list')) {
     console.log(testes.join('\n'));

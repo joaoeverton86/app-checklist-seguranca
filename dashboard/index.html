@@ -33,7 +33,7 @@
         <div style="width:100%; max-width:380px; margin:20px; background:#fff; border:1px solid var(--border); border-radius:16px; padding:32px 28px; box-shadow:0 8px 32px rgba(0,0,0,0.08); box-sizing:border-box;">
             <div style="text-align:center; margin-bottom:22px;">
                 <div style="font-size:34px; margin-bottom:6px;">🛡️</div>
-                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.29</span></div>
+                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.30</span></div>
                 <div style="font-size:11px; color:var(--text-light); text-transform:uppercase; letter-spacing:.5px; margin-top:2px;">PISF Ramal do Agreste</div>
             </div>
             <div style="display:flex; flex-direction:column; gap:12px;">
@@ -149,7 +149,7 @@
             <div class="db-brand">
                 <div class="db-brand-icon">🛡️</div>
                 <div>
-                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.29</span></div>
+                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.30</span></div>
                     <div class="db-brand-sub">PISF Ramal do Agreste</div>
                 </div>
             </div>
@@ -772,7 +772,11 @@
                         <button id="extintoresSubtabBtn-inspecao" class="db-filter-btn" onclick="showExtintoresSubtab('inspecao')">🧯 Inspeção</button>
                         <button id="extintoresSubtabBtn-localizacao" class="db-filter-btn" onclick="showExtintoresSubtab('localizacao')">📍 Mapa de Localização</button>
                     </div>
-                    <button class="db-apply-btn" onclick="gerarFichaGeralExtintores()">🖨️ Ficha Geral de Extintores</button>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <label for="filtroMesExtintores" style="font-size: 12px; font-weight: 600; color: var(--text-light);">📅 Mês:</label>
+                        <select id="filtroMesExtintores" class="db-filter-select" onchange="setExtintorMesReferencia(this.value)" aria-label="Mês de referência das inspeções de extintores"></select>
+                        <button class="db-apply-btn" onclick="gerarFichaGeralExtintores()">🖨️ Ficha Geral de Extintores</button>
+                    </div>
                 </div>
 
                 <div id="extintoresSubtab-visao">
@@ -791,21 +795,31 @@
                     </div>
                     <div class="db-kpi-card db-kpi-success">
                         <div class="db-kpi-value" id="kpiExtintoresInspecionados">0</div>
-                        <div class="db-kpi-label">Inspecionados Este Mês</div>
+                        <div class="db-kpi-label" id="kpiExtintoresInspecionadosLabel">Inspecionados Este Mês</div>
                     </div>
                     <div class="db-kpi-card db-kpi-warning">
                         <div class="db-kpi-value" id="kpiExtintoresPendentes">0</div>
-                        <div class="db-kpi-label">Pendentes Este Mês</div>
+                        <div class="db-kpi-label" id="kpiExtintoresPendentesLabel">Pendentes Este Mês</div>
                     </div>
                 </div>
                 <div class="db-charts-grid">
                     <div class="db-chart-card">
-                        <div class="db-chart-title">Inspeção Mensal - Conformidade</div>
+                        <div class="db-chart-title" id="chartExtintorInspecaoTitle">Inspeção Mensal - Conformidade</div>
                         <div class="db-chart-canvas-wrap"><canvas id="chartExtintorInspecao"></canvas></div>
                     </div>
                     <div class="db-chart-card db-list-card">
                         <div class="db-chart-title">Extintores com Recarga Vencida ou Vencendo</div>
                         <div id="listExtintorVencendo" class="db-list"></div>
+                    </div>
+                </div>
+                <div class="db-charts-grid" style="margin-top: 16px;">
+                    <div class="db-chart-card db-list-card">
+                        <div class="db-chart-title" id="tituloExtintorPendentesMes">⚠️ Extintores Pendentes no Mês</div>
+                        <div id="listExtintorPendentesMes" class="db-list" style="max-height: 360px;"></div>
+                    </div>
+                    <div class="db-chart-card db-list-card">
+                        <div class="db-chart-title" id="tituloExtintorInspecionadosMes">✅ Extintores Inspecionados no Mês</div>
+                        <div id="listExtintorInspecionadosMes" class="db-list" style="max-height: 360px;"></div>
                     </div>
                 </div>
                 </div>
@@ -905,8 +919,30 @@
 
                 <!-- Subaba: Inspeção de Extintores (espelha o checklist do app de celular) -->
                 <div id="extintoresSubtab-inspecao" style="display:none;">
-                <div class="db-chart-card" style="margin-bottom: 16px;">
+                <div class="db-chart-card" id="inspExtPainelMesCard" style="margin-bottom: 16px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                        <div>
+                            <div class="db-chart-title" id="inspExtPainelMesTitulo" style="margin-bottom: 2px;">📋 Situação das Inspeções no Mês</div>
+                            <div id="inspExtPainelMesResumo" style="font-size: 12px; color: var(--text-light);"></div>
+                        </div>
+                        <div class="db-filter-buttons">
+                            <button id="inspExtFiltroBtn-pendentes" class="db-filter-btn active" onclick="setFiltroListaInspecaoExtintores('pendentes')">⏳ Pendentes</button>
+                            <button id="inspExtFiltroBtn-inspecionados" class="db-filter-btn" onclick="setFiltroListaInspecaoExtintores('inspecionados')">✅ Inspecionados</button>
+                            <button id="inspExtFiltroBtn-todos" class="db-filter-btn" onclick="setFiltroListaInspecaoExtintores('todos')">📋 Todos</button>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 8px; margin-bottom: 10px;">
+                        <input type="text" id="inspExtBuscaInput" placeholder="Buscar extintor por ID, setor ou localização..."
+                               oninput="renderPainelInspecoesMesExtintores()"
+                               style="flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; box-sizing: border-box; background: var(--card); color: var(--text);">
+                        <button class="db-clear-btn" onclick="document.getElementById('inspExtBuscaInput').value=''; renderPainelInspecoesMesExtintores();">✕ Limpar</button>
+                    </div>
+                    <div id="inspExtListaMes" class="db-list" style="max-height: 260px;"></div>
+                </div>
+
+                <div class="db-chart-card" id="inspExtFormCard" style="margin-bottom: 16px;">
                     <div class="db-chart-title">🧯 Inspeção Mensal de Extintores (NBR 12962 / NR-23)</div>
+                    <div id="inspExtAvisoCompetencia" style="display: none; margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; background: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.25); font-size: 12px; color: var(--text);"></div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; font-size: 12.5px; margin-bottom: 14px;">
                         <div>
                             <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">Extintor *</label>
@@ -915,7 +951,7 @@
                             </select>
                         </div>
                         <div>
-                            <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">Data da Inspeção *</label>
+                            <label style="display:block; margin-bottom: 4px; color: var(--text-light); font-weight: 600;">Data da Inspeção * (aceita retroativa)</label>
                             <input type="date" id="inspExt_data" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
                         </div>
                         <div>
@@ -928,14 +964,15 @@
                         <div id="inspExt_items"></div>
                         <div style="margin-top: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                             <button class="db-apply-btn" onclick="salvarInspecaoExtintorPainel()">💾 Salvar Inspeção</button>
+                            <button type="button" id="inspExtBtnProximoPendente" class="db-clear-btn" onclick="abrirProximoExtintorPendentePainel()" style="display:none;">➡️ Próximo Pendente</button>
                             <span id="inspExtStatus" style="font-size: 12px; color: var(--text-light);"></span>
                         </div>
                     </div>
-                    <div id="inspExt_semSelecao" style="color: var(--text-light); font-size: 13px;">Selecione um extintor acima pra iniciar a inspeção.</div>
+                    <div id="inspExt_semSelecao" style="color: var(--text-light); font-size: 13px;">Clique em um extintor pendente acima ou selecione na lista para iniciar a inspeção.</div>
                 </div>
 
                 <div class="db-chart-card db-list-card">
-                    <div class="db-chart-title">Últimas Inspeções deste Extintor</div>
+                    <div class="db-chart-title" id="inspExtHistoricoTitulo">Histórico de Inspeções deste Extintor</div>
                     <div id="inspExtHistorico" class="db-list"></div>
                 </div>
                 </div>
@@ -10825,7 +10862,7 @@
     <script src="../data.js?v=295"></script>
     <script src="logo_cop_base64.js?v=295"></script>
     <script src="../checklist-pendencias.js?v=1.1"></script>
-    <script src="dashboard.js?v=303.29"></script>
+    <script src="dashboard.js?v=303.30"></script>
     <script src="modules/treinamentos_ddsma.js?v=303.17"></script>
     <script src="modules/treinamentos_profissionais.js?v=1"></script>
     <script src="modules/kits_admissionais.js?v=4"></script>

@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.29';
+var VERSAO_PAINEL = 'v303.30';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -3825,13 +3825,262 @@ async function iniciarUploadChecklistsLegados() {
 }
 
 // ============================================
-// EXTINTORES (Fase 2)
+// EXTINTORES (Fase 2 + Controle Mensal / Retroativos)
 // Espelha os cálculos de renderExtintorAlerts()/atualizarPendentesMesExtintores()
-// do app.js, lendo direto do Supabase em vez do IndexedDB.
+// do app.js, lendo direto do Supabase em vez do IndexedDB, com seletor de mês
+// no fuso America/Sao_Paulo e clique direto para lançar inspeções pendentes/retroativas.
 // ============================================
 
+var extintorMesReferencia = null;
+var extintorFiltroListaInspecao = 'pendentes';
+var extintorSelecionadoInspecaoAtual = '';
+
+function dataCivilIsoInspecaoExtintor(dateStr) {
+    if (typeof calendarioDaDataChecklist === 'function') {
+        const c = calendarioDaDataChecklist(dateStr);
+        if (c && c.ano && c.mes && c.dia) {
+            return `${c.ano}-${String(c.mes).padStart(2, '0')}-${String(c.dia).padStart(2, '0')}`;
+        }
+    }
+    const str = String(dateStr || '').trim();
+    const m = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : '';
+}
+
+function formatarDataInspecaoExtintor(dateStr) {
+    const iso = dataCivilIsoInspecaoExtintor(dateStr);
+    return formatSimpleDate(iso || dateStr);
+}
+
+function temRascunhoInspecaoExtintorPainel() {
+    if (!inspecaoExtintorPainelData || typeof inspecaoExtintorPainelData !== 'object') return false;
+    return Object.keys(inspecaoExtintorPainelData).some(k => {
+        const item = inspecaoExtintorPainelData[k];
+        return item && (item.status || (item.obs && String(item.obs).trim()));
+    });
+}
+
+function confirmarDescarteRascunhoExtintor(mensagem) {
+    if (!temRascunhoInspecaoExtintorPainel()) return true;
+    if (typeof confirm !== 'function') return true;
+    return Boolean(confirm(mensagem || 'Há respostas não salvas na inspeção atual. Deseja descartar o rascunho e continuar?'));
+}
+
+function chaveMesDaInspecaoExtintor(dateStr) {
+    if (typeof chaveMesDaDataChecklist === 'function') {
+        return chaveMesDaDataChecklist(dateStr);
+    }
+    const str = String(dateStr || '').trim();
+    const m = str.match(/^(\d{4}-\d{2})/);
+    return m ? m[1] : null;
+}
+
+function obterChaveMesExtintores(instante) {
+    if (extintorMesReferencia && /^\d{4}-\d{2}$/.test(String(extintorMesReferencia))) {
+        return String(extintorMesReferencia);
+    }
+    if (typeof mesCivilAmericaSaoPaulo === 'function') {
+        const atual = mesCivilAmericaSaoPaulo(instante || new Date());
+        if (atual && atual.chave) return atual.chave;
+    }
+    const now = instante || new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+}
+
+function rotuloMesExtintores(chaveMes) {
+    if (typeof rotuloMesChave === 'function') {
+        const r = rotuloMesChave(chaveMes);
+        if (r) return r;
+    }
+    return String(chaveMes || '');
+}
+
+function chaveMesAtualExtintores(instante) {
+    if (typeof mesCivilAmericaSaoPaulo === 'function') {
+        const atual = mesCivilAmericaSaoPaulo(instante || new Date());
+        if (atual && atual.chave) return atual.chave;
+    }
+    const now = instante || new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+}
+
+function validarDataInspecaoExtintor(dataIso, instante) {
+    if (typeof validarDataChecklistCampo === 'function') {
+        return validarDataChecklistCampo(dataIso, instante);
+    }
+    const str = String(dataIso || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+        return { ok: false, mensagem: 'Data inválida. Use o formato AAAA-MM-DD.' };
+    }
+    const hoje = toISODateLocal(instante || new Date());
+    if (str > hoje) {
+        return { ok: false, mensagem: 'A data não pode ser futura.' };
+    }
+    return { ok: true, iso: str };
+}
+
+function dataSugeridaInspecaoExtintor(chaveMes, dataAtualCampo, instante) {
+    const quando = instante || new Date();
+    if (dataAtualCampo) {
+        const validacao = validarDataInspecaoExtintor(dataAtualCampo, quando);
+        if (validacao.ok && chaveMesDaInspecaoExtintor(validacao.iso) === chaveMes) {
+            return validacao.iso;
+        }
+    }
+    if (typeof dataPadraoChecklist === 'function') {
+        const iso = dataPadraoChecklist(chaveMes, quando);
+        const hoje = typeof hojeIsoBrasilia === 'function' ? hojeIsoBrasilia(quando) : toISODateLocal(quando);
+        if (iso && hoje && iso > hoje) return hoje;
+        return iso || hoje;
+    }
+    return toISODateLocal(quando);
+}
+
+function compararInspecoesExtintorDesc(a, b) {
+    const dataA = dataCivilIsoInspecaoExtintor(a && a.date);
+    const dataB = dataCivilIsoInspecaoExtintor(b && b.date);
+    if (dataA !== dataB) return dataB.localeCompare(dataA);
+    const tsA = new Date((a && a.created_at) || 0).getTime() || 0;
+    const tsB = new Date((b && b.created_at) || 0).getTime() || 0;
+    return tsB - tsA;
+}
+
+function calcularStatusExtintoresNoMes(extintores, inspecoes, chaveMes) {
+    const ativos = (extintores || [])
+        .filter(e => e && e.ativo !== false)
+        .slice()
+        .sort((a, b) => (a.setor || '').localeCompare(b.setor || '') || String(a.id).localeCompare(String(b.id)));
+
+    const ultimaInspecaoMes = {};
+    (inspecoes || []).forEach(i => {
+        if (!i || chaveMesDaInspecaoExtintor(i.date) !== chaveMes) return;
+        const chaveId = String(i.extintor_id);
+        const existing = ultimaInspecaoMes[chaveId];
+        if (!existing || compararInspecoesExtintorDesc(i, existing) < 0) {
+            ultimaInspecaoMes[chaveId] = i;
+        }
+    });
+
+    const inspecionados = [];
+    const pendentes = [];
+    let conformes = 0;
+    let naoConformes = 0;
+
+    ativos.forEach(e => {
+        const insp = ultimaInspecaoMes[String(e.id)];
+        if (!insp) {
+            pendentes.push(e);
+        } else {
+            inspecionados.push({ extintor: e, inspecao: insp });
+            if (insp.status_geral === 'nao_conforme') naoConformes++;
+            else conformes++;
+        }
+    });
+
+    return {
+        ativos,
+        inspecionados,
+        pendentes,
+        conformes,
+        naoConformes,
+        ultimaInspecaoMes
+    };
+}
+
+function sincronizarSeletorMesExtintores() {
+    const sel = document.getElementById('filtroMesExtintores');
+    if (!sel) return;
+    const hoje = new Date();
+    const chaveAtual = chaveMesAtualExtintores(hoje);
+    const mesesBase = typeof listarMesesPendencia === 'function'
+        ? listarMesesPendencia(hoje, 24)
+        : [{ chave: chaveAtual, rotulo: rotuloMesExtintores(chaveAtual), atual: true }];
+
+    const mapaMeses = new Map();
+    mesesBase.forEach(m => mapaMeses.set(m.chave, m));
+
+    // Inclui também meses mais antigos que já tenham inspeções lançadas no banco
+    (allInspecoesExtintores || []).forEach(i => {
+        const chave = chaveMesDaInspecaoExtintor(i && i.date);
+        if (chave && !mapaMeses.has(chave) && chave <= chaveAtual) {
+            mapaMeses.set(chave, {
+                chave,
+                rotulo: rotuloMesExtintores(chave),
+                atual: chave === chaveAtual
+            });
+        }
+    });
+
+    const opcoes = Array.from(mapaMeses.values()).sort((a, b) => b.chave.localeCompare(a.chave));
+    const selecionada = obterChaveMesExtintores(hoje);
+    if (!extintorMesReferencia) extintorMesReferencia = selecionada;
+
+    sel.innerHTML = '';
+    opcoes.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m.chave;
+        opt.textContent = m.atual ? `Este Mês (${m.rotulo})` : m.rotulo;
+        sel.appendChild(opt);
+    });
+    sel.value = mapaMeses.has(selecionada) ? selecionada : chaveAtual;
+    extintorMesReferencia = sel.value;
+}
+
+function atualizarAvisoCompetenciaExtintores() {
+    const avisoEl = document.getElementById('inspExtAvisoCompetencia');
+    if (!avisoEl) return;
+    const chaveMes = obterChaveMesExtintores();
+    const chaveAtual = chaveMesAtualExtintores();
+    const rotulo = rotuloMesExtintores(chaveMes);
+    if (chaveMes !== chaveAtual) {
+        avisoEl.style.display = 'block';
+        avisoEl.textContent = `📅 Competência selecionada: ${rotulo} (lançamento retroativo). Informe a data exata em que a inspeção foi realizada — a data escolhida é mantida ao passar para o próximo extintor deste mês.`;
+    } else {
+        avisoEl.style.display = 'none';
+        avisoEl.textContent = '';
+    }
+}
+
+function setExtintorMesReferencia(chave) {
+    const novaChave = (chave && /^\d{4}-\d{2}$/.test(String(chave)))
+        ? String(chave)
+        : chaveMesAtualExtintores();
+    const chaveAnterior = obterChaveMesExtintores();
+    if (novaChave !== chaveAnterior && !confirmarDescarteRascunhoExtintor('Há respostas não salvas na inspeção aberta. Deseja descartá-las e trocar o mês de referência?')) {
+        const selMes = document.getElementById('filtroMesExtintores');
+        if (selMes) selMes.value = chaveAnterior;
+        return;
+    }
+    if (novaChave !== chaveAnterior && temRascunhoInspecaoExtintorPainel()) {
+        inspecaoExtintorPainelData = {};
+        renderInspecaoExtintorItemsPainel();
+    }
+    extintorMesReferencia = novaChave;
+    sincronizarSeletorMesExtintores();
+    renderExtintorPanel();
+    popularExtintorInspecaoSelect();
+    renderPainelInspecoesMesExtintores();
+    atualizarAvisoCompetenciaExtintores();
+
+    const dataEl = document.getElementById('inspExt_data');
+    if (dataEl) {
+        dataEl.value = dataSugeridaInspecaoExtintor(extintorMesReferencia, dataEl.value);
+    }
+    const extIdAtual = document.getElementById('inspExt_extintorId')?.value;
+    if (extIdAtual) {
+        renderHistoricoInspecoesExtintorPainel(extIdAtual);
+    }
+}
+
 function renderExtintorPanel() {
-    const ativos = allExtintores.filter(e => e.ativo !== false);
+    sincronizarSeletorMesExtintores();
+    const chaveMes = obterChaveMesExtintores();
+    const chaveAtual = chaveMesAtualExtintores();
+    const rotuloMes = rotuloMesExtintores(chaveMes);
+    const ehMesAtual = chaveMes === chaveAtual;
+
+    const statusMes = calcularStatusExtintoresNoMes(allExtintores, allInspecoesExtintores, chaveMes);
+    const ativos = statusMes.ativos;
     document.getElementById('kpiExtintoresAtivos').textContent = ativos.length;
 
     const today = new Date();
@@ -3865,27 +4114,53 @@ function renderExtintorPanel() {
         }).join('');
     }
 
-    // Última inspeção deste mês por extintor (dedupe), pra conformidade + pendentes do mês
-    const now = new Date();
-    const anoMes = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
-    const ultimaInspecaoMes = {};
-    allInspecoesExtintores.forEach(i => {
-        if (!(i.date || '').startsWith(anoMes)) return;
-        const existing = ultimaInspecaoMes[i.extintor_id];
-        if (!existing || new Date(i.created_at || 0) > new Date(existing.created_at || 0)) {
-            ultimaInspecaoMes[i.extintor_id] = i;
-        }
-    });
+    const conf = statusMes.conformes;
+    const naoConf = statusMes.naoConformes;
+    const pendentes = statusMes.pendentes.length;
 
-    let conf = 0, naoConf = 0, pendentes = 0;
-    ativos.forEach(e => {
-        const insp = ultimaInspecaoMes[e.id];
-        if (!insp) pendentes++;
-        else if (insp.status_geral === 'nao_conforme') naoConf++;
-        else conf++;
-    });
     document.getElementById('kpiExtintoresInspecionados').textContent = conf + naoConf;
     document.getElementById('kpiExtintoresPendentes').textContent = pendentes;
+
+    const lblInsp = document.getElementById('kpiExtintoresInspecionadosLabel');
+    const lblPend = document.getElementById('kpiExtintoresPendentesLabel');
+    const lblChart = document.getElementById('chartExtintorInspecaoTitle');
+    if (lblInsp) lblInsp.textContent = ehMesAtual ? 'Inspecionados Este Mês' : `Inspecionados (${rotuloMes})`;
+    if (lblPend) lblPend.textContent = ehMesAtual ? 'Pendentes Este Mês' : `Pendentes (${rotuloMes})`;
+    if (lblChart) lblChart.textContent = `Inspeção Mensal - Conformidade (${rotuloMes})`;
+
+    const titPend = document.getElementById('tituloExtintorPendentesMes');
+    const titInsp = document.getElementById('tituloExtintorInspecionadosMes');
+    if (titPend) titPend.textContent = `⚠️ Extintores Pendentes — ${rotuloMes} (${pendentes})`;
+    if (titInsp) titInsp.textContent = `✅ Extintores Inspecionados — ${rotuloMes} (${statusMes.inspecionados.length})`;
+
+    const listPendEl = document.getElementById('listExtintorPendentesMes');
+    if (listPendEl) {
+        if (statusMes.pendentes.length === 0) {
+            listPendEl.innerHTML = `<div class="db-list-empty">✅ Todos os extintores ativos foram inspecionados em ${escapeHTML(rotuloMes)}!</div>`;
+        } else {
+            listPendEl.innerHTML = statusMes.pendentes.map(e => `<div class="db-list-item db-item-warning" role="button" tabindex="0" data-extintor-id="${escapeHTML(String(e.id))}" style="cursor: pointer;" onclick="abrirInspecaoExtintorPendente(this.dataset.extintorId)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirInspecaoExtintorPendente(this.dataset.extintorId);}">
+                <div class="db-list-item-title">🧯 ${escapeHTML(e.id)} ${e.tipo ? `(${escapeHTML(e.tipo)})` : ''}</div>
+                <div class="db-list-item-sub">${escapeHTML(e.setor || 'Sem setor')} · ${escapeHTML(e.localizacao || 'Sem localização')} — <b>Clique para lançar inspeção</b></div>
+            </div>`).join('');
+        }
+    }
+
+    const listInspEl = document.getElementById('listExtintorInspecionadosMes');
+    if (listInspEl) {
+        if (statusMes.inspecionados.length === 0) {
+            listInspEl.innerHTML = `<div class="db-list-empty">Nenhuma inspeção registrada em ${escapeHTML(rotuloMes)}.</div>`;
+        } else {
+            listInspEl.innerHTML = statusMes.inspecionados.map(({ extintor: e, inspecao: i }) => {
+                const ehNc = i.status_geral === 'nao_conforme';
+                const cls = ehNc ? 'db-item-danger' : '';
+                const badge = ehNc ? '❌ Não Conforme' : '✅ Conforme';
+                return `<div class="db-list-item ${cls}" role="button" tabindex="0" data-extintor-id="${escapeHTML(String(e.id))}" style="cursor: pointer;" onclick="abrirInspecaoExtintorPendente(this.dataset.extintorId)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirInspecaoExtintorPendente(this.dataset.extintorId);}">
+                    <div class="db-list-item-title">${escapeHTML(e.id)} — ${badge} (${formatarDataInspecaoExtintor(i.date)})</div>
+                    <div class="db-list-item-sub">${escapeHTML(e.setor || 'Sem setor')} · Inspetor: ${escapeHTML(i.inspetor || '—')}</div>
+                </div>`;
+            }).join('');
+        }
+    }
 
     if (typeof Chart !== 'undefined') {
         if (chartInstances.extintorInspecao) chartInstances.extintorInspecao.destroy();
@@ -3904,6 +4179,7 @@ function showExtintoresSubtab(tab) {
         if (content) content.style.display = (t === tab) ? 'block' : 'none';
         if (btn) btn.classList.toggle('active', t === tab);
     });
+    sincronizarSeletorMesExtintores();
     if (tab === 'visao') renderExtintorPanel();
     if (tab === 'cadastro') {
         popularExtintorTipoSelect();
@@ -3912,6 +4188,8 @@ function showExtintoresSubtab(tab) {
     }
     if (tab === 'inspecao') {
         popularExtintorInspecaoSelect();
+        renderPainelInspecoesMesExtintores();
+        atualizarAvisoCompetenciaExtintores();
     }
     if (tab === 'localizacao') {
         renderExtintorLocalizacao('');
@@ -3923,48 +4201,184 @@ function showExtintoresSubtab(tab) {
 // renderInspecaoExtintorItems / saveInspecaoExtintor), mesma tabela
 // inspecoes_extintores e os mesmos itens de EXTINTOR_INSPECTION_ITEMS (data.js).
 // Pedido do usuário: poder registrar a inspeção mensal também pelo painel,
-// não só pelo celular em campo. Não mexe em nada do app de celular.
+// inclusive retroativos por competência mensal. Não mexe em nada do app de celular.
 // ============================================
+
+function setFiltroListaInspecaoExtintores(filtro) {
+    extintorFiltroListaInspecao = ['pendentes', 'inspecionados', 'todos'].includes(filtro) ? filtro : 'pendentes';
+    ['pendentes', 'inspecionados', 'todos'].forEach(f => {
+        const btn = document.getElementById('inspExtFiltroBtn-' + f);
+        if (btn) btn.classList.toggle('active', f === extintorFiltroListaInspecao);
+    });
+    renderPainelInspecoesMesExtintores();
+}
+
+function renderPainelInspecoesMesExtintores() {
+    const listaEl = document.getElementById('inspExtListaMes');
+    if (!listaEl) return;
+    const chaveMes = obterChaveMesExtintores();
+    const rotuloMes = rotuloMesExtintores(chaveMes);
+    const statusMes = calcularStatusExtintoresNoMes(allExtintores, allInspecoesExtintores, chaveMes);
+
+    const titEl = document.getElementById('inspExtPainelMesTitulo');
+    const resEl = document.getElementById('inspExtPainelMesResumo');
+    if (titEl) titEl.textContent = `📋 Situação das Inspeções — ${rotuloMes}`;
+    if (resEl) resEl.textContent = `${statusMes.inspecionados.length} inspecionado(s) · ${statusMes.pendentes.length} pendente(s) de ${statusMes.ativos.length} ativo(s)`;
+
+    const btnProx = document.getElementById('inspExtBtnProximoPendente');
+    if (btnProx) {
+        btnProx.style.display = statusMes.pendentes.length > 0 ? 'inline-flex' : 'none';
+        btnProx.textContent = `➡️ Próximo Pendente (${statusMes.pendentes.length})`;
+    }
+
+    const termo = (document.getElementById('inspExtBuscaInput')?.value || '').toLowerCase().trim();
+    const extSelecionado = document.getElementById('inspExt_extintorId')?.value || '';
+
+    const itens = [];
+    if (extintorFiltroListaInspecao === 'pendentes' || extintorFiltroListaInspecao === 'todos') {
+        statusMes.pendentes.forEach(e => itens.push({ extintor: e, inspecao: null }));
+    }
+    if (extintorFiltroListaInspecao === 'inspecionados' || extintorFiltroListaInspecao === 'todos') {
+        statusMes.inspecionados.forEach(par => itens.push(par));
+    }
+
+    const filtrados = termo
+        ? itens.filter(({ extintor: e }) =>
+            String(e.id || '').toLowerCase().includes(termo) ||
+            String(e.setor || '').toLowerCase().includes(termo) ||
+            String(e.localizacao || '').toLowerCase().includes(termo) ||
+            String(e.tipo || '').toLowerCase().includes(termo))
+        : itens;
+
+    if (filtrados.length === 0) {
+        const msg = extintorFiltroListaInspecao === 'pendentes' && !termo
+            ? `✅ Nenhum extintor pendente em ${escapeHTML(rotuloMes)}!`
+            : 'Nenhum extintor encontrado com esse filtro.';
+        listaEl.innerHTML = `<div class="db-list-empty">${msg}</div>`;
+        return;
+    }
+
+    listaEl.innerHTML = filtrados.map(({ extintor: e, inspecao: i }) => {
+        const selecionado = String(e.id) === String(extSelecionado);
+        const bordaSel = selecionado ? 'border: 2px solid var(--primary);' : '';
+        if (!i) {
+            return `<div class="db-list-item db-item-warning" role="button" tabindex="0" data-extintor-id="${escapeHTML(String(e.id))}" style="cursor: pointer; ${bordaSel}" onclick="abrirInspecaoExtintorPendente(this.dataset.extintorId)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirInspecaoExtintorPendente(this.dataset.extintorId);}">
+                <div class="db-list-item-title">⏳ ${escapeHTML(e.id)} ${e.tipo ? `(${escapeHTML(e.tipo)})` : ''} — Pendente</div>
+                <div class="db-list-item-sub">${escapeHTML(e.setor || 'Sem setor')} · ${escapeHTML(e.localizacao || 'Sem localização')} — Clique para lançar</div>
+            </div>`;
+        }
+        const ehNc = i.status_geral === 'nao_conforme';
+        const cls = ehNc ? 'db-item-danger' : '';
+        const badge = ehNc ? '❌ Não Conforme' : '✅ Conforme';
+        return `<div class="db-list-item ${cls}" role="button" tabindex="0" data-extintor-id="${escapeHTML(String(e.id))}" style="cursor: pointer; ${bordaSel}" onclick="abrirInspecaoExtintorPendente(this.dataset.extintorId)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirInspecaoExtintorPendente(this.dataset.extintorId);}">
+            <div class="db-list-item-title">${escapeHTML(e.id)} — ${badge} (${formatarDataInspecaoExtintor(i.date)})</div>
+            <div class="db-list-item-sub">${escapeHTML(e.setor || 'Sem setor')} · Inspetor: ${escapeHTML(i.inspetor || '—')}</div>
+        </div>`;
+    }).join('');
+}
+
+function abrirInspecaoExtintorPendente(extintorId, chaveMes) {
+    if (!extintorId) return;
+    const alvoId = String(extintorId);
+    const novaChave = (chaveMes && /^\d{4}-\d{2}$/.test(String(chaveMes)))
+        ? String(chaveMes)
+        : obterChaveMesExtintores();
+    const mudandoContexto = alvoId !== String(extintorSelecionadoInspecaoAtual || '') || novaChave !== obterChaveMesExtintores();
+    if (mudandoContexto && !confirmarDescarteRascunhoExtintor('Há respostas não salvas na inspeção atual. Deseja descartar o rascunho e abrir outro extintor?')) {
+        return;
+    }
+    if (mudandoContexto) {
+        inspecaoExtintorPainelData = {};
+    }
+    if (chaveMes && /^\d{4}-\d{2}$/.test(String(chaveMes))) {
+        extintorMesReferencia = String(chaveMes);
+    }
+    showExtintoresSubtab('inspecao');
+    const sel = document.getElementById('inspExt_extintorId');
+    if (sel) sel.value = alvoId;
+    const dataEl = document.getElementById('inspExt_data');
+    if (dataEl) {
+        dataEl.value = dataSugeridaInspecaoExtintor(obterChaveMesExtintores(), dataEl.value);
+    }
+    onSelectExtintorInspecaoPainel(true);
+    renderPainelInspecoesMesExtintores();
+    const formCard = document.getElementById('inspExtFormCard');
+    if (formCard && typeof formCard.scrollIntoView === 'function') {
+        formCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+}
+
+function abrirProximoExtintorPendentePainel() {
+    const chaveMes = obterChaveMesExtintores();
+    const statusMes = calcularStatusExtintoresNoMes(allExtintores, allInspecoesExtintores, chaveMes);
+    if (statusMes.pendentes.length === 0) {
+        const statusEl = document.getElementById('inspExtStatus');
+        if (statusEl) {
+            statusEl.textContent = `✅ Todos os extintores de ${rotuloMesExtintores(chaveMes)} já foram inspecionados!`;
+            statusEl.style.color = 'var(--success)';
+        }
+        return;
+    }
+    const atualId = document.getElementById('inspExt_extintorId')?.value || '';
+    const proximo = statusMes.pendentes.find(e => String(e.id) !== String(atualId)) || statusMes.pendentes[0];
+    abrirInspecaoExtintorPendente(proximo.id, chaveMes);
+}
 
 function popularExtintorInspecaoSelect() {
     const sel = document.getElementById('inspExt_extintorId');
     if (!sel) return;
+    const chaveMes = obterChaveMesExtintores();
+    const statusMes = calcularStatusExtintoresNoMes(allExtintores, allInspecoesExtintores, chaveMes);
     const valorAtual = sel.value;
     sel.innerHTML = '<option value="">Selecione...</option>';
-    allExtintores
-        .filter(e => e.ativo !== false)
-        .sort((a, b) => (a.setor || '').localeCompare(b.setor || '') || String(a.id).localeCompare(String(b.id)))
-        .forEach(e => {
-            const opt = document.createElement('option');
-            opt.value = e.id;
-            opt.textContent = `${e.id} — ${e.setor || 'Sem setor'} (${e.localizacao || 'sem localização'})`;
-            sel.appendChild(opt);
-        });
+    statusMes.ativos.forEach(e => {
+        const insp = statusMes.ultimaInspecaoMes[String(e.id)];
+        const prefixo = insp ? (insp.status_geral === 'nao_conforme' ? '❌ ' : '✅ ') : '⏳ ';
+        const opt = document.createElement('option');
+        opt.value = e.id;
+        opt.textContent = `${prefixo}${e.id} — ${e.setor || 'Sem setor'} (${e.localizacao || 'sem localização'})`;
+        sel.appendChild(opt);
+    });
     if (valorAtual) sel.value = valorAtual;
-    if (!document.getElementById('inspExt_data').value) {
-        document.getElementById('inspExt_data').value = toISODateLocal(new Date());
+    const dataEl = document.getElementById('inspExt_data');
+    if (dataEl) {
+        dataEl.value = dataSugeridaInspecaoExtintor(chaveMes, dataEl.value);
     }
     if (!document.getElementById('inspExt_inspetor').value) {
         document.getElementById('inspExt_inspetor').value = usuarioDashboardAtual();
     }
 }
 
-function onSelectExtintorInspecaoPainel() {
-    const extintorId = document.getElementById('inspExt_extintorId').value;
+function onSelectExtintorInspecaoPainel(jaConfirmado) {
+    const sel = document.getElementById('inspExt_extintorId');
+    const extintorId = sel ? sel.value : '';
     const itemsWrap = document.getElementById('inspExt_itemsWrap');
     const semSelecao = document.getElementById('inspExt_semSelecao');
+    const mudouExtintor = String(extintorId) !== String(extintorSelecionadoInspecaoAtual || '');
+    if (!jaConfirmado && mudouExtintor) {
+        if (!confirmarDescarteRascunhoExtintor('Há respostas não salvas na inspeção atual. Deseja descartar o rascunho e trocar de extintor?')) {
+            if (sel) sel.value = extintorSelecionadoInspecaoAtual || '';
+            return;
+        }
+    }
+    extintorSelecionadoInspecaoAtual = String(extintorId || '');
     if (!extintorId) {
+        inspecaoExtintorPainelData = {};
         itemsWrap.style.display = 'none';
         semSelecao.style.display = 'block';
         document.getElementById('inspExtHistorico').innerHTML = '';
+        renderPainelInspecoesMesExtintores();
         return;
     }
-    inspecaoExtintorPainelData = {};
+    if (mudouExtintor) {
+        inspecaoExtintorPainelData = {};
+        document.getElementById('inspExtStatus').textContent = '';
+    }
     itemsWrap.style.display = 'block';
     semSelecao.style.display = 'none';
-    document.getElementById('inspExtStatus').textContent = '';
     renderInspecaoExtintorItemsPainel();
     renderHistoricoInspecoesExtintorPainel(extintorId);
+    renderPainelInspecoesMesExtintores();
 }
 
 function renderInspecaoExtintorItemsPainel() {
@@ -4011,6 +4425,13 @@ async function salvarInspecaoExtintorPainel() {
         return;
     }
 
+    const validacaoData = validarDataInspecaoExtintor(data);
+    if (!validacaoData.ok) {
+        statusEl.textContent = '❌ ' + validacaoData.mensagem;
+        statusEl.style.color = 'var(--danger)';
+        return;
+    }
+
     const itemsFaltando = EXTINTOR_INSPECTION_ITEMS.filter(item => !inspecaoExtintorPainelData[item.id] || !inspecaoExtintorPainelData[item.id].status);
     if (itemsFaltando.length > 0) {
         statusEl.textContent = `❌ Marque o status de todos os itens (faltam ${itemsFaltando.length}).`;
@@ -4036,7 +4457,7 @@ async function salvarInspecaoExtintorPainel() {
     const row = {
         id,
         extintor_id: extintorId,
-        date: data,
+        date: validacaoData.iso,
         inspetor,
         status_geral: naoConformes > 0 ? 'nao_conforme' : 'conforme',
         conformes,
@@ -4053,10 +4474,15 @@ async function salvarInspecaoExtintorPainel() {
     try {
         await supabaseUpsert('inspecoes_extintores', [row]);
         allInspecoesExtintores.push(row);
-        statusEl.textContent = '✅ Inspeção salva com sucesso.';
+        const chaveSalva = chaveMesDaInspecaoExtintor(row.date);
+        const rotuloSalvo = rotuloMesExtintores(chaveSalva);
+        statusEl.textContent = `✅ Inspeção salva para ${formatSimpleDate(row.date)} (${rotuloSalvo}).`;
         statusEl.style.color = 'var(--success)';
         inspecaoExtintorPainelData = {};
         renderInspecaoExtintorItemsPainel();
+        renderExtintorPanel();
+        popularExtintorInspecaoSelect();
+        renderPainelInspecoesMesExtintores();
         renderHistoricoInspecoesExtintorPainel(extintorId);
     } catch (err) {
         console.error('Erro ao salvar inspeção de extintor:', err);
@@ -4068,18 +4494,22 @@ async function salvarInspecaoExtintorPainel() {
 function renderHistoricoInspecoesExtintorPainel(extintorId) {
     const el = document.getElementById('inspExtHistorico');
     if (!el) return;
+    const chaveMesSel = obterChaveMesExtintores();
     const historico = allInspecoesExtintores
-        .filter(i => i.extintor_id === extintorId)
-        .sort((a, b) => new Date(b.date) - new Date(a.date))
-        .slice(0, 10);
+        .filter(i => String(i.extintor_id) === String(extintorId))
+        .slice()
+        .sort(compararInspecoesExtintorDesc)
+        .slice(0, 24);
     if (historico.length === 0) {
         el.innerHTML = '<div class="db-list-empty">Nenhuma inspeção registrada ainda para este extintor.</div>';
         return;
     }
     el.innerHTML = historico.map(i => {
         const cls = i.status_geral === 'nao_conforme' ? 'db-item-danger' : '';
+        const noMesSel = chaveMesDaInspecaoExtintor(i.date) === chaveMesSel;
+        const selBadge = noMesSel ? ' · <b>Mês selecionado</b>' : '';
         return `<div class="db-list-item ${cls}">
-            <div class="db-list-item-title">${formatSimpleDate(i.date)} — ${i.status_geral === 'nao_conforme' ? '❌ Não Conforme' : '✅ Conforme'}</div>
+            <div class="db-list-item-title">${formatarDataInspecaoExtintor(i.date)} — ${i.status_geral === 'nao_conforme' ? '❌ Não Conforme' : '✅ Conforme'}${selBadge}</div>
             <div class="db-list-item-sub">Inspetor: ${escapeHTML(i.inspetor || '—')} · Conformes: ${i.conformes} · Não Conformes: ${i.nao_conformes} · N/A: ${i.na}</div>
         </div>`;
     }).join('');

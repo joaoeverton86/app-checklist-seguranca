@@ -27,6 +27,18 @@ test('data pura não recua um dia e instante antes das 00:00 de Brasília fica n
     assert.equal(periodo.calendarioDaDataChecklist('15/11/2026').mes, 11);
 });
 
+test('calendário real: dia inexistente no mês não conta em nenhuma competência', () => {
+    assert.equal(periodo.chaveMesDaDataChecklist('2026-02-31'), null);
+    assert.equal(periodo.chaveMesDaDataChecklist('2026-04-31'), null);
+    assert.equal(periodo.chaveMesDaDataChecklist('2026-02-29'), null, '2026 não é bissexto');
+    assert.equal(periodo.chaveMesDaDataChecklist('2024-02-29'), '2024-02', '2024 é bissexto');
+    assert.equal(periodo.checklistContaNoMes('2026-02-31', '2026-02'), false);
+    // Timestamp ISO com data impossível na parte YYYY-MM-DD também é rejeitado
+    // (antes rolava para março ao virar instante).
+    assert.equal(periodo.chaveMesDaDataChecklist('2026-02-31T03:00:00Z'), null);
+    assert.equal(periodo.checklistContaNoMes('2026-02-31T03:00:00Z', '2026-03'), false);
+});
+
 test('pendência do mês: equipamento ativo sem checklist na competência, nos dois formatos', () => {
     const equipamentos = [
         { patrimonio: 'A-1', ativo: true },

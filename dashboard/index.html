@@ -33,7 +33,7 @@
         <div style="width:100%; max-width:380px; margin:20px; background:#fff; border:1px solid var(--border); border-radius:16px; padding:32px 28px; box-shadow:0 8px 32px rgba(0,0,0,0.08); box-sizing:border-box;">
             <div style="text-align:center; margin-bottom:22px;">
                 <div style="font-size:34px; margin-bottom:6px;">🛡️</div>
-                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.35</span></div>
+                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.36</span></div>
                 <div style="font-size:11px; color:var(--text-light); text-transform:uppercase; letter-spacing:.5px; margin-top:2px;">PISF Ramal do Agreste</div>
             </div>
             <div style="display:flex; flex-direction:column; gap:12px;">
@@ -149,7 +149,7 @@
             <div class="db-brand">
                 <div class="db-brand-icon">🛡️</div>
                 <div>
-                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.35</span></div>
+                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.36</span></div>
                     <div class="db-brand-sub">PISF Ramal do Agreste</div>
                 </div>
             </div>
@@ -299,7 +299,7 @@
                     </button>
                 </div>
             </div>
-            <div class="db-sidebar-footer">⚡ Cache Inteligente Ativo — 0B Egress</div>
+            <div class="db-sidebar-footer">⚡ Cache Inteligente Ativo</div>
         </nav>
 
         <main class="db-main">
@@ -462,6 +462,7 @@
                 </div>
 
                 <div class="db-periodo-titulo">📊 Período: <span id="periodoTitulo">—</span></div>
+                <div id="checklistSemDataAviso" style="display:none; font-size:12.5px; color:#b45309; margin:-4px 0 10px;"></div>
 
                 <div class="db-kpi-grid">
                     <div class="db-kpi-card">
@@ -469,8 +470,14 @@
                         <div class="db-kpi-label">Equipamentos Ativos</div>
                     </div>
                     <div class="db-kpi-card db-kpi-primary">
-                        <div class="db-kpi-value" id="kpiConformidade">0%</div>
-                        <div class="db-kpi-label">Conformidade</div>
+                        <div class="db-kpi-value" id="kpiConformidade">—</div>
+                        <div class="db-kpi-label">Conformidade (itens insp.)</div>
+                        <div id="kpiConformidadeNA" style="font-size:10.5px; color:var(--text-light);"></div>
+                    </div>
+                    <div class="db-kpi-card">
+                        <div class="db-kpi-value" id="kpiCobertura">—</div>
+                        <div class="db-kpi-label">Cobertura de Checklist</div>
+                        <div id="kpiCoberturaBase" style="font-size:10.5px; color:var(--text-light);"></div>
                     </div>
                     <div class="db-kpi-card db-kpi-danger">
                         <div class="db-kpi-value" id="kpiInterditados">0</div>
@@ -483,6 +490,10 @@
                     <div class="db-kpi-card db-kpi-success">
                         <div class="db-kpi-value" id="kpiLiberados">0</div>
                         <div class="db-kpi-label">Liberados</div>
+                    </div>
+                    <div class="db-kpi-card db-kpi-warning">
+                        <div class="db-kpi-value" id="kpiSemAvaliacao">0</div>
+                        <div class="db-kpi-label">Sem Avaliação</div>
                     </div>
                     <div class="db-kpi-card db-kpi-warning">
                         <div class="db-kpi-value" id="kpiPendentes">0</div>
@@ -505,9 +516,10 @@
                             </div>
                         </div>
                         <div id="efetivoComposicaoGeralObra" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12.5px;">
-                            <span class="db-badge" style="background: rgba(37,99,235,0.1); color: var(--primary); padding: 4px 10px; border-radius: 6px; font-weight: 700;">👷 Próprios CLT: <span id="compPropriosQtd">0</span></span>
-                            <span class="db-badge" style="background: rgba(124,58,237,0.1); color: #7c3aed; padding: 4px 10px; border-radius: 6px; font-weight: 700;">🏢 Terceirizados / PJ: <span id="compTerceirosQtd">0</span></span>
-                            <span class="db-badge" style="background: rgba(16,185,129,0.1); color: #10b981; padding: 4px 10px; border-radius: 6px; font-weight: 700;">👥 Total Presente: <span id="compTotalQtd">0</span></span>
+                            <span class="db-badge" style="background: rgba(37,99,235,0.1); color: var(--primary); padding: 4px 10px; border-radius: 6px; font-weight: 700;">👷 Próprios CLT: <span id="compPropriosQtd">—</span></span>
+                            <span class="db-badge" style="background: rgba(124,58,237,0.1); color: #7c3aed; padding: 4px 10px; border-radius: 6px; font-weight: 700;">🏢 Terceirizados / PJ: <span id="compTerceirosQtd">—</span></span>
+                            <span class="db-badge" style="background: rgba(16,185,129,0.1); color: #10b981; padding: 4px 10px; border-radius: 6px; font-weight: 700;">👥 Total Ativo: <span id="compTotalQtd">—</span></span>
+                            <span class="db-badge" style="display:none; background: rgba(245,158,11,0.12); color: #b45309; padding: 4px 10px; border-radius: 6px; font-weight: 700;" title="Empresa não reconhecida e sem marcador de vínculo: conferir o cadastro">⚠️ A classificar: <span id="compAClassificarQtd">—</span></span>
                         </div>
                     </div>
                 </div>
@@ -518,7 +530,7 @@
                         <div class="db-chart-canvas-wrap"><canvas id="chartConformidade"></canvas></div>
                     </div>
                     <div class="db-chart-card">
-                        <div class="db-chart-title">Volume de Checklists (Últimos 6 Meses)</div>
+                        <div class="db-chart-title">Volume de Checklists (Últimos 6 Meses) <span style="font-weight:400; font-size:11px; color:var(--text-light);">— mês corrente parcial</span></div>
                         <div class="db-chart-canvas-wrap"><canvas id="chartPorMes"></canvas></div>
                     </div>
                     <div class="db-chart-card">
@@ -731,10 +743,12 @@
                     <div style="font-weight: 600; font-size: 12.5px; margin-bottom: 8px;">Indicadores (KPIs)</div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 8px; margin-bottom: 16px; font-size: 12.5px;">
                         <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_equipamentos" checked> Equipamentos Ativos</label>
-                        <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_conformidade" checked> Conformidade (%)</label>
+                        <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_cobertura" checked> Cobertura de Checklist (%)</label>
+                        <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_conformidade" checked> Conformidade (itens inspecionados, %)</label>
                         <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_interditados" checked> Interditados</label>
                         <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_restricao" checked> Liberados c/ Restrição</label>
                         <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_liberados" checked> Liberados</label>
+                        <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_semAvaliacao" checked> Sem Avaliação</label>
                         <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_pendentes" checked> Pendentes no Período</label>
                         <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="relChecklistChk_realizados" checked> Realizados no Período</label>
                     </div>
@@ -10869,12 +10883,12 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="../data.js?v=295"></script>
     <script src="logo_cop_base64.js?v=295"></script>
-    <script src="../checklist-pendencias.js?v=1.1"></script>
-    <script src="dashboard.js?v=303.35"></script>
+    <script src="../checklist-pendencias.js?v=1.3"></script>
+    <script src="dashboard.js?v=303.36"></script>
     <script src="modules/treinamentos_ddsma.js?v=303.17"></script>
     <script src="modules/treinamentos_profissionais.js?v=1"></script>
     <script src="modules/kits_admissionais.js?v=4"></script>
-    <script src="modules/efetivo_ferias.js?v=303.1"></script>
+    <script src="modules/efetivo_ferias.js?v=303.2"></script>
     <script src="modules/ghe_os.js?v=303.7"></script>
     <script src="modules/relatorio_sms_nc.js?v=303.6"></script>
     <script src="modules/relatorio_sms_fotos.js?v=303.3"></script>

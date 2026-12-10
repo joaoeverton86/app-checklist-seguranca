@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
 const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'sw.js'), 'utf8');
-assert.match(sw, /cache-v223/);
+assert.match(sw, /cache-v225/);
 assert.match(sw, /pathname\.startsWith\('\/api\/'\)/);
 
 const handlers = {};

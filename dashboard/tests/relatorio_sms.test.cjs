@@ -131,6 +131,11 @@ test('dois meses com bases diferentes, demissão no meio do mês, colaboradorEhT
     const efetivoSrc = fs.readFileSync('dashboard/modules/efetivo_ferias.js', 'utf8');
     const extrairEfetivo = nome => efetivoSrc.match(new RegExp(`^function ${nome}\\([^]*?^}`, 'm'))[0];
     vm.runInContext(extrairEfetivo('colaboradoresAtivosEm'), c);
+    // colaboradorEhTerceiro passou a delegar aos helpers de vínculo (B8):
+    vm.runInContext(extrairEfetivo('normalizarEmpresaVinculo'), c);
+    vm.runInContext(extrairEfetivo('ehEmpresaPropriaReconhecida'), c);
+    vm.runInContext(extrairEfetivo('empresaEfetivaDoColaborador'), c);
+    vm.runInContext(extrairEfetivo('colaboradorVinculoTerceiroExplicito'), c);
     vm.runInContext(extrairEfetivo('colaboradorEhTerceiro'), c);
     vm.runInContext(extrairEfetivo('montarQuadrosMaoDeObra'), c);
     vm.runInContext(func('ddsHorasNoPeriodo'), c);

@@ -23,8 +23,9 @@ function contexto() {
     const c = {
         Date, console, Number, Math, Map, Set, NOMES_MESES: Array(12).fill('Outubro'), NIVEIS_RISCO_ORDEM: [],
         parseLocalDate: x => new Date(String(x).slice(0, 10) + 'T12:00:00'),
-        toISODateLocal: d => d.toISOString().slice(0, 10),
+        toISODateLocal: d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
         headcountAsOf: () => 0, semanasUteisDoMes: () => [1, 2, 3, 4], hhtDiasTrabalhadosMap: {},
+        colaboradoresAtivosEm: () => [], colaboradorEhTerceiro: c => c.estabilidade === 'TERCEIRO',
         colaboradorEstaAtivo: () => true, todosRiscosGhe: () => [], diasSemAcidente: () => 0,
         montarLinhasRelatorioMensal: () => ({ totais: { hht: { geral: 0, dds: 0 }, participantes: { geral: 0 } }, categorias: [] }),
         montarQuadrosMaoDeObra: () => ({}), coletarDadosMeioAmbienteRelSms: () => ({ linhaResiduos: { pesoKg: 0 }, residuosConfirmados: false, manutRegistrosMes: 0, trocasOleoMes: 0, litrosOleoMes: 0 }), coletarDadosFase4RelSms: () => ({}),
@@ -33,7 +34,7 @@ function contexto() {
     };
     for (const nome of new Set(coletor.match(/\ball[A-Z]\w*/g))) c[nome] = [];
     vm.createContext(c);
-    for (const nome of ['relSmsIdentificarAutorAtual', 'relSmsHhtCompetencia', 'relSmsPercentual', 'relSmsDiasAtestadoNaCompetencia', 'coletarDadosCompletosRelatorioMensalSms']) {
+    for (const nome of ['relSmsIdentificarAutorAtual', 'relSmsEfetivoCompetencia', 'relSmsClassificarVinculoMatricula', 'relSmsMatriculaEhProprioVerificado', 'relSmsMatriculaEhTerceiro', 'relSmsObterMetadadoEscopo', 'relSmsHhtCompetencia', 'relSmsPercentual', 'relSmsDiasAtestadoNaCompetencia', 'relSmsDiasSemAcidenteProprio', 'coletarDadosCompletosRelatorioMensalSms']) {
         vm.runInContext(func(nome), c);
     }
     return c;
@@ -51,7 +52,8 @@ test('mês vazio não presume conformidade, inspeção ou HHT atual', () => {
 
 test('resultado clínico ausente ou desconhecido permanece separado de aptos', () => {
     const c = contexto();
-    c.allAsoExames = [null, '', 'pendente', 'apto', 'inapto', 'apto com restrição'].map(resultado => ({ data_exame: '2026-10-10', resultado }));
+    c.allEfetivo = [{ id: 'P1', dt_admissao: '2026-01-01' }];
+    c.allAsoExames = [null, '', 'pendente', 'apto', 'inapto', 'apto com restrição'].map(resultado => ({ matricula: 'P1', data_exame: '2026-10-10', resultado }));
     const d = c.coletarDadosCompletosRelatorioMensalSms(9, 2026);
     assert.equal(d.saude.aptos, 1);
     assert.equal(d.saude.inaptos, 1);
@@ -68,11 +70,12 @@ test('atestados: mês/ano, bissexto, duração, sobreposição e intervalo ausen
     assert.equal(dias({ data_inicio: '2026-10-01' }, 9, 2026), null);
 
     // Atestado de outro mês (ex: 2025) sem data_fim/dias NÃO pode contaminar atestadosSemIntervalo de outubro/2026 (Achado 5)
+    c.allEfetivo = [{ id: 'P1', dt_admissao: '2024-01-01' }];
     c.allAtestadosOcupacionais = [
-        { data_inicio: '2026-09-30', data_fim: '2026-10-02' },
-        { data_inicio: '2026-10-01', dias_afastamento: 2 },
-        { data_inicio: '2025-05-10' }, // sem intervalo, mas de 2025
-        { data_inicio: '2026-10-15' }  // sem intervalo, de outubro/2026 -> este deve ser contado
+        { matricula: 'P1', data_inicio: '2026-09-30', data_fim: '2026-10-02' },
+        { matricula: 'P1', data_inicio: '2026-10-01', dias_afastamento: 2 },
+        { matricula: 'P1', data_inicio: '2025-05-10' }, // sem intervalo, mas de 2025
+        { matricula: 'P1', data_inicio: '2026-10-15' }  // sem intervalo, de outubro/2026 -> este deve ser contado
     ];
     const dados = c.coletarDadosCompletosRelatorioMensalSms(9, 2026);
     assert.equal(dados.saude.diasAfastamento, 4);
@@ -81,7 +84,7 @@ test('atestados: mês/ano, bissexto, duração, sobreposição e intervalo ausen
 
 test('HHT: efetivo x 220h padronizado, zero explícito e estimativa operacional aprovada por João', () => {
     const c = contexto();
-    c.headcountAsOf = () => 10;
+    c.colaboradoresAtivosEm = () => Array.from({ length: 10 }, () => ({}));
     c.hhtDiasTrabalhadosMap = { '2026-01': { dias_trabalhados: 0 } };
 
     // Mês paralisado com zero configurado (janeiro) -> valor = 0, estimado = false
@@ -97,10 +100,131 @@ test('HHT: efetivo x 220h padronizado, zero explícito e estimativa operacional 
     assert.equal(d.hht.hhtAcumuladoEstimado, true);
 });
 
+test('SMS usa a mesma base de próprios no fim do mês para HHT, incidência, treinamento e ADA', () => {
+    const c = contexto();
+    const efetivoSrc = fs.readFileSync('dashboard/modules/efetivo_ferias.js', 'utf8');
+    vm.runInContext(efetivoSrc.match(/^function colaboradoresAtivosEm\([^]*?^}/m)[0], c);
+    c.allEfetivo = [
+        { id: 'P1', dt_admissao: '2026-11-01' },
+        { id: 'P2', dt_admissao: '2026-11-30' },
+        { id: 'P3', dt_admissao: '2026-11-01', dt_demissao: '2026-11-30' },
+        { id: 'T1', dt_admissao: '2026-11-01', estabilidade: 'TERCEIRO' }
+    ];
+    c.headcountAsOf = () => 128;
+    c.allAcidentes = [{ matricula: 'P1', data_acidente: '2026-11-10', classificacao_nbr: 'Típico' }];
+    c.montarLinhasRelatorioMensal = (_ano, _mes, _agrupamento, totalFuncionarios) => ({
+        totalFuncionarios, totais: { hht: { geral: 0, dds: 0 }, participantes: { geral: 0 } }, categorias: []
+    });
+    c.montarQuadrosMaoDeObra = (_ano, _mes, ativos) => ({ totalFuncionarios: ativos.length });
+
+    const dados = c.coletarDadosCompletosRelatorioMensalSms(10, 2026);
+    assert.equal(dados.efetivo.headcount, 2);
+    assert.equal(dados.treinamentos.dados.totalFuncionarios, 2);
+    assert.equal(dados.ada.totalFuncionarios, 2);
+    assert.equal(dados.hht.hhtMes, 440);
+    assert.equal(dados.hht.hhtAcumuladoAno, 440);
+    assert.equal(dados.acidentes.taxaIncidencia, 500);
+});
+
+test('dois meses com bases diferentes, demissão no meio do mês, colaboradorEhTerceiro e fallbacks reais sem arg', () => {
+    const c = contexto();
+    const efetivoSrc = fs.readFileSync('dashboard/modules/efetivo_ferias.js', 'utf8');
+    const extrairEfetivo = nome => efetivoSrc.match(new RegExp(`^function ${nome}\\([^]*?^}`, 'm'))[0];
+    vm.runInContext(extrairEfetivo('colaboradoresAtivosEm'), c);
+    vm.runInContext(extrairEfetivo('colaboradorEhTerceiro'), c);
+    vm.runInContext(extrairEfetivo('montarQuadrosMaoDeObra'), c);
+    vm.runInContext(func('ddsHorasNoPeriodo'), c);
+    vm.runInContext(func('montarLinhasRelatorioMensal'), c);
+
+    c.normalizarTextoGravacao = x => String(x || '').trim();
+    c.normalizarUF = x => String(x || '').trim().toUpperCase();
+    c.normalizarChaveMunicipio = x => String(x || '').trim().toUpperCase();
+    c.allMunicipiosAda = [{ municipio: 'Arcoverde', uf: 'PE' }];
+    c.relatorioMensalTurmas = { integracao: 1, seguranca: 1, adicionais: 1, ddsms: 1 };
+    c.allDdsFrentesConfig = [{ id: 1 }];
+    c.allDdsTemasCronograma = [];
+    c.formatIntervaloSemana = () => '01 A 05';
+    c.r2 = n => Math.round((parseFloat(n) || 0) * 100) / 100;
+
+    c.allEfetivo = [
+        { id: 'P1', dt_admissao: '2026-10-01', cidade: 'Arcoverde', estado: 'PE', empresa: 'COP' },
+        { id: 'P2', dt_admissao: '2026-10-10', dt_demissao: '2026-11-15', cidade: 'Sertânia', estado: 'PE' },
+        { id: 'P3', dt_admissao: '2026-11-30', cidade: 'Arcoverde', estado: 'PE' },
+        { id: 'P4', dt_admissao: '2026-10-01', dt_demissao: '2026-11-30', cidade: 'Recife', estado: 'PE' },
+        { id: 'T1', dt_admissao: '2026-10-01', estabilidade: 'TERCEIRO', cidade: 'Arcoverde', estado: 'PE' },
+        { id: 'T2', dt_admissao: '2026-10-01', os_obs: '[VINCULO:PJ] prestador', cidade: 'Arcoverde', estado: 'PE' },
+        { id: 'T3', dt_admissao: '2026-10-01', tipo_vinculo: 'PRESTADOR', cidade: 'Arcoverde', estado: 'PE' },
+        { id: 'T4', dt_admissao: '2026-10-01', is_terceiro: true, cidade: 'Arcoverde', estado: 'PE' },
+        { id: 'T5', dt_admissao: '2026-10-01', empresa: 'TERCEIRA_LTDA', cidade: 'Arcoverde', estado: 'PE' }
+    ];
+    c.headcountAsOf = () => 999; // nunca deve ser usado nos fluxos de SMS/ADA/DDS
+
+    c.allAcidentes = [
+        { matricula: 'P1', data_acidente: '2026-11-10', classificacao_nbr: 'Típico' },
+        { matricula: 'T1', data_acidente: '2026-11-12', classificacao_nbr: 'Típico' }
+    ];
+    c.allAsoExames = [
+        { matricula: 'P1', data_exame: '2026-11-05', tipo_aso: 'Periódico', resultado: 'Apto' },
+        { matricula: 'T2', data_exame: '2026-11-06', tipo_aso: 'Periódico', resultado: 'Apto' }
+    ];
+    c.allAtestadosOcupacionais = [
+        { matricula: 'P1', data_inicio: '2026-11-08', dias_afastamento: 2 },
+        { matricula: 'T3', data_inicio: '2026-11-09', dias_afastamento: 5 }
+    ];
+    c.allEpiEntregas = [
+        { matricula: 'P1', data_entrega: '2026-11-07', quantidade: 1 },
+        { matricula: 'T4', data_entrega: '2026-11-07', quantidade: 3 }
+    ];
+    c.allTreinamentosRealizados = [
+        { matricula: 'P1', treinamento_cod: '2', treinamento_nome: 'NR-35', carga_horaria: 2, data_treinamento: '2026-11-10' },
+        { matricula: 'T5', treinamento_cod: '2', treinamento_nome: 'NR-35', carga_horaria: 2, data_treinamento: '2026-11-10' }
+    ];
+    c.allDdsRealizados = [
+        { matricula: 'P1', data_dds: '2026-11-10', carga_horaria: 0.25 },
+        { matricula: 'T1', data_dds: '2026-11-10', carga_horaria: 0.25 }
+    ];
+    c.allDdsHistoricoAgregado = [
+        { data_dds: '2026-11-11', participantes: 4, carga_horaria: 0.25 }
+    ];
+
+    // Outubro/2026: P1, P2, P4 = 3 próprios (P3 admitido só em 30/11; T1..T5 terceiros)
+    const out = c.coletarDadosCompletosRelatorioMensalSms(9, 2026);
+    assert.equal(out.efetivo.headcount, 3);
+    assert.equal(out.hht.hhtMes, 660);
+    assert.equal(out.ada.totalFuncionarios, 3);
+    assert.equal(out.ada.totalAda, 1);
+    assert.equal(c.montarQuadrosMaoDeObra(2026, 9).totalFuncionarios, 3);
+    assert.equal(c.montarLinhasRelatorioMensal(2026, 9, 'semanal').totalFuncionarios, 3);
+
+    // Novembro/2026: P1 e P3 = 2 próprios (P2 demitido em 15/11; P4 demitido em 30/11; P3 admitido em 30/11)
+    const nov = c.coletarDadosCompletosRelatorioMensalSms(10, 2026);
+    assert.equal(nov.efetivo.headcount, 2);
+    assert.equal(nov.hht.hhtMes, 440);
+    assert.equal(nov.ada.totalFuncionarios, 2);
+    assert.equal(nov.ada.totalAda, 2);
+    assert.equal(c.montarQuadrosMaoDeObra(2026, 10).totalFuncionarios, 2);
+    const linhasNov = c.montarLinhasRelatorioMensal(2026, 10, 'semanal');
+    assert.equal(linhasNov.totalFuncionarios, 2);
+
+    // Numeradores com matrícula excluem terceiros; DDS agregado permanece somado sem inventar dados
+    assert.equal(nov.acidentes.tipicosTotal, 1);
+    assert.equal(nov.acidentes.taxaIncidencia, 500);
+    assert.equal(nov.saude.totalAsos, 1);
+    assert.equal(nov.saude.diasAfastamento, 2);
+    assert.equal(nov.epi.totalItens, 1);
+    assert.equal(nov.epi.colaboradoresAtendidos, 1);
+    assert.equal(linhasNov.totais.participantes.adicionais, 1);
+    assert.equal(linhasNov.totais.participantes.dds, 1); // apenas próprio detalhado
+    assert.equal(linhasNov.totais.participantes.ddsAgregado, 4); // agregado separado sem filtro de vínculo
+    assert.equal(linhasNov.totais.hht.dds, 0.25);
+    assert.equal(linhasNov.totais.hht.ddsAgregado, 0.25);
+});
+
 test('HTML completo: sigilo psicossocial, ausência de acidentes e atrasos ocultos', () => {
     const c = contexto();
     c.document = { getElementById: () => null };
     c.escapeHTML = x => String(x ?? '');
+    c.relSmsEscape = x => String(x ?? '');
     c.gerarBarraCabecalhoInstitucionalRelSmsHtml = () => '';
     c.gerarCabecalhoPadraoRelSmsHtml = () => '<header>AMOSTRA DE TESTE</header>';
     for (const n of ['gerarGraficoBarrasRiscosSVG', 'gerarGraficoBarrasHHTSVG', 'gerarGraficoDonutADASVG', 'gerarGraficoStatusASOSVG']) c[n] = () => '';
@@ -110,6 +234,7 @@ test('HTML completo: sigilo psicossocial, ausência de acidentes e atrasos ocult
     c.obterLogoCopBase64RelSms = () => '';
     c.formatSimpleDate = x => x || '—';
     c.RESIDUO_KG_POR_EPI = 0.5; c.RESIDUO_KG_POR_QUENTINHA = 0.0239; c.RESIDUO_KG_POR_COPO = 0.0018;
+    c.montarLinhasRelatorioMensal = () => ({ totais: { percHhtEfetivo: 0, hht: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 }, participantes: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 } }, categorias: [] });
     c.coletarDadosMeioAmbienteRelSms = () => ({ linhaResiduos: { pesoKg: 0 }, residuosConfirmados: false, manutRegistrosMes: 0, trocasOleoMes: 0, litrosOleoMes: 0 });
     c.montarLinhasRelatorioMensal = () => ({ totais: { percHhtEfetivo: 0, hht: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 }, participantes: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 } }, categorias: [] });
     for (const n of ['sanitizarCelulaTabelaRelSms', 'relSmsTabelaGenericaHtml', 'construirHtmlDossieOficialRelSms']) {
@@ -136,6 +261,9 @@ test('HTML completo: sigilo psicossocial, ausência de acidentes e atrasos ocult
     assert(!htmlExecutivo.includes('undefined'));
     assert(htmlExecutivo.includes('Sem base de cálculo'));
     assert(!htmlExecutivo.includes('37/37'));
+    assert(!htmlExecutivo.includes('Efetivo Total da Obra'));
+    assert(!htmlExecutivo.includes('Efetivo Ativo na Obra'));
+    assert(htmlExecutivo.includes('Efetivo Próprio COP'));
 
     // Modo Dossiê Completo (fiscalizacao = false)
     const htmlDossie = c.construirHtmlDossieOficialRelSms(d, false);
@@ -160,6 +288,7 @@ test('Prévia do painel: sem inspeções não declara 100% Conforme (Achado 4)',
         getElementById: id => (id === 'relSmsPainelPreview' ? fakeEl : null)
     };
     c.escapeHTML = x => String(x ?? '');
+    c.relSmsEscape = x => String(x ?? '');
     c.fmtPct = x => String(x);
     c.r2 = x => Number(x || 0).toFixed(2);
     for (const n of ['gerarGraficoBarrasHHTSVG', 'gerarGraficoDonutADASVG', 'gerarGraficoStatusASOSVG', 'gerarGraficoBarrasRiscosSVG']) {
@@ -171,6 +300,8 @@ test('Prévia do painel: sem inspeções não declara 100% Conforme (Achado 4)',
     d.checklists = { total: 0, conformes: 0, naoConformes: 0, taxaConformidade: null };
     d.ada = { totalAda: 0, pctAda: 0, linhasQuadro2: [], totalFuncionarios: 0 };
     c.renderRelSmsPainel(d, false);
+    assert(!fakeEl.innerHTML.includes('Efetivo Total da Obra'));
+    assert(fakeEl.innerHTML.includes('Efetivo Próprio COP'));
 
     // Achado 4: Card 1 sem checklists deve exibir 'Sem inspeções registradas' e NÃO '100% Conforme'
     assert(fakeEl.innerHTML.includes('Sem inspeções registradas'));
@@ -181,6 +312,7 @@ test('Sigilo e privacidade médica: CIDs, diagnósticos e nomes de atestados nã
     const c = contexto();
     c.document = { getElementById: () => null };
     c.escapeHTML = x => String(x ?? '');
+    c.relSmsEscape = x => String(x ?? '');
     c.gerarBarraCabecalhoInstitucionalRelSmsHtml = () => '';
     c.gerarCabecalhoPadraoRelSmsHtml = () => '<header>AMOSTRA DE TESTE</header>';
     for (const n of ['gerarGraficoBarrasRiscosSVG', 'gerarGraficoBarrasHHTSVG', 'gerarGraficoDonutADASVG', 'gerarGraficoStatusASOSVG']) c[n] = () => '';
@@ -190,14 +322,17 @@ test('Sigilo e privacidade médica: CIDs, diagnósticos e nomes de atestados nã
     c.obterLogoCopBase64RelSms = () => '';
     c.formatSimpleDate = x => x || '—';
     c.RESIDUO_KG_POR_EPI = 0.5; c.RESIDUO_KG_POR_QUENTINHA = 0.0239; c.RESIDUO_KG_POR_COPO = 0.0018;
+    c.montarLinhasRelatorioMensal = () => ({ totais: { percHhtEfetivo: 0, hht: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 }, participantes: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 } }, categorias: [] });
     c.coletarDadosMeioAmbienteRelSms = () => ({ linhaResiduos: { pesoKg: 0 }, residuosConfirmados: false, manutRegistrosMes: 0, trocasOleoMes: 0, litrosOleoMes: 0 });
     c.montarLinhasRelatorioMensal = () => ({ totais: { percHhtEfetivo: 0, hht: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 }, participantes: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 } }, categorias: [] });
     for (const n of ['sanitizarCelulaTabelaRelSms', 'relSmsTabelaGenericaHtml', 'construirHtmlDossieOficialRelSms']) {
         vm.runInContext(func(n), c);
     }
 
+    c.allEfetivo = [{ id: 'P1', dt_admissao: '2026-01-01' }];
     c.allAtestadosOcupacionais = [
         {
+            matricula: 'P1',
             data_inicio: '2026-10-05',
             dias_afastamento: 4,
             cid: 'M54.5',
@@ -273,7 +408,10 @@ test('SMS-07: extração de dados de EPI em memória não depende de renderEpiPa
     ];
     c.allEpiEstoque = [];
     c.allTreinamentosStatus = [];
-    c.allEfetivo = [];
+    c.allEfetivo = [
+        { id: 'COLAB1', dt_admissao: '2026-01-01' },
+        { id: 'COLAB2', dt_admissao: '2026-01-01' }
+    ];
 
     for (const n of ['coletarDadosSecao1RelSms']) vm.runInContext(func(n), c);
 
@@ -895,4 +1033,343 @@ test('SMS v293: tentativa de sobrescrita de revisão _revN já fechada com hash 
         /Conflito de versão: A revisão 1 da competência já foi homologada previamente e é imutável/,
         'Revisão dedicada não pode ser sobrescrita'
     );
+});
+
+test('Correção Codex 1: snapshots legados preservam rótulo metodológico distinto de Efetivo Próprio COP', () => {
+    const c = contexto();
+    const fakeEl = { innerHTML: '' };
+    c.document = { getElementById: id => (id === 'relSmsPainelPreview' ? fakeEl : null) };
+    c.escapeHTML = x => String(x ?? '');
+    c.relSmsEscape = x => String(x ?? '');
+    c.fmtPct = x => String(x);
+    c.r2 = x => Number(x || 0).toFixed(2);
+    c.gerarBarraCabecalhoInstitucionalRelSmsHtml = () => '';
+    c.gerarCabecalhoPadraoRelSmsHtml = () => '<header>TESTE</header>';
+    c.EMPRESA_INFO = {};
+    c.obterLogoCopBase64RelSms = () => '';
+    c.formatSimpleDate = x => x || '—';
+    c.RESIDUO_KG_POR_EPI = 0.5; c.RESIDUO_KG_POR_QUENTINHA = 0.0239; c.RESIDUO_KG_POR_COPO = 0.0018;
+    c.montarLinhasRelatorioMensal = () => ({ totais: { percHhtEfetivo: 0, hht: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 }, participantes: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 } }, categorias: [] });
+    for (const n of ['gerarGraficoBarrasHHTSVG', 'gerarGraficoDonutADASVG', 'gerarGraficoStatusASOSVG', 'gerarGraficoBarrasRiscosSVG']) {
+        c[n] = () => '';
+    }
+    for (const n of ['sanitizarCelulaTabelaRelSms', 'relSmsTabelaGenericaHtml', 'construirHtmlDossieOficialRelSms', 'renderRelSmsPainel']) {
+        vm.runInContext(func(n), c);
+    }
+
+    const dadosLegados = c.coletarDadosCompletosRelatorioMensalSms(9, 2026);
+    delete dadosLegados.meta.escopoEfetivo;
+    dadosLegados.ada = { totalAda: 5, pctAda: 10, linhasQuadro2: [{ municipio: 'Arcoverde', uf: 'PE', qtd: 5, pct: 10 }], totalFuncionarios: 50 };
+    const snapLegado = { status: 'fechado', revisao: 1, fechado_em: '2026-10-05T12:00:00Z', fechado_por: 'gestor', hash: 'abc12345678901234' };
+
+    c.renderRelSmsPainel(dadosLegados, false, snapLegado);
+    assert(fakeEl.innerHTML.includes('Metodologia Legada'));
+    assert(fakeEl.innerHTML.includes('Base Histórica (Metodologia Legada)'));
+    assert(!fakeEl.innerHTML.includes('Base: Efetivo Próprio COP'));
+    assert(fakeEl.innerHTML.includes('Dias Sem CPT (Base Histórica (Metodologia Legada))'));
+    assert(!fakeEl.innerHTML.includes('Dias Sem CPT (Próprios COP)'));
+    assert(!fakeEl.innerHTML.includes('dias sem CPT (próprios COP)'));
+
+    const htmlLegado = c.construirHtmlDossieOficialRelSms(dadosLegados, false, snapLegado);
+    assert(htmlLegado.includes('Base Histórica (Metodologia Legada)'));
+    assert(htmlLegado.includes('% sobre o Total (Metodologia Legada)'));
+    assert(!htmlLegado.includes('Efetivo Próprio COP'));
+    assert(htmlLegado.includes('— Base Histórica (Metodologia Legada) (CPT)'));
+    assert(htmlLegado.includes('— Base Histórica (Metodologia Legada) (SPT)'));
+    assert(!htmlLegado.includes('— Próprios COP (CPT)'));
+    assert(!htmlLegado.includes('— Próprios COP (SPT)'));
+    assert(!htmlLegado.includes('(Próprios COP)'));
+
+    const dadosNovo = c.coletarDadosCompletosRelatorioMensalSms(9, 2026);
+    dadosNovo.ada = { totalAda: 5, pctAda: 10, linhasQuadro2: [{ municipio: 'Arcoverde', uf: 'PE', qtd: 5, pct: 10 }], totalFuncionarios: 50 };
+    const snapNovo = { status: 'fechado', revisao: 2, escopo_efetivo: 'proprio_cop', fechado_em: '2026-11-05T12:00:00Z', fechado_por: 'gestor', hash: 'def12345678901234' };
+    c.renderRelSmsPainel(dadosNovo, false, snapNovo);
+    assert(fakeEl.innerHTML.includes('Base: Efetivo Próprio COP'));
+    assert(fakeEl.innerHTML.includes('Efetivo Próprio COP'));
+    assert(fakeEl.innerHTML.includes('Dias Sem CPT (Próprios COP)'));
+});
+
+test('Correção Codex 2: numeradores sem vínculo verificável não entram nos índices exclusivos de próprios', () => {
+    const c = contexto();
+    const efetivoSrc = fs.readFileSync('dashboard/modules/efetivo_ferias.js', 'utf8');
+    vm.runInContext(efetivoSrc.match(/^function colaboradoresAtivosEm\([^]*?^}/m)[0], c);
+    c.allEfetivo = [
+        { id: 'P1', dt_admissao: '2026-10-01' },
+        { id: 'P2', dt_admissao: '2026-10-01' },
+        { id: 'T1', dt_admissao: '2026-10-01', estabilidade: 'TERCEIRO' }
+    ];
+    c.allAcidentes = [
+        { matricula: 'P1', data_acidente: '2026-10-10', classificacao_nbr: 'Típico', com_afastamento: true, dias_perdidos: 3 },
+        { matricula: null, data_acidente: '2026-10-12', classificacao_nbr: 'Típico', com_afastamento: true, dias_perdidos: 10 },
+        { matricula: 'DESCONHECIDO', data_acidente: '2026-10-15', classificacao_nbr: 'Típico', com_afastamento: false },
+        { matricula: 'T1', data_acidente: '2026-10-18', classificacao_nbr: 'Típico', com_afastamento: true, dias_perdidos: 5 }
+    ];
+    c.allAsoExames = [
+        { matricula: 'P1', data_exame: '2026-10-05', resultado: 'apto' },
+        { matricula: '', data_exame: '2026-10-06', resultado: 'apto' },
+        { matricula: 'NAO_EXISTE', data_exame: '2026-10-07', resultado: 'inapto' }
+    ];
+    c.allAtestadosOcupacionais = [
+        { matricula: 'P2', data_inicio: '2026-10-03', dias_afastamento: 2 },
+        { matricula: null, data_inicio: '2026-10-04', dias_afastamento: 8 }
+    ];
+    c.allEpiEntregas = [
+        { matricula: 'P1', data_entrega: '2026-10-02', quantidade: 1 },
+        { matricula: '', data_entrega: '2026-10-02', quantidade: 4 }
+    ];
+
+    const d = c.coletarDadosCompletosRelatorioMensalSms(9, 2026);
+    assert.equal(d.acidentes.tipicosTotal, 1);
+    assert.equal(d.acidentes.diasPerdidos, 3);
+    assert.equal(d.acidentes.taxaIncidencia, 500);
+    assert.equal(d.acidentes.semVinculoTotal, 2);
+    assert.equal(d.acidentes.terceirosTotal, 1);
+
+    assert.equal(d.saude.totalAsos, 1);
+    assert.equal(d.saude.semVinculo, 2);
+    assert.equal(d.saude.atestadosTotal, 1);
+    assert.equal(d.saude.diasAfastamento, 2);
+    assert.equal(d.saude.atestadosSemVinculo, 1);
+
+    assert.equal(d.epi.totalItens, 1);
+    assert.equal(d.epi.colaboradoresAtendidos, 1);
+    assert.equal(d.epi.semVinculo, 1);
+});
+
+test('Correção Codex 3: allDdsHistoricoAgregado não contamina percentual nem HHT rotulados como próprios', () => {
+    const c = contexto();
+    const efetivoSrc = fs.readFileSync('dashboard/modules/efetivo_ferias.js', 'utf8');
+    vm.runInContext(efetivoSrc.match(/^function colaboradoresAtivosEm\([^]*?^}/m)[0], c);
+    vm.runInContext(func('montarLinhasRelatorioMensal'), c);
+    c.allEfetivo = [
+        { id: 'P1', dt_admissao: '2026-10-01' },
+        { id: 'P2', dt_admissao: '2026-10-01' }
+    ];
+    c.allDdsRealizados = [
+        { matricula: 'P1', data_dds: '2026-10-05', carga_horaria: 0.5 },
+        { matricula: null, data_dds: '2026-10-05', carga_horaria: 0.5 }
+    ];
+    c.allDdsHistoricoAgregado = [
+        { data_dds: '2026-10-06', participantes: 20, carga_horaria: 10 }
+    ];
+    c.allDdsFrentesConfig = [{ id: 1 }];
+    c.allDdsTemasCronograma = [];
+    c.relatorioMensalTurmas = { integracao: 1, seguranca: 1, adicionais: 1, ddsms: 1 };
+    c.semanasUteisDoMes = () => [{ de: new Date(2026, 9, 5, 0, 0, 0), ate: new Date(2026, 9, 9, 23, 59, 59) }];
+    c.formatIntervaloSemana = () => '05 A 09';
+
+    const res = c.montarLinhasRelatorioMensal(2026, 9, 'semanal');
+    assert.equal(res.totalFuncionarios, 2);
+    assert.equal(res.totais.participantes.dds, 1);
+    assert.equal(res.totais.participantes.ddsAgregado, 20);
+    assert.equal(res.totais.hht.dds, 0.5);
+    assert.equal(res.totais.hht.ddsAgregado, 10);
+    // HHT próprio = 0.5 / (2 * 220) = 0.1136...% (não pode incluir as 10h do agregado!)
+    assert(res.totais.percHhtEfetivo < 1, 'percHhtEfetivo de próprios não deve incluir DDS agregado');
+    const catAgregada = res.categorias.find(cat => cat.label.includes('Agregado'));
+    assert.ok(catAgregada, 'DDS agregado deve sair em categoria separada');
+    assert.equal(catAgregada.linhas[0].pct, 'N/A (agregado)');
+});
+
+test('Correção Codex 4: exportações Excel/PDF usam rótulos alinhados a Efetivo Próprio COP', () => {
+    const smsSrc = fs.readFileSync('dashboard/modules/relatorio_sms_nc.js', 'utf8');
+    const efSrc = fs.readFileSync('dashboard/modules/efetivo_ferias.js', 'utf8');
+    assert(smsSrc.includes("'EFETIVO PRÓPRIO COP'"));
+    assert(smsSrc.includes("'Efetivo Próprio COP × 220 (HHT Normativo)'"));
+    assert(smsSrc.includes('Índice HHT/Efetivo Próprio COP'));
+    assert(efSrc.includes('PORCENTAGEM SOBRE EFETIVO PRÓPRIO COP (%)'));
+    assert(efSrc.includes('% SOBRE EFETIVO PRÓPRIO COP'));
+});
+
+test('Re-revisão Codex (Furos 1 e 2): terceiro e sem vínculo com afastamento não zeram diasSemCpt/Spt nem geram texto enganoso', () => {
+    const c = contexto();
+    const efetivoSrc = fs.readFileSync('dashboard/modules/efetivo_ferias.js', 'utf8');
+    vm.runInContext(efetivoSrc.match(/^function colaboradoresAtivosEm\([^]*?^}/m)[0], c);
+    for (const n of ['sanitizarCelulaTabelaRelSms', 'relSmsTabelaGenericaHtml', 'construirHtmlDossieOficialRelSms', 'renderRelSmsPainel', 'coletarDadosSecao1RelSms']) {
+        vm.runInContext(func(n), c);
+    }
+    const fakeEl = { innerHTML: '' };
+    c.document = { getElementById: id => (id === 'relSmsPainelPreview' ? fakeEl : null) };
+    c.gerarBarraCabecalhoInstitucionalRelSmsHtml = () => '';
+    c.gerarCabecalhoPadraoRelSmsHtml = () => '<header>TESTE</header>';
+    c.EMPRESA_INFO = {};
+    c.obterLogoCopBase64RelSms = () => '';
+    c.formatSimpleDate = x => x || '—';
+    c.RESIDUO_KG_POR_EPI = 0.5; c.RESIDUO_KG_POR_QUENTINHA = 0.0239; c.RESIDUO_KG_POR_COPO = 0.0018;
+    c.montarLinhasRelatorioMensal = () => ({ totais: { percHhtEfetivo: 0, hht: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 }, participantes: { geral: 0, dds: 0, integracao: 0, seguranca: 0, adicionais: 0 } }, categorias: [] });
+    c.montarQuadrosMaoDeObra = () => ({ totalAda: 0, pctAda: 0, linhasQuadro2: [], totalFuncionarios: 1 });
+    for (const n of ['gerarGraficoBarrasHHTSVG', 'gerarGraficoDonutADASVG', 'gerarGraficoStatusASOSVG', 'gerarGraficoBarrasRiscosSVG']) {
+        c[n] = () => '';
+    }
+
+    const hoje = new Date();
+    const isoDiasAtras = (dias) => {
+        const d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - dias, 12, 0, 0, 0);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    };
+    const mesAtual = hoje.getMonth();
+    const anoAtual = hoje.getFullYear();
+
+    c.allEfetivo = [
+        { id: 'P1', dt_admissao: '2020-01-01' },
+        { id: 'T1', dt_admissao: '2020-01-01', estabilidade: 'TERCEIRO' }
+    ];
+    // Próprio teve CPT típico há 100 dias e SPT típico há 40 dias (fora do mês atual);
+    // Próprio também teve Trajeto (com afastamento) e Sem Lesão HOJE (não podem zerar CPT/SPT);
+    // Terceiro e sem vínculo têm CPT e SPT típicos HOJE (0 dias atrás) dentro do mês atual!
+    const dataHoje = isoDiasAtras(0);
+    const data40Dias = isoDiasAtras(40);
+    const data100Dias = isoDiasAtras(100);
+    c.allAcidentes = [
+        { matricula: 'P1', data_acidente: data100Dias, classificacao_nbr: 'Típico', com_afastamento: true, dias_perdidos: 2 },
+        { matricula: 'P1', data_acidente: data40Dias, classificacao_nbr: 'Típico', com_afastamento: false },
+        { matricula: 'P1', data_acidente: dataHoje, classificacao_nbr: 'Trajeto', com_afastamento: true, dias_perdidos: 3 },
+        { matricula: 'P1', data_acidente: dataHoje, classificacao_nbr: 'Sem Lesão', com_afastamento: false },
+        { matricula: 'T1', data_acidente: dataHoje, classificacao_nbr: 'Típico', com_afastamento: true, dias_perdidos: 5 },
+        { matricula: null, data_acidente: dataHoje, classificacao_nbr: 'Típico', com_afastamento: true, dias_perdidos: 4 },
+        { matricula: 'SEM_CAD', data_acidente: dataHoje, classificacao_nbr: 'Típico', com_afastamento: false }
+    ];
+    // Mesmo que diasSemAcidente global retornasse 0, o módulo SMS não pode usá-lo para próprios
+    c.diasSemAcidente = () => 0;
+
+    const dados = c.coletarDadosCompletosRelatorioMensalSms(mesAtual, anoAtual);
+    assert.equal(dados.acidentes.tipicosTotal, 0);
+    assert.equal(dados.acidentes.outrosTotal, 2, 'Trajeto e Sem Lesão de próprio entram na linha outros');
+    assert.equal(dados.acidentes.terceirosTotal, 1);
+    assert.equal(dados.acidentes.semVinculoTotal, 2);
+    assert.ok(dados.kpisRapidos.diasSemCpt >= 99, 'Trajeto de próprio e CPT de terceiro/sem vínculo não podem zerar diasSemCpt de próprios COP');
+    assert.ok(dados.kpisRapidos.diasSemSpt >= 39 && dados.kpisRapidos.diasSemSpt <= 41, 'SPT típico de próprio deve contar (~40 dias), sem ser zerado por Sem Lesão/terceiro nem confundido com CPT (~100 dias)');
+
+    const destaqueAcid = dados.destaques.find(d => d.titulo.includes('Acidentabilidade'));
+    assert.ok(destaqueAcid, 'Deve existir destaque de Acidentabilidade');
+    assert.doesNotMatch(destaqueAcid.texto, /nos registros carregados da competência/i);
+    assert.match(destaqueAcid.texto, /efetivo próprio COP/i);
+    assert.match(destaqueAcid.texto, /1 de terceiro\(s\)/i);
+    assert.match(destaqueAcid.texto, /2 sem vínculo verificável/i);
+
+    const html = c.construirHtmlDossieOficialRelSms(dados, false, null);
+    assert.doesNotMatch(html, /Nenhum acidente de trabalho típico registrado durante todo o período de competência/);
+    assert.match(html, /efetivo próprio COP/i);
+    assert.match(html, /Registros de terceiros na competência: 1/);
+    assert.match(html, /Registros sem vínculo verificável.*?: 2/);
+
+    c.renderRelSmsPainel(dados, false, null);
+    assert.match(fakeEl.innerHTML, /Dias Sem CPT \(Próprios COP\)/);
+    assert.match(fakeEl.innerHTML, /1 de terceiros \(separado\)/);
+    assert.match(fakeEl.innerHTML, /2 sem vínculo verificável \(separado\)/);
+
+    c.allEpiCatalogo = [];
+    c.allEpiEstoque = [];
+    const sec1 = c.coletarDadosSecao1RelSms(mesAtual, anoAtual, dados);
+    const kpiTerceiros = sec1.acidentesKpis.find(k => k.key === 'terceiros');
+    const kpiSemVinculo = sec1.acidentesKpis.find(k => k.key === 'semVinculo');
+    assert.equal(kpiTerceiros?.value, 1);
+    assert.equal(kpiSemVinculo?.value, 2);
+});
+
+test('Re-revisão Codex (Furo 3): montarDocRelSms em snapshot fechado legado preserva dadosSecao1 e não recalcula EPI/NR com filtro atual', async () => {
+    const c = contexto();
+    c.require = require;
+    for (const n of ['coletarDadosSecao1RelSms', 'montarDocRelSms']) {
+        vm.runInContext(func(n), c);
+    }
+
+    let coletouSecao1AoVivo = false;
+    const origColetarSecao1 = c.coletarDadosSecao1RelSms;
+    c.coletarDadosSecao1RelSms = (...args) => {
+        coletouSecao1AoVivo = true;
+        return origColetarSecao1(...args);
+    };
+
+    c.garantirDocumentosControleCarregados = async () => {};
+    c.garantirDadosSecao1RelSms = async () => { throw new Error('Não deve buscar dadosSecao1 ao vivo em snapshot fechado'); };
+    c.garantirDadosSecoes23RelSms = async () => { throw new Error('Não deve buscar dadosSecoes23 ao vivo em snapshot fechado'); };
+    c.garantirDadosSecaoMeioAmbienteRelSms = async () => { throw new Error('Não deve buscar dadosMeioAmbiente ao vivo em snapshot fechado'); };
+    c.carregarBufferLogoCop = async () => null;
+    c.gerarGraficoBarrasHHTSVG = () => '';
+    c.converterSvgParaPngBuffer = async () => null;
+    c.codigoRevisaoDocumento = () => 'REL.SMS.001';
+    c.EMPRESA_INFO = { cnpj: '55.623.017/0001-97' };
+    c.docx = {
+        AlignmentType: { CENTER: 'center', LEFT: 'left', RIGHT: 'right' },
+        BorderStyle: { SINGLE: 'single', NONE: 'none' },
+        WidthType: { PERCENTAGE: 'pct', DXA: 'dxa' },
+        TableLayoutType: { FIXED: 'fixed' },
+        VerticalAlign: { CENTER: 'center' },
+        PageNumber: { CURRENT: 'current', TOTAL_PAGES: 'totalPages' },
+        Paragraph: class { constructor(opts) { Object.assign(this, opts); } },
+        TextRun: class { constructor(opts) { Object.assign(this, opts); } },
+        ImageRun: class { constructor(opts) { Object.assign(this, opts); } },
+        TableCell: class { constructor(opts) { Object.assign(this, opts); } },
+        TableRow: class { constructor(opts) { Object.assign(this, opts); } },
+        Table: class { constructor(opts) { Object.assign(this, opts); } },
+        Header: class { constructor(opts) { Object.assign(this, opts); } },
+        Footer: class { constructor(opts) { Object.assign(this, opts); } },
+        PageBreak: class {},
+        TableOfContents: class { constructor(title, opts) { this.title = title; this.opts = opts; } },
+        Document: class { constructor(opts) { Object.assign(this, opts); } }
+    };
+    for (const n of ['relSmsH1', 'relSmsH2', 'relSmsP', 'relSmsNota']) {
+        c[n] = txt => ({ txt });
+    }
+
+    let secao1Recebida = null;
+    let escopoRecebido = null;
+    c.construirSecao1RelSms = (dadosSec1, _m, _a, _f, _g, escopo) => {
+        secao1Recebida = dadosSec1;
+        escopoRecebido = escopo;
+        return [];
+    };
+    c.construirSecaoPgrDocx = () => [];
+    c.construirSecao2RelSms = () => [];
+    c.construirSecao3RelSms = () => [];
+    c.construirSecaoErgonomiaDocx = () => [];
+    c.construirSecaoPericulosidadeDocx = () => [];
+    c.construirSecaoMeioAmbienteRelSms = () => [];
+    c.construirSecao4RelSms = () => [];
+    c.relSmsFotosDocx = () => [];
+    c.construirAnexosRelSms = () => [];
+    c.RELSMS_NAVY = '002060';
+    c.RELSMS_BLUE = '418AB3';
+    c.RELSMS_GREY = '595959';
+
+    // Dados atuais no estado global NÃO podem vazar para o snapshot legado fechado
+    c.allEfetivo = [{ id: 'P1', dt_admissao: '2026-01-01' }];
+    c.allTreinamentosStatus = [{ matricula: 'T_LEGADO', status_colaborador: 'ATIVO', meses_validade: 12, data_proxima_reciclagem: '2025-01-01' }];
+    c.allEpiEntregas = [{ matricula: 'T_LEGADO', data_entrega: '2026-10-05', quantidade: 99 }];
+
+    // Caso A: snapshot fechado legado SEM dadosSecao1 deve falhar sem chamar coletarDadosSecao1RelSms
+    const snapLegadoSemSecao1 = {
+        status: 'fechado',
+        revisao: 1,
+        fiscalizacao: false,
+        dados: { meta: {}, hht: { hhtMes: 1000, hhtAcumuladoAno: 1000 }, treinamentos: { historicoHht: [] }, destaques: [] },
+        dadosSecoes23: {},
+        dadosMeioAmbiente: {},
+        fotos: [],
+        anexos: []
+    };
+    await assert.rejects(
+        () => c.montarDocRelSms(9, 2026, false, null, snapLegadoSemSecao1),
+        /Snapshot corrompido ou incompleto/
+    );
+    assert.equal(coletouSecao1AoVivo, false, 'Snapshot fechado sem dadosSecao1 nunca pode recalcular EPI/NR ao vivo');
+
+    // Caso B: snapshot fechado legado COM dadosSecao1 congelados preserva payload e mantém rótulo legado
+    const dadosSecao1Congelados = {
+        treinamentos: { nrVencidas: 7 },
+        epiKpis: [{ key: 'entregas', label: 'Entregas no Período', value: 15 }]
+    };
+    const snapLegadoComSecao1 = {
+        ...snapLegadoSemSecao1,
+        dadosSecao1: dadosSecao1Congelados
+    };
+    await c.montarDocRelSms(9, 2026, false, null, snapLegadoComSecao1);
+    assert.equal(coletouSecao1AoVivo, false, 'Snapshot fechado com dadosSecao1 não deve chamar coletarDadosSecao1RelSms');
+    assert.deepEqual(secao1Recebida, dadosSecao1Congelados, 'Payload congelado de NR/EPI do snapshot legado deve ser preservado');
+    assert.equal(escopoRecebido.ehProprioCop, false);
+    assert.equal(escopoRecebido.rotuloCurto, 'Base Histórica (Metodologia Legada)');
 });

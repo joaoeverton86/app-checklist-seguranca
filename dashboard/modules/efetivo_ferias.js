@@ -1263,7 +1263,7 @@ async function gerarExcelEfetivo() {
         } else {
             if (marcados.quadro1) {
                 aoa.push([`QUADRO 1 — Demonstrativo da ocupação da mão de obra local por município (${nomeMes}/${ano})`]);
-                aoa.push(['Número Total de Funcionários da Obra', totalFuncionarios]);
+                aoa.push(['Efetivo Próprio COP (Fim da Competência)', totalFuncionarios]);
                 aoa.push(['MUNICÍPIO DE ORIGEM', 'UF DE ORIGEM', 'Nº DE TRABALHADORES POR MUNICÍPIO']);
                 linhasQuadro1.forEach(l => aoa.push([l.municipio, l.uf, l.qtd]));
                 aoa.push(['TOTAL', '', totalFuncionarios]);
@@ -1271,7 +1271,7 @@ async function gerarExcelEfetivo() {
             }
             if (marcados.quadro2) {
                 aoa.push([`QUADRO 2 — Municípios na Área Diretamente Afetada - ADA (${nomeMes}/${ano})`]);
-                aoa.push(['MUNICÍPIO DE ORIGEM ADA', 'UF DE ORIGEM', 'Nº DE FUNCIONÁRIOS', 'PORCENTAGEM SOBRE O TOTAL (%)']);
+                aoa.push(['MUNICÍPIO DE ORIGEM ADA', 'UF DE ORIGEM', 'Nº DE FUNCIONÁRIOS', 'PORCENTAGEM SOBRE EFETIVO PRÓPRIO COP (%)']);
                 linhasQuadro2.forEach(l => aoa.push([l.municipio, l.uf, l.qtd, r2(l.pct)]));
                 aoa.push(['TOTAL', '', totalAda, r2(pctAda) + '%']);
                 aoa.push([]);
@@ -1353,7 +1353,7 @@ function gerarPdfRelatorioEfetivo() {
             if (marcados.quadro1) {
                 maoDeObraHtml += `
     <h3>Quadro 1 — Demonstrativo da ocupação da mão de obra local por município (${escapeHTML(nomeMes)}/${ano})</h3>
-    <p style="font-size:10.5px;">Número Total de Funcionários da Obra: <strong>${totalFuncionarios}</strong></p>
+    <p style="font-size:10.5px;">Efetivo Próprio COP na competência: <strong>${totalFuncionarios}</strong></p>
     <table style="width:75%; margin-bottom:14px;">
         <thead><tr><th>MUNICÍPIO DE ORIGEM</th><th>UF DE ORIGEM</th><th>Nº DE TRABALHADORES</th></tr></thead>
         <tbody>${linhasQuadro1.map(l => `<tr><td style="text-align:left;">${escapeHTML(l.municipio)}</td><td>${escapeHTML(l.uf)}</td><td>${l.qtd}</td></tr>`).join('')}</tbody>
@@ -1364,7 +1364,7 @@ function gerarPdfRelatorioEfetivo() {
                 maoDeObraHtml += `
     <h3>Quadro 2 — Municípios na Área Diretamente Afetada - ADA (${escapeHTML(nomeMes)}/${ano})</h3>
     <table style="width:85%; margin-bottom:14px;">
-        <thead><tr><th>MUNICÍPIO DE ORIGEM ADA</th><th>UF</th><th>Nº DE FUNCIONÁRIOS</th><th>% SOBRE O TOTAL</th></tr></thead>
+        <thead><tr><th>MUNICÍPIO DE ORIGEM ADA</th><th>UF</th><th>Nº DE FUNCIONÁRIOS</th><th>% SOBRE EFETIVO PRÓPRIO COP</th></tr></thead>
         <tbody>${linhasQuadro2.map(l => `<tr><td style="text-align:left;">${escapeHTML(l.municipio)}</td><td>${escapeHTML(l.uf)}</td><td>${l.qtd}</td><td>${r2(l.pct)}%</td></tr>`).join('')}</tbody>
         <tfoot><tr><td>TOTAL</td><td></td><td>${totalAda}</td><td>${r2(pctAda)}%</td></tr></tfoot>
     </table>`;
@@ -1573,12 +1573,16 @@ function colaboradoresAtivosEm(dataRef) {
 }
 
 // Monta o Quadro 1 (todos os municípios de origem) e o Quadro 2 (só os
-// municípios ADA, com % sobre o total) pro fim do mês escolhido - mesmo
-// "retrato no fim do mês" que headcountAsOf() já usa em Treinamentos/Efetivo,
-// pra bater com o mesmo efetivo do mês mostrado no resto do sistema.
-function montarQuadrosMaoDeObra(ano, mesIndex0) {
-    const fim = new Date(ano, mesIndex0 + 1, 0);
-    const ativos = colaboradoresAtivosEm(fim);
+// municípios ADA, com % sobre o total) pro fim do mês escolhido (23:59:59.999),
+// considerando somente colaboradores próprios COP (sem terceiros), alinhado ao SMS.
+function montarQuadrosMaoDeObra(ano, mesIndex0, ativosCompetencia) {
+    const fim = new Date(ano, mesIndex0 + 1, 0, 23, 59, 59, 999);
+    const ehTerceiro = typeof colaboradorEhTerceiro === 'function' ? colaboradorEhTerceiro : () => false;
+    const ativos = ativosCompetencia ?? (
+        typeof relSmsEfetivoCompetencia === 'function'
+            ? relSmsEfetivoCompetencia(ano, mesIndex0)
+            : colaboradoresAtivosEm(fim).filter(e => !ehTerceiro(e))
+    );
     const totalFuncionarios = ativos.length;
 
     const porMunicipio = new Map();

@@ -1,10 +1,55 @@
-function relSmsHhtCompetencia(ano, mes) {
+function relSmsEfetivoCompetencia(ano, mes) {
+    const fim = new Date(ano, mes + 1, 0, 23, 59, 59, 999);
+    const ehTerceiro = typeof colaboradorEhTerceiro === 'function' ? colaboradorEhTerceiro : () => false;
+    return colaboradoresAtivosEm(fim).filter(colab => !ehTerceiro(colab));
+}
+
+function relSmsClassificarVinculoMatricula(matricula, mapaEfetivo) {
+    const mat = String(matricula || '').trim();
+    if (!mat) return 'sem_vinculo';
+    const ehTerceiro = typeof colaboradorEhTerceiro === 'function' ? colaboradorEhTerceiro : () => false;
+    const colab = mapaEfetivo
+        ? mapaEfetivo.get(mat)
+        : (typeof allEfetivo !== 'undefined' && Array.isArray(allEfetivo)
+            ? allEfetivo.find(e => String(e?.id || '').trim() === mat)
+            : null);
+    if (!colab) return 'sem_vinculo';
+    return ehTerceiro(colab) ? 'terceiro' : 'proprio';
+}
+
+function relSmsMatriculaEhProprioVerificado(matricula, mapaEfetivo) {
+    return relSmsClassificarVinculoMatricula(matricula, mapaEfetivo) === 'proprio';
+}
+
+function relSmsMatriculaEhTerceiro(matricula, mapaEfetivo) {
+    return relSmsClassificarVinculoMatricula(matricula, mapaEfetivo) === 'terceiro';
+}
+
+function relSmsObterMetadadoEscopo(dados, snapshot) {
+    const fechado = Boolean(snapshot && snapshot.status === 'fechado');
+    const escopoSnap = snapshot?.escopo_efetivo || snapshot?.metodologia_base || null;
+    const escopoMeta = dados?.meta?.escopoEfetivo || null;
+    const ehProprioCop = escopoSnap === 'proprio_cop' || escopoMeta === 'proprio_cop' || (!fechado && !escopoSnap && !escopoMeta);
+    return {
+        ehProprioCop,
+        codigo: ehProprioCop ? 'proprio_cop' : 'legado',
+        rotuloCurto: ehProprioCop ? 'Efetivo Próprio COP' : 'Base Histórica (Metodologia Legada)',
+        rotuloBase: ehProprioCop ? 'Efetivo próprio COP na competência' : 'Efetivo total da competência (metodologia legada)',
+        rotuloPctAda: ehProprioCop ? '% sobre Efetivo Próprio COP' : '% sobre o Total (Metodologia Legada)',
+        rotuloPartAda: ehProprioCop ? 'do efetivo próprio COP' : 'do efetivo total (metodologia legada)',
+        badgeTexto: ehProprioCop ? 'Base: Efetivo Próprio COP' : 'Metodologia Legada',
+        badgeHtml: ehProprioCop
+            ? '<span style="background:#dbeafe; color:#1e40af; font-size:11px; padding:2px 8px; border-radius:12px; font-weight:700;">Base: Efetivo Próprio COP</span>'
+            : '<span style="background:#fef3c7; color:#92400e; font-size:11px; padding:2px 8px; border-radius:12px; font-weight:700;">Metodologia Legada</span>'
+    };
+}
+
+function relSmsHhtCompetencia(ano, mes, efetivo = relSmsEfetivoCompetencia(ano, mes).length) {
     const cfg = typeof hhtDiasTrabalhadosMap !== 'undefined' ? hhtDiasTrabalhadosMap[ano + '-' + String(mes + 1).padStart(2, '0')] : null;
     const numero = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0;
     const diasConfigurados = numero(cfg?.dias_trabalhados) ? Number(cfg.dias_trabalhados) : null;
     const jornadaConfigurada = numero(cfg?.horas_por_dia) && Number(cfg.horas_por_dia) > 0;
     const horasPorDia = jornadaConfigurada ? Number(cfg.horas_por_dia) : 8;
-    const efetivo = headcountAsOf(new Date(ano, mes + 1, 0, 23, 59, 59, 999));
     const zeroConfirmado = diasConfigurados === 0;
     const valor = zeroConfirmado ? 0 : efetivo * 220;
     return {
@@ -33,6 +78,28 @@ function relSmsDiasAtestadoNaCompetencia(atestado, mes, ano) {
     const fim = atestado.data_fim ? dia(atestado.data_fim) : (Number.isFinite(dias) && dias > 0 ? inicio + dias - 1 : NaN);
     if (!Number.isFinite(inicio) || !Number.isFinite(fim) || fim < inicio) return null;
     return Math.max(0, Math.min(fim, Date.UTC(ano, mes + 1, 0) / 86400000) - Math.max(inicio, Date.UTC(ano, mes, 1) / 86400000) + 1);
+}
+
+// Dias corridos desde o último acidente típico (NBR 14280) de efetivo próprio COP verificado
+// (com ou sem afastamento) até hoje — retorna null quando não há registro desse tipo.
+function relSmsDiasSemAcidenteProprio(comAfastamento, mapaEfetivo) {
+    const hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+    const lista = typeof allAcidentes !== 'undefined' && Array.isArray(allAcidentes) ? allAcidentes : [];
+    const relevantes = lista.filter(a =>
+        a &&
+        (a.classificacao_nbr || 'Típico') === 'Típico' &&
+        !!a.com_afastamento === Boolean(comAfastamento) &&
+        a.data_acidente &&
+        relSmsMatriculaEhProprioVerificado(a.matricula, mapaEfetivo)
+    );
+    if (relevantes.length === 0) return null;
+    const ultimo = relevantes.reduce((max, a) => {
+        const d = parseLocalDate(a.data_acidente);
+        return d > max ? d : max;
+    }, new Date(0));
+    ultimo.setHours(0, 0, 0, 0);
+    return Math.max(0, Math.floor((hoje.getTime() - ultimo.getTime()) / (1000 * 60 * 60 * 24)));
 }
 
 // ==============================================================================
@@ -926,10 +993,12 @@ function coletarDadosSecao1RelSms(mes, ano, consolidado = null) {
     // vencida. É "situação atual", não filtrável por mês (mesmo raciocínio de APR/
     // Extintores/CIPA acima).
     const hojeNR = new Date(); hojeNR.setHours(0, 0, 0, 0);
-    const efetivoPorMatriculaNR = new Map(allEfetivo.map(e => [e.id, e]));
+    const escopoSecao1 = relSmsObterMetadadoEscopo(base, null);
+    const efetivoPorMatriculaNR = new Map((allEfetivo || []).map(e => [String(e?.id || '').trim(), e]));
     const matriculasComNRVencida = new Set();
     allTreinamentosStatus.forEach(s => {
-        const efetivo = efetivoPorMatriculaNR.get(s.matricula);
+        if (escopoSecao1.ehProprioCop && !relSmsMatriculaEhProprioVerificado(s.matricula, efetivoPorMatriculaNR)) return;
+        const efetivo = efetivoPorMatriculaNR.get(String(s.matricula || '').trim());
         const estaAtivo = efetivo ? (!!efetivo.dt_admissao && !efetivo.dt_demissao) : (s.status_colaborador === 'ATIVO');
         if (!estaAtivo || !s.meses_validade || !s.data_proxima_reciclagem) return;
         const deadline = parseLocalDate(s.data_proxima_reciclagem); deadline.setHours(0, 0, 0, 0);
@@ -938,7 +1007,12 @@ function coletarDadosSecao1RelSms(mes, ano, consolidado = null) {
     treinamentos.nrVencidas = matriculasComNRVencida.size;
 
     // ---- 1.5 EPI - cálculo direto dos KPIs em memória a partir dos dados consolidados, sem hijack de filtros nem re-render da tela ----
-    const entregasPeriodo = (allEpiEntregas || []).filter(e => dentroMes(e.data_entrega));
+    const entregasPeriodo = (allEpiEntregas || []).filter(e =>
+        dentroMes(e.data_entrega) && (!escopoSecao1.ehProprioCop || relSmsMatriculaEhProprioVerificado(e.matricula, efetivoPorMatriculaNR))
+    );
+    const entregasSemVinculo = escopoSecao1.ehProprioCop
+        ? (allEpiEntregas || []).filter(e => dentroMes(e.data_entrega) && relSmsClassificarVinculoMatricula(e.matricula, efetivoPorMatriculaNR) === 'sem_vinculo').length
+        : 0;
     const totalItensPeriodo = entregasPeriodo.reduce((s, e) => s + (parseInt(e.quantidade, 10) || 1), 0);
     const colabsAtendidos = new Set(entregasPeriodo.map(e => e.matricula)).size;
     const catalogoAtivo = (allEpiCatalogo || []).filter(c => c.ativo !== false);
@@ -966,15 +1040,25 @@ function coletarDadosSecao1RelSms(mes, ano, consolidado = null) {
     ];
 
     const acidentes = base.acidentes;
+    const rotuloEscopoAcidentes = escopoSecao1.ehProprioCop ? 'Próprios COP' : escopoSecao1.rotuloCurto;
     const acidentesKpis = [
         { key: 'tfg', label: 'TF Global (TF_CA + TF_SA)', value: base.kpisRapidos.tfGlobal },
         { key: 'tg', label: 'Taxa de Gravidade (TG)', value: base.kpisRapidos.tg },
         { key: 'taxaIncidencia', label: 'Taxa de Incidência (por 1.000 colaboradores)', value: acidentes.taxaIncidencia.toFixed(2) },
-        { key: 'diasSemCpt', label: 'Dias sem Acidente c/ Afastamento (CPT)', value: acidentes.diasSemCpt },
-        { key: 'diasSemSpt', label: 'Dias sem Acidente s/ Afastamento (SPT)', value: acidentes.diasSemSpt },
-        { key: 'total', label: 'Acidentes Típicos no Período', value: acidentes.tipicosTotal },
-        { key: 'outras', label: 'Trajeto / Sem Lesão no Período', value: acidentes.outrosTotal }
+        { key: 'diasSemCpt', label: `Dias sem Acidente c/ Afastamento — ${rotuloEscopoAcidentes} (CPT)`, value: acidentes.diasSemCpt },
+        { key: 'diasSemSpt', label: `Dias sem Acidente s/ Afastamento — ${rotuloEscopoAcidentes} (SPT)`, value: acidentes.diasSemSpt },
+        { key: 'total', label: `Acidentes Típicos no Período (${rotuloEscopoAcidentes})`, value: acidentes.tipicosTotal },
+        { key: 'outras', label: `Trajeto / Sem Lesão no Período (${rotuloEscopoAcidentes})`, value: acidentes.outrosTotal }
     ];
+    if ((acidentes.terceirosTotal || 0) > 0) {
+        acidentesKpis.push({ key: 'terceiros', label: 'Registros de Terceiros no Período (excluídos dos índices de próprios)', value: acidentes.terceirosTotal });
+    }
+    if ((acidentes.semVinculoTotal || 0) > 0) {
+        acidentesKpis.push({ key: 'semVinculo', label: 'Registros sem Vínculo Verificável (excluídos dos índices de próprios)', value: acidentes.semVinculoTotal });
+    }
+    if (entregasSemVinculo > 0) {
+        epiKpis.push({ key: 'semVinculo', label: 'Entregas de EPI sem Vínculo Verificável (fora do % de próprios)', value: entregasSemVinculo });
+    }
     const relatos = { ...base.relatos, totalMes: base.relatos.total };
     return {
         checklistKpis,
@@ -994,7 +1078,8 @@ function coletarDadosSecao1RelSms(mes, ano, consolidado = null) {
 // dos itens sensíveis (NR vencida, APR vencida, CA de EPI vencido/estoque baixo - ver
 // memória do projeto "não citar itens sensíveis na versão Fiscalização") - na versão
 // completa (fiscalizacao=false) nada é removido.
-function construirSecao1RelSms(dados, mes, ano, fiscalizacao, graficoHhtBuffer) {
+function construirSecao1RelSms(dados, mes, ano, fiscalizacao, graficoHhtBuffer, escopo) {
+    const escopoEfetivo = escopo || relSmsObterMetadadoEscopo(null, null);
     const nomeMes = NOMES_MESES[mes];
     const out = [relSmsH1('1. Segurança do Trabalho')];
     out.push(relSmsP(`Indicadores de Segurança do Trabalho referentes a ${nomeMes.toLowerCase()} de ${ano}, com base nos registros de campo consolidados pela equipe de SMS.`));
@@ -1014,7 +1099,10 @@ function construirSecao1RelSms(dados, mes, ano, fiscalizacao, graficoHhtBuffer) 
         ['TOTAL', t.totais.participantes.geral, t.totais.hht.geral.toFixed(0)],
     ];
     out.push(relSmsTabela(['Categoria', 'Participantes', 'HHT (h)'], linhasTrein));
-    out.push(relSmsNota(`Nº total de funcionários (base de cálculo): ${t.totalFuncionarios} — % de HHT sobre Efetivo × 220h: ${t.totais.percHhtEfetivo.toFixed(1)}%.`));
+    out.push(relSmsNota(`${escopoEfetivo.rotuloBase}: ${t.totalFuncionarios} — % de HHT sobre ${escopoEfetivo.ehProprioCop ? 'Efetivo próprio COP' : 'base histórica'} × 220h: ${t.totais.percHhtEfetivo.toFixed(1)}%.`));
+    if ((t.totais.participantes.ddsAgregado || 0) > 0) {
+        out.push(relSmsNota(`DDSMS Histórico Agregado (sem filtro de vínculo, não integrado aos indicadores de próprios): ${t.totais.participantes.ddsAgregado} participações (${Number(t.totais.hht.ddsAgregado || 0).toFixed(1)} h).`));
+    }
     // Item sensível (integrações de NR vencidas) - fora da versão Fiscalização.
     if (!fiscalizacao) {
         out.push(relSmsNota(`Colaboradores ativos com integração/NR vencida (situação atual): ${t.nrVencidas}.`));
@@ -1181,9 +1269,8 @@ async function garantirDadosSecoes23RelSms() {
 
 function coletarDadosSecoes23RelSms(mes, ano, consolidado = null) {
     // ---- Seção 2 - ADA / Mão de Obra Local (Quadros 1 e 2 do RSA) ----
-    const ada = montarQuadrosMaoDeObra(ano, mes);
-
     const base = consolidado || coletarDadosCompletosRelatorioMensalSms(mes, ano);
+    const ada = base.ada;
     const saudeKpis = [
         { label: 'ASOs no mês', value: base.saude.totalAsos },
         { label: 'Aptos', value: base.saude.aptos },
@@ -1219,7 +1306,8 @@ function coletarDadosSecoes23RelSms(mes, ano, consolidado = null) {
     return { ada, saudeKpis, psicossocial };
 }
 
-function construirSecao2RelSms(dados, mes, ano) {
+function construirSecao2RelSms(dados, mes, ano, escopo) {
+    const escopoEfetivo = escopo || relSmsObterMetadadoEscopo(null, null);
     const nomeMes = NOMES_MESES[mes];
     const out = [relSmsH1('3. Área Diretamente Afetada (ADA) e Mão de Obra Local')];
     const a = dados.ada;
@@ -1230,7 +1318,7 @@ function construirSecao2RelSms(dados, mes, ano) {
     }
 
     out.push(relSmsH2(`Quadro 1 — Demonstrativo da ocupação da mão de obra local por município (${nomeMes}/${ano})`));
-    out.push(relSmsNota(`Número Total de Funcionários da Obra: ${a.totalFuncionarios}`));
+    out.push(relSmsNota(`${escopoEfetivo.rotuloBase}: ${a.totalFuncionarios}`));
     out.push(relSmsTabela(
         ['Município de Origem', 'UF', 'Nº de Trabalhadores'],
         [...a.linhasQuadro1.map(l => [l.municipio, l.uf, l.qtd]), ['TOTAL', '', a.totalFuncionarios]],
@@ -1241,7 +1329,7 @@ function construirSecao2RelSms(dados, mes, ano) {
         out.push(relSmsP('Nenhum colaborador ativo é originário de município cadastrado como ADA neste mês.'));
     } else {
         out.push(relSmsTabela(
-            ['Município de Origem ADA', 'UF', 'Nº de Funcionários', '% sobre o Total'],
+            ['Município de Origem ADA', 'UF', 'Nº de Funcionários', escopoEfetivo.rotuloPctAda],
             [...a.linhasQuadro2.map(l => [l.municipio, l.uf, l.qtd, r2(l.pct) + '%']), ['TOTAL', '', a.totalAda, r2(a.pctAda) + '%']],
         ));
     }
@@ -2180,33 +2268,43 @@ async function montarDocRelSms(mes, ano, fiscalizacao, dadosPrecoletados, snapsh
         new docx.Paragraph({ children: [new docx.PageBreak()] })
     ];
 
-    if (!fechado) await garantirDadosSecao1RelSms();
-    const dadosSecao1 = (fechado && snapshot.dadosSecao1) ? snapshot.dadosSecao1 : coletarDadosSecao1RelSms(mes, ano, dadosCompletos);
-    const secao1 = construirSecao1RelSms(dadosSecao1, mes, ano, fiscalizacao, graficoHhtBuffer);
+    const escopoDoc = relSmsObterMetadadoEscopo(dadosCompletos, snapshot);
+    let dadosSecao1;
+    if (fechado) {
+        dadosSecao1 = snapshot.dadosSecao1;
+    } else {
+        await garantirDadosSecao1RelSms();
+        dadosSecao1 = coletarDadosSecao1RelSms(mes, ano, dadosCompletos);
+    }
+    const secao1 = construirSecao1RelSms(dadosSecao1, mes, ano, fiscalizacao, graficoHhtBuffer, escopoDoc);
 
     const secaoPgr = construirSecaoPgrDocx(dadosCompletos, fiscalizacao);
 
-    let dadosSecoes23 = (fechado && snapshot.dadosSecoes23) ? snapshot.dadosSecoes23 : null;
-    if (!dadosSecoes23) {
-        if (!fechado) await garantirDadosSecoes23RelSms();
+    let dadosSecoes23;
+    if (fechado) {
+        dadosSecoes23 = snapshot.dadosSecoes23;
+    } else {
+        await garantirDadosSecoes23RelSms();
         dadosSecoes23 = coletarDadosSecoes23RelSms(mes, ano, dadosCompletos);
     }
-    const secao2 = construirSecao2RelSms(dadosSecoes23, mes, ano);
+    const secao2 = construirSecao2RelSms(dadosSecoes23, mes, ano, escopoDoc);
     const secao3 = construirSecao3RelSms(dadosSecoes23, mes, ano, fiscalizacao);
 
     const secaoErgonomia = construirSecaoErgonomiaDocx(dadosCompletos);
     const secaoPericulosidade = construirSecaoPericulosidadeDocx(dadosCompletos);
 
-    let dadosMeioAmbiente = (fechado && snapshot.dadosMeioAmbiente) ? snapshot.dadosMeioAmbiente : null;
-    if (!dadosMeioAmbiente) {
-        if (!fechado) await garantirDadosSecaoMeioAmbienteRelSms();
+    let dadosMeioAmbiente;
+    if (fechado) {
+        dadosMeioAmbiente = snapshot.dadosMeioAmbiente;
+    } else {
+        await garantirDadosSecaoMeioAmbienteRelSms();
         dadosMeioAmbiente = coletarDadosMeioAmbienteRelSms(mes, ano);
     }
     const secaoMeioAmbiente = construirSecaoMeioAmbienteRelSms(dadosMeioAmbiente, mes, ano, fiscalizacao);
 
     const secao4 = construirSecao4RelSms(dadosSecao1, dadosSecoes23, dadosMeioAmbiente, mes, ano, fiscalizacao);
 
-    const dadosFase4 = fotosManuais || fotosSelecionadas ? null : ((fechado && snapshot.dadosFase4) ? snapshot.dadosFase4 : coletarDadosFase4RelSms(mes, ano));
+    const dadosFase4 = (fotosManuais || fotosSelecionadas) ? null : (fechado ? (snapshot.dadosFase4 || null) : coletarDadosFase4RelSms(mes, ano));
     const secao5 = fotosManuais ? relSmsConstruirCamposFotosWord(camposFotos) : fotosSelecionadas ? relSmsFotosDocx(fotosSelecionadas) : await construirSecao5RelSms(dadosFase4, mes, ano);
     // Os anexos são textos fixos da competência: reconstruir classes Word após JSON.
     const anexos = construirAnexosRelSms(mes, ano);
@@ -2497,17 +2595,22 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     const hoje = new Date();
     const dataEmissao = String(hoje.getDate()).padStart(2, '0') + '/' + String(hoje.getMonth() + 1).padStart(2, '0') + '/' + hoje.getFullYear();
 
-    // 1. Efetivo e Exposição ao Risco (HHT)
-    const efetivoFim = headcountAsOf(fim);
+    // 1. Efetivo e Exposição ao Risco (HHT) — regra definida por João: somente próprios COP
+    const ehTerceiroSms = typeof colaboradorEhTerceiro === 'function' ? colaboradorEhTerceiro : () => false;
+    const efetivoPorMatriculaSMS = new Map((allEfetivo || []).map(e => [String(e?.id || '').trim(), e]));
+    const ativosSms = relSmsEfetivoCompetencia(ano, mes);
+    const efetivoFim = ativosSms.length;
     const totalFuncionarios = efetivoFim;
 
-    const exposicao = relSmsHhtCompetencia(ano, mes);
+    const exposicao = relSmsHhtCompetencia(ano, mes, totalFuncionarios);
     const diasTrabalhados = exposicao.dias;
     const horasPorDia = exposicao.horas;
     const horasPorDiaEstimadas = exposicao.horasEstimadas;
     const hhtMes = exposicao.valor;
     const hhtEstimado = exposicao.estimado;
-    const memoriaHht = Array.from({ length: mes + 1 }, (_, m) => relSmsHhtCompetencia(ano, m));
+    const memoriaHht = Array.from({ length: mes + 1 }, (_, m) => (
+        m === mes ? exposicao : relSmsHhtCompetencia(ano, m)
+    ));
     const hhtAcumuladoAno = memoriaHht.reduce((total, m) => total + m.valor, 0);
     const hhtAcumuladoEstimado = memoriaHht.some(m => m.estimado);
 
@@ -2576,7 +2679,7 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     if (!Array.isArray(allDdsHistoricoAgregado)) allDdsHistoricoAgregado = [];
 
     const treinamentosDados = (typeof montarLinhasRelatorioMensal === 'function'
-        ? montarLinhasRelatorioMensal(ano, mes, 'semanal')
+        ? montarLinhasRelatorioMensal(ano, mes, 'semanal', totalFuncionarios)
         : null) || {
             totalFuncionarios: totalFuncionarios || 0,
             categorias: [],
@@ -2591,12 +2694,12 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     const cronogramaPendentes = cronogramaMes.filter(c => c.status !== 'lancado' && c.status !== 'concluido').length;
     const taxaCronograma = cronogramaMes.length > 0 ? Math.round((cronogramaRealizados / cronogramaMes.length) * 100) : null;
 
-    // Colaboradores com NR vencida (situação atual)
+    // Colaboradores próprios com NR vencida (situação atual)
     const hojeNR = new Date(); hojeNR.setHours(0, 0, 0, 0);
-    const efetivoPorMatriculaNR = new Map((allEfetivo || []).map(e => [e.id, e]));
     const matriculasComNRVencida = new Set();
     (allTreinamentosStatus || []).forEach(s => {
-        const efetivo = efetivoPorMatriculaNR.get(s.matricula);
+        if (!relSmsMatriculaEhProprioVerificado(s.matricula, efetivoPorMatriculaSMS)) return;
+        const efetivo = efetivoPorMatriculaSMS.get(String(s.matricula || '').trim());
         const estaAtivo = efetivo ? (!!efetivo.dt_admissao && !efetivo.dt_demissao) : (s.status_colaborador === 'ATIVO');
         if (!estaAtivo || !s.meses_validade || !s.data_proxima_reciclagem) return;
         const deadline = parseLocalDate(s.data_proxima_reciclagem); deadline.setHours(0, 0, 0, 0);
@@ -2626,7 +2729,10 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     }
 
     // 7. Acidentabilidade & Estatísticas NBR 14280 / NR-04
-    const acidentesMes = (allAcidentes || []).filter(a => dentroMes(a.data_acidente));
+    const acidentesDoMes = (allAcidentes || []).filter(a => dentroMes(a.data_acidente));
+    const acidentesMes = acidentesDoMes.filter(a => relSmsMatriculaEhProprioVerificado(a.matricula, efetivoPorMatriculaSMS));
+    const acidentesSemVinculo = acidentesDoMes.filter(a => relSmsClassificarVinculoMatricula(a.matricula, efetivoPorMatriculaSMS) === 'sem_vinculo');
+    const acidentesTerceiros = acidentesDoMes.filter(a => relSmsClassificarVinculoMatricula(a.matricula, efetivoPorMatriculaSMS) === 'terceiro');
     const acidentesTipicos = acidentesMes.filter(a => (a.classificacao_nbr || 'Típico') === 'Típico');
     const acidentesOutros = acidentesMes.filter(a => (a.classificacao_nbr || 'Típico') !== 'Típico');
     const acidentesCA = acidentesTipicos.filter(a => !!a.com_afastamento);
@@ -2640,8 +2746,8 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     const tg = hhtMes > 0 ? (((diasPerdidosMes + diasDebitadosMes) * 1000000) / hhtMes) : null;
     const taxaIncidencia = totalFuncionarios > 0 ? ((acidentesTipicos.length * 1000) / totalFuncionarios) : 0;
 
-    const diasSemCpt = diasSemAcidente(true);
-    const diasSemSpt = diasSemAcidente(false);
+    const diasSemCpt = relSmsDiasSemAcidenteProprio(true, efetivoPorMatriculaSMS);
+    const diasSemSpt = relSmsDiasSemAcidenteProprio(false, efetivoPorMatriculaSMS);
 
     // 8. PGR e Plano de Ação 5W2H (NR-01)
     const hojeStr = toISODateLocal(new Date());
@@ -2665,7 +2771,9 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     const pgrTaxaEficacia = pgrConcluidas > 0 ? Math.round((pgrEficazes / pgrConcluidas) * 100) : null;
 
     // 9. Saúde Ocupacional & Absenteísmo (NR-07)
-    const asoMes = (allAsoExames || []).filter(a => dentroMes(a.data_exame));
+    const asoDoMes = (allAsoExames || []).filter(a => dentroMes(a.data_exame));
+    const asoMes = asoDoMes.filter(a => relSmsMatriculaEhProprioVerificado(a.matricula, efetivoPorMatriculaSMS));
+    const asoSemVinculo = asoDoMes.filter(a => relSmsClassificarVinculoMatricula(a.matricula, efetivoPorMatriculaSMS) === 'sem_vinculo').length;
     const asoPorTipo = { admissional: 0, periodico: 0, demissional: 0, retorno: 0, mudanca: 0, psicossocial: 0, outros: 0 };
     let asoAptos = 0, asoInaptos = 0, asoRestricao = 0, asoSemResultado = 0;
     asoMes.forEach(a => {
@@ -2685,7 +2793,14 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
         else asoSemResultado++;
     });
 
-    const atestadosComDias = (allAtestadosOcupacionais || []).map(a => ({ registro: a, dias: relSmsDiasAtestadoNaCompetencia(a, mes, ano) }));
+    const atestadosComDias = (allAtestadosOcupacionais || [])
+        .filter(a => relSmsMatriculaEhProprioVerificado(a?.matricula, efetivoPorMatriculaSMS))
+        .map(a => ({ registro: a, dias: relSmsDiasAtestadoNaCompetencia(a, mes, ano) }));
+    const atestadosSemVinculo = (allAtestadosOcupacionais || []).filter(a => {
+        if (relSmsClassificarVinculoMatricula(a?.matricula, efetivoPorMatriculaSMS) !== 'sem_vinculo') return false;
+        const dias = relSmsDiasAtestadoNaCompetencia(a, mes, ano);
+        return (dias !== null && dias > 0) || dentroMes(a?.data_inicio) || (!a?.data_inicio && dentroMes(a?.created_at));
+    }).length;
     const atestadosMes = atestadosComDias.filter(a => a.dias > 0).map(a => a.registro);
     const diasAfastamentoMes = atestadosComDias.reduce((total, a) => total + (a.dias || 0), 0);
     const atestadosSemIntervaloMes = atestadosComDias.filter(a => {
@@ -2696,9 +2811,9 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     const horasPerdidasAtestados = diasAfastamentoMes * horasPorDia;
     const taxaAbsenteismo = hhtMes > 0 ? ((horasPerdidasAtestados / hhtMes) * 100) : null;
 
-    // Status Clínico Geral de ASO (NR-07) para o efetivo ativo
+    // Status Clínico Geral de ASO (NR-07) para o efetivo próprio ativo
     let asoEmDia = 0, asoVencendo30 = 0, asoVencendo60 = 0, asoVencidos = 0, asoSemStatus = 0;
-    const ativosEfetivoAso = (allEfetivo || []).filter(colaboradorEstaAtivo);
+    const ativosEfetivoAso = (allEfetivo || []).filter(e => colaboradorEstaAtivo(e) && !ehTerceiroSms(e));
     ativosEfetivoAso.forEach(colab => {
         const statusObj = calcularStatusAsoColaborador(colab.id);
         if (statusObj.status === 'vencido') {
@@ -2790,22 +2905,23 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     const fracaoExtintoresTexto = totalInspecionadosExt > 0 ? `${extConf}/${totalInspecionadosExt}` : 'Sem inspeções registradas';
 
     // Brigada:
-    const brigadaAtivos = (allBrigadaMembros || []).filter(m => m.ativo);
+    const brigadaAtivos = (allBrigadaMembros || []).filter(m => m.ativo && relSmsMatriculaEhProprioVerificado(m.matricula, efetivoPorMatriculaSMS));
     const coordenadorBrigada = brigadaAtivos.find(m => m.cargo_brigada === 'coordenador_geral');
 
     // CIPA:
     const cipaReunioesMes = (allCipaReunioes || []).filter(r => dentroMes(r.data_reuniao)).sort((a, b) => (a.data_reuniao || '').localeCompare(b.data_reuniao || ''));
-    const cipaMembrosAtivos = (allCipaMembros || []).filter(m => m.ativo).length;
+    const cipaMembrosAtivos = (allCipaMembros || []).filter(m => m.ativo && relSmsMatriculaEhProprioVerificado(m.matricula, efetivoPorMatriculaSMS)).length;
     const cipaPendencias = (allCipaPlanoAcao || []).filter(p => p.status !== 'concluido').length;
     const cipaPendenciasAtrasadas = (allCipaPlanoAcao || []).filter(p => p.status !== 'concluido' && p.prazo && parseLocalDate(p.prazo) < hojeNR).length;
 
     // 14. Equipamentos de Proteção Individual (EPI - NR-06)
-    const epiEntregasMes = (allEpiEntregas || []).filter(e => dentroMes(e.data_entrega));
+    const epiEntregasMes = (allEpiEntregas || []).filter(e => dentroMes(e.data_entrega) && relSmsMatriculaEhProprioVerificado(e.matricula, efetivoPorMatriculaSMS));
+    const epiSemVinculo = (allEpiEntregas || []).filter(e => dentroMes(e.data_entrega) && relSmsClassificarVinculoMatricula(e.matricula, efetivoPorMatriculaSMS) === 'sem_vinculo').length;
     const epiTotalItens = epiEntregasMes.reduce((s, e) => s + (parseInt(e.quantidade, 10) || 1), 0);
     const epiColaboradoresAtendidos = new Set(epiEntregasMes.map(e => e.matricula)).size;
 
     // 15. Área Diretamente Afetada (ADA)
-    const adaDados = montarQuadrosMaoDeObra(ano, mes);
+    const adaDados = montarQuadrosMaoDeObra(ano, mes, ativosSms);
 
     // 16. Meio Ambiente (PGRS)
     const ambDados = coletarDadosMeioAmbienteRelSms(mes, ano);
@@ -2814,7 +2930,7 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     const fotosDados = coletarDadosFase4RelSms(mes, ano);
 
     // 18. KPIs Rápidos Consolidados para o Cabeçalho Executivo
-    const ddsRealizadosMes = (allDdsRealizados || []).filter(r => dentroMes(r.data_dds));
+    const ddsRealizadosMes = (allDdsRealizados || []).filter(r => dentroMes(r.data_dds) && relSmsMatriculaEhProprioVerificado(r.matricula, efetivoPorMatriculaSMS));
     const ddsHistMes = (allDdsHistoricoAgregado || []).filter(h => dentroMes(h.data_dds));
 
     // Sessões de DDS realizadas pelas frentes de trabalho no período
@@ -2846,6 +2962,7 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
         ddsSessoes: sessoesTotaisDds,
         ddsDias: diasUteisComDds,
         ddsParticipantes: treinamentosDados?.totais?.participantes?.dds || 0,
+        ddsParticipantesAgregado: treinamentosDados?.totais?.participantes?.ddsAgregado || 0,
         extintoresConformePct: relSmsPercentual(percConformidadeExt),
         extintoresFracao: fracaoExtintoresTexto,
         diasSemCpt: (diasSemCpt !== null && diasSemCpt !== undefined) ? diasSemCpt : 0,
@@ -2857,9 +2974,16 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
     const totalGhesMapeados = new Set(riscosGhe.map(r => r.ghe_id || r.ghe_nome || r.ghe_setor || r.ghe).filter(Boolean)).size;
     const taxaAtendimentoEpi = totalFuncionarios > 0 ? Math.round((epiColaboradoresAtendidos / totalFuncionarios) * 100) : 0;
 
+    const extrasAcidentes = [];
+    if (acidentesTerceiros.length > 0) extrasAcidentes.push(`${acidentesTerceiros.length} de terceiro(s)`);
+    if (acidentesSemVinculo.length > 0) extrasAcidentes.push(`${acidentesSemVinculo.length} sem vínculo verificável`);
+    const sufixoExtrasAcidentes = extrasAcidentes.length > 0
+        ? ` Registros fora da base de próprios no período: ${extrasAcidentes.join(' e ')}.`
+        : '';
+
     const statusAcidentesTexto = acidentesCA.length === 0
-        ? `Nenhum acidente com afastamento (CPT) localizado nos registros carregados da competência. Dias sem CPT: ${kpisRapidos.diasSemCpt}; TF_CA: ${kpisRapidos.tfCa}.`
-        : `${acidentesTipicos.length} acidente(s) típico(s) localizado(s) nos registros carregados do mês; ${kpisRapidos.diasSemCpt} dias sem CPT na consulta atual.`;
+        ? `Nenhum acidente com afastamento (CPT) de efetivo próprio COP registrado na competência. Dias sem CPT (próprios COP): ${kpisRapidos.diasSemCpt}; TF_CA: ${kpisRapidos.tfCa}.${sufixoExtrasAcidentes}`
+        : `${acidentesTipicos.length} acidente(s) típico(s) de efetivo próprio COP registrado(s) no mês (${acidentesCA.length} com afastamento); ${kpisRapidos.diasSemCpt} dias sem CPT (próprios COP) na consulta atual.${sufixoExtrasAcidentes}`;
 
     const statusChecklistsTexto = checklistsMes.length === 0 ? 'Sem inspeções pré-operacionais registradas na competência.' : `Índice de conformidade geral de ${taxaConformidadeChk.toFixed(1)}% nas inspeções pré-operacionais de campo, com ${checklistsMes.length} equipamentos e veículos verificados (${chkConformes} conformes e ${chkNaoConformes} registros com desvios identificados).`;
 
@@ -2892,7 +3016,8 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
             empresa: 'Consórcio Operador do PISF',
             obra: 'PISF Ramal do Agreste — Trecho VII',
             responsavelTecnico: 'João Everton de Souza Limeira',
-            crea: 'Engenheiro de Segurança do Trabalho • CREA/PE 181283311-8'
+            crea: 'Engenheiro de Segurança do Trabalho • CREA/PE 181283311-8',
+            escopoEfetivo: 'proprio_cop'
         },
         destaques: destaquesPeriodo,
         efetivo: {
@@ -2961,6 +3086,8 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
             taxaIncidencia: taxaIncidencia ?? 0,
             diasSemCpt: (diasSemCpt !== null && diasSemCpt !== undefined) ? diasSemCpt : 0,
             diasSemSpt: (diasSemSpt !== null && diasSemSpt !== undefined) ? diasSemSpt : 0,
+            semVinculoTotal: acidentesSemVinculo.length,
+            terceirosTotal: acidentesTerceiros.length,
             historico: acidentesMes
         },
         pgr: {
@@ -2983,6 +3110,8 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
             atestadosTotal: atestadosMes.length ?? 0,
             diasAfastamento: diasAfastamentoMes ?? 0,
             atestadosSemIntervalo: atestadosSemIntervaloMes,
+            atestadosSemVinculo,
+            semVinculo: asoSemVinculo,
             taxaAbsenteismo: taxaAbsenteismo,
             statusGeral: {
                 emDia: asoEmDia,
@@ -3031,7 +3160,8 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
         epi: {
             totalItens: epiTotalItens ?? 0,
             colaboradoresAtendidos: epiColaboradoresAtendidos ?? 0,
-            entregasQtd: epiEntregasMes.length ?? 0
+            entregasQtd: epiEntregasMes.length ?? 0,
+            semVinculo: epiSemVinculo ?? 0
         },
         ada: adaDados,
         meioAmbiente: ambDados,
@@ -3041,6 +3171,7 @@ function coletarDadosCompletosRelatorioMensalSms(mes, ano) {
 
 // Constrói o documento HTML completo calibrado para Impressão A4 e exportação para PDF
 function construirHtmlDossieOficialRelSms(dados, fiscalizacao, snapshot) {
+    const escopo = relSmsObterMetadadoEscopo(dados, snapshot);
     const { meta, efetivo, hht, kpisRapidos, checklists, naoConformidades, relatos, apr, matrizRisco, treinamentos, acidentes, pgr, saude, ergonomia, psicossocial, periculosidade, extintores, brigada, cipa, epi, ada, meioAmbiente, fotos } = dados;
     const mesSelect = document.getElementById('relSmsMes');
     const nomeMes = (meta && meta.nomeMes) ? meta.nomeMes : (mesSelect && mesSelect.selectedIndex >= 0 ? mesSelect.options[mesSelect.selectedIndex].text : 'Mes_Nao_Definido');
@@ -3437,7 +3568,7 @@ function construirHtmlDossieOficialRelSms(dados, fiscalizacao, snapshot) {
             <table class="rel-tabela" style="width: 100%; margin-bottom: 6px;">
                 <thead>
                     <tr>
-                        <th>Efetivo Ativo na Obra</th>
+                        <th>${escopo.rotuloCurto}</th>
                         <th>Base de Cálculo do HHT</th>
                         <th>HHT Trabalhado no Mês</th>
                         <th>HHT Acumulado no Contrato</th>
@@ -3445,7 +3576,7 @@ function construirHtmlDossieOficialRelSms(dados, fiscalizacao, snapshot) {
                 </thead>
                 <tbody>
                     <tr>
-                        <td><strong>${efetivo.headcount} trabalhadores</strong></td>
+                        <td><strong>${efetivo.headcount} ${escopo.ehProprioCop ? 'próprios ativos' : 'ativos (base legada)'}</strong></td>
                         <td><strong>${hht.hhtEstimado ? `Efetivo × ${hht.horasBasePorTrabalhador || 220} h por trabalhador (estimativa)` : hht.hhtMes === 0 ? 'Zero informado ou sem efetivo' : 'Base registrada'}</strong></td>
                         <td><strong>${hht.hhtEstimado ? 'Estimado: ' : ''}${Number(hht.hhtMes).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} h</strong></td>
                         <td><strong>${hht.hhtAcumuladoEstimado ? 'Inclui estimativas: ' : ''}${Number(hht.hhtAcumuladoAno).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} h</strong></td>
@@ -3501,7 +3632,7 @@ function construirHtmlDossieOficialRelSms(dados, fiscalizacao, snapshot) {
                         <td><span style="color: #16a34a; font-weight: bold;">${pgr.taxaEficacia === null ? 'Sem aferição' : 'Eficácia aferida'}</span></td>
                     </tr>
                     <tr>
-                        <td style="text-align: left;">Dias Consecutivos sem Afastamento (CPT)</td>
+                        <td style="text-align: left;">Dias Consecutivos sem Afastamento — ${escopo.ehProprioCop ? 'Próprios COP' : escopo.rotuloCurto} (CPT)</td>
                         <td>Meta: Zero Acidentes com Lesão</td>
                         <td><strong>${kpisRapidos.diasSemCpt} dias</strong></td>
                         <td><span style="color: #16a34a; font-weight: bold;">Registros consultados</span></td>
@@ -3605,7 +3736,7 @@ function construirHtmlDossieOficialRelSms(dados, fiscalizacao, snapshot) {
             <div style="font-size: 9.5px; font-weight: 700; color: #1f3864; margin: 4px 0 2px 0;">1.6.1. Demonstrativo Consolidado de Treinamentos e DDS</div>
             ${relSmsTabelaGenericaHtml(['Categoria do Treinamento', 'Participantes', 'HHT de Treinamento (h)'], linhasTrein, '85%')}
             ${gerarGraficoBarrasHHTSVG(treinamentos.historicoHht)}
-            <div class="rel-nota">Percentual de HHT de Treinamento em relação ao Efetivo: ${t.totais.percHhtEfetivo.toFixed(1)}%.</div>
+            <div class="rel-nota">Percentual de HHT de Treinamento em relação ao ${escopo.rotuloCurto}: ${t.totais.percHhtEfetivo.toFixed(1)}%.${(t.totais.participantes?.ddsAgregado || 0) > 0 ? ` DDSMS Histórico Agregado (sem filtro de vínculo, fora do % de próprios): ${t.totais.participantes.ddsAgregado} participações (${Number(t.totais.hht?.ddsAgregado || 0).toFixed(1)} h).` : ''}</div>
 
             <div style="font-size: 9.5px; font-weight: 700; color: #1f3864; margin: 6px 0 2px 0;">1.6.2. Acompanhamento do Cronograma Mensal de Treinamentos</div>
             ${relSmsTabelaGenericaHtml(['Indicador do Cronograma', 'Valor'], [
@@ -3635,12 +3766,14 @@ function construirHtmlDossieOficialRelSms(dados, fiscalizacao, snapshot) {
 
             <div style="font-size: 9.5px; font-weight: 700; color: #1f3864; margin: 6px 0 2px 0;">1.7.2. Histórico de Segurança e Dias Sem Acidentes</div>
             ${relSmsTabelaGenericaHtml(['Modalidade', 'Dias Consecutivos'], [
-                ['Dias Consecutivos sem Acidente com Afastamento (CPT)', `${kpisRapidos.diasSemCpt} dias`],
-                ['Dias Consecutivos sem Acidente sem Afastamento (SPT)', `${kpisRapidos.diasSemSpt} dias`],
-                ['Acidentes Típicos Ocorridos no Período', acidentes.tipicosTotal],
-                ['Acidentes de Trajeto / Ocorrências Sem Lesão', acidentes.outrosTotal]
+                [`Dias Consecutivos sem Acidente com Afastamento — ${escopo.ehProprioCop ? 'Próprios COP' : escopo.rotuloCurto} (CPT)`, `${kpisRapidos.diasSemCpt} dias`],
+                [`Dias Consecutivos sem Acidente sem Afastamento — ${escopo.ehProprioCop ? 'Próprios COP' : escopo.rotuloCurto} (SPT)`, `${kpisRapidos.diasSemSpt} dias`],
+                [`Acidentes Típicos Ocorridos no Período (${escopo.ehProprioCop ? 'Próprios COP' : escopo.rotuloCurto})`, acidentes.tipicosTotal],
+                [`Acidentes de Trajeto / Ocorrências Sem Lesão (${escopo.ehProprioCop ? 'Próprios COP' : escopo.rotuloCurto})`, acidentes.outrosTotal]
             ], '75%')}
-            ${acidentes.tipicosTotal === 0 ? '<div class="rel-nota">✅ Nenhum acidente de trabalho típico registrado durante todo o período de competência.</div>' : ''}
+            ${acidentes.tipicosTotal === 0 ? `<div class="rel-nota">✅ Nenhum acidente de trabalho típico ${escopo.ehProprioCop ? 'de efetivo próprio COP ' : `(${escopo.rotuloCurto}) `}registrado durante o período de competência${((acidentes.terceirosTotal || 0) > 0 || (acidentes.semVinculoTotal || 0) > 0) ? ' (há registros externos à base de próprios listados à parte abaixo)' : ''}.</div>` : ''}
+            ${(acidentes.terceirosTotal || 0) > 0 ? `<div class="rel-nota">Registros de terceiros na competência: ${acidentes.terceirosTotal} — mantidos em contagem separada, fora dos índices de próprios COP.</div>` : ''}
+            ${(acidentes.semVinculoTotal || 0) > 0 ? `<div class="rel-nota">Registros sem vínculo verificável (matrícula ausente ou não localizada no efetivo próprio COP): ${acidentes.semVinculoTotal} — mantidos em contagem separada, fora dos índices de próprios.</div>` : ''}
 
             <div class="rel-h2" style="margin-top: 8px;">1.8. Emergência, Combate a Incêndio e CIPA (NR-23 e NR-05)</div>
             <p class="rel-p">Gestão dos sistemas de prevenção e combate a sinistros, prontidão da brigada e atuação da Comissão Interna de Prevenção de Acidentes.</p>
@@ -3714,11 +3847,11 @@ function construirHtmlDossieOficialRelSms(dados, fiscalizacao, snapshot) {
 
             <div class="rel-h2">3.1. Demonstrativo da Ocupação nos Municípios da ADA (${nomeMes}/${ano})</div>
             ${ada.linhasQuadro2.length === 0 ? '<div class="rel-nota">Nenhum colaborador alocado neste período originário dos municípios da ADA.</div>' :
-                relSmsTabelaGenericaHtml(['Município da ADA', 'UF', 'Trabalhadores', '% sobre o Total da Obra'], [
+                relSmsTabelaGenericaHtml(['Município da ADA', 'UF', 'Trabalhadores', escopo.rotuloPctAda], [
                     ...ada.linhasQuadro2.map(l => [l.municipio, l.uf, l.qtd, r2(l.pct) + '%']),
                     ['TOTAL REGIONAL ADA', '', ada.totalAda, r2(ada.pctAda) + '%']
                 ], '80%')}
-            <div class="rel-nota">Número Total de Funcionários da Obra: ${ada.totalFuncionarios}. Participação regional: ${r2(ada.pctAda)}%.</div>
+            <div class="rel-nota">${escopo.rotuloBase}: ${ada.totalFuncionarios}. Participação regional ${escopo.rotuloPartAda}: ${r2(ada.pctAda)}%.${!escopo.ehProprioCop ? ' Registro preservado conforme metodologia vigente na competência.' : ''}</div>
         </div>
 
         <!-- PÁGINA 8: SEÇÃO 4 - SAÚDE OCUPACIONAL & ABSENTEÍSMO -->
@@ -3944,14 +4077,16 @@ function renderRelSmsPainel(dados, fiscalizacao, snapshot) {
     const anoRelatorio = (meta && meta.ano) ? meta.ano : (document.getElementById('relSmsAno') ? document.getElementById('relSmsAno').value : new Date().getFullYear());
     const ano = anoRelatorio;
 
+    const escopo = relSmsObterMetadadoEscopo(dados, snapshot);
     const fechado = Boolean(snapshot && snapshot.status === 'fechado');
     const bannerFechamento = fechado ? `
     <!-- Banner de Competência Fechada / Snapshot Imutável (SMS-03, SMS-11, SMS-12) -->
     <div class="rel-sms-fechamento-badge" style="background:#ecfdf5; border:1px solid #10b981; border-left:6px solid #059669; border-radius:10px; padding:14px 20px; margin-bottom:18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; box-shadow:0 2px 6px rgba(16,185,129,0.1);">
         <div>
-            <div style="display:flex; align-items:center; gap:8px; color:#065f46; font-weight:800; font-size:14px;">
+            <div style="display:flex; align-items:center; gap:8px; color:#065f46; font-weight:800; font-size:14px; flex-wrap:wrap;">
                 <i class="fa-solid fa-lock" style="color:#059669;"></i> COMPETÊNCIA HOMOLOGADA E FECHADA — SNAPSHOT HISTÓRICO IMUTÁVEL
                 <span style="background:#059669; color:#fff; font-size:11px; padding:2px 8px; border-radius:12px; font-weight:700;">Rev. ${snapshot.revisao || 1}</span>
+                ${escopo.badgeHtml}
             </div>
             <div style="font-size:12px; color:#047857; margin-top:4px; line-height:1.4;">
                 Fechado em <strong>${snapshot.fechado_em ? new Date(snapshot.fechado_em).toLocaleDateString('pt-BR') : '—'}</strong> às <strong>${snapshot.fechado_em ? new Date(snapshot.fechado_em).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }) : '—'}</strong> por <strong>${relSmsEscape(snapshot.fechado_por || 'Gestor SST')}</strong> • Hash de Integridade: <code style="background:#d1fae5; padding:2px 6px; border-radius:4px; font-size:11px; color:#065f46;">${relSmsEscape(snapshot.hash ? snapshot.hash.slice(0, 16) + '...' : '—')}</code>
@@ -4067,7 +4202,7 @@ function renderRelSmsPainel(dados, fiscalizacao, snapshot) {
             <div class="rel-sms-kpi-sub">${extintores.conf} de ${extintores.inspecionados} ativos prontos (${extintores.fracaoTexto})</div>
         </div>
         <div class="rel-sms-kpi-card destaque-verde">
-            <div class="rel-sms-kpi-lbl"><i class="fa-solid fa-calendar-check"></i> Dias Sem CPT</div>
+            <div class="rel-sms-kpi-lbl"><i class="fa-solid fa-calendar-check"></i> Dias Sem CPT (${escopo.ehProprioCop ? 'Próprios COP' : escopo.rotuloCurto})</div>
             <div class="rel-sms-kpi-val">${kpisRapidos.diasSemCpt}</div>
             <div class="rel-sms-kpi-sub">Sem afastamento (SPT): ${kpisRapidos.diasSemSpt} dias</div>
         </div>
@@ -4092,8 +4227,8 @@ function renderRelSmsPainel(dados, fiscalizacao, snapshot) {
                 <div>• <strong>1.3. Relatos de Quase-Acidentes/Desvios:</strong> ${relatos.total} no período (${relatos.statusCounts.resolvido} resolvidos • ${relatos.abertosAtual} pendentes acumulados)</div>
                 <div>• <strong>1.4. Análises Preliminares de Risco (APR):</strong> ${apr.emitidasNoMes} emitidas no mês (${apr.situacaoAtual.ativas} ativas em campo)</div>
                 <div>• <strong>1.5. Matriz de Riscos:</strong> ${matrizRisco.total} fatores catalogados em ${matrizRisco.totalGhes} GHEs</div>
-                <div>• <strong>1.6. Treinamentos & DDS:</strong> ${kpisRapidos.hhtTreinamento} dedicadas (${kpisRapidos.treinamentosParticipantes} part. • ${relSmsPercentual(treinamentos.cronograma.taxa)} cronograma)</div>
-                <div>• <strong>1.7. Acidentabilidade:</strong> TF Global = <strong>${kpisRapidos.tfGlobal}</strong> • TG = <strong>${kpisRapidos.tg}</strong> • <strong>${kpisRapidos.diasSemCpt}</strong> dias sem CPT</div>
+                <div>• <strong>1.6. Treinamentos & DDS:</strong> ${kpisRapidos.hhtTreinamento} dedicadas (${kpisRapidos.treinamentosParticipantes} part. • ${relSmsPercentual(treinamentos.cronograma.taxa)} cronograma)${(treinamentosDados?.totais?.participantes?.ddsAgregado || 0) > 0 ? ` • +${treinamentosDados.totais.participantes.ddsAgregado} part. DDS agregado (sem vínculo)` : ''}</div>
+                <div>• <strong>1.7. Acidentabilidade:</strong> TF Global = <strong>${kpisRapidos.tfGlobal}</strong> • TG = <strong>${kpisRapidos.tg}</strong> • <strong>${kpisRapidos.diasSemCpt}</strong> dias sem CPT (${escopo.ehProprioCop ? 'próprios COP' : escopo.rotuloCurto})${(acidentes.terceirosTotal || 0) > 0 ? ` • ${acidentes.terceirosTotal} de terceiros (separado)` : ''}${(acidentes.semVinculoTotal || 0) > 0 ? ` • ${acidentes.semVinculoTotal} sem vínculo verificável (separado)` : ''}</div>
                 <div>• <strong>1.8. Emergência & CIPA:</strong> ${extintores.conf} extintores conformes (${kpisRapidos.extintoresConformePct} • ${extintores.fracaoTexto}) • ${brigada.membrosAtivos} brigadistas • CIPA ativa</div>
                 <div>• <strong>1.9. EPI:</strong> ${epi.totalItens} unidades de entrega registradas para ${epi.colaboradoresAtendidos} colaboradores</div>
             </div>
@@ -4124,9 +4259,9 @@ function renderRelSmsPainel(dados, fiscalizacao, snapshot) {
                 <span class="rel-sms-badge info">${r2(ada.pctAda)}% ADA</span>
             </div>
             <div style="font-size: 13px; line-height: 1.6;">
-                <div>• <strong>Efetivo Total da Obra:</strong> ${ada.totalFuncionarios} colaboradores ativos</div>
+                <div>• <strong>${escopo.rotuloCurto}:</strong> ${ada.totalFuncionarios} ${escopo.ehProprioCop ? 'colaboradores próprios ativos' : 'colaboradores ativos (metodologia legada)'}</div>
                 <div>• <strong>Trabalhadores Originários da ADA:</strong> ${ada.totalAda} colaboradores contratados</div>
-                <div>• <strong>Participação Regional:</strong> ${r2(ada.pctAda)}% do efetivo mobilizado</div>
+                <div>• <strong>Participação Regional:</strong> ${r2(ada.pctAda)}% ${escopo.rotuloPartAda}</div>
                 <div>• <strong>Municípios Contemplados:</strong> ${(ada.linhasQuadro2 || []).map(l => `${relSmsEscape(l.municipio)} (${l.qtd})`).join(', ') || 'Nenhum no período'}</div>
             </div>
             <div style="margin-top: 10px; border-top: 1px dashed #e2e8f0; padding-top: 8px;">
@@ -4688,6 +4823,7 @@ async function relSmsHomologarEFecharCompetencia() {
             fechado_por: usuarioLogado,
             perfil_emissao: fiscalizacao ? 'oficial_executivo' : 'auditoria_interna',
             fiscalizacao: Boolean(fiscalizacao),
+            escopo_efetivo: 'proprio_cop',
             dados: dadosCompletos,
             dadosSecao1,
             dadosSecoes23,
@@ -4760,6 +4896,7 @@ async function relSmsHomologarEFecharCompetencia() {
             hash_tipo: hashInfo.tipo,
             perfil_emissao: fiscalizacao ? 'oficial_executivo' : 'auditoria_interna',
             fiscalizacao: Boolean(fiscalizacao),
+            escopo_efetivo: 'proprio_cop',
             dados: dadosCompletos,
             dadosSecao1,
             dadosSecoes23,
@@ -5039,10 +5176,11 @@ function r2(n) {
 // que o RSA oficial calcula esses dois campos, então o bloco de totais fica sempre
 // batendo com o que a empresa exige, não importa qual visualização for escolhida pra
 // imprimir.
-function montarLinhasRelatorioMensal(ano, mesIndex0, ddsAgrupamento) {
+function montarLinhasRelatorioMensal(ano, mesIndex0, ddsAgrupamento, efetivoCompetencia) {
     const inicio = new Date(ano, mesIndex0, 1);
-    const fim = new Date(ano, mesIndex0 + 1, 0);
-    const totalFuncionarios = headcountAsOf(fim);
+    const fim = new Date(ano, mesIndex0 + 1, 0, 23, 59, 59, 999);
+    const totalFuncionarios = efetivoCompetencia ?? relSmsEfetivoCompetencia(ano, mesIndex0).length;
+    const efetivoPorMatricula = new Map((typeof allEfetivo !== 'undefined' && Array.isArray(allEfetivo) ? allEfetivo : []).map(e => [String(e?.id || '').trim(), e]));
 
     function dentroPeriodo(dataStr) {
         if (!dataStr) return false;
@@ -5066,6 +5204,7 @@ function montarLinhasRelatorioMensal(ano, mesIndex0, ddsAgrupamento) {
     const integracaoPorData = new Map();
     allTreinamentosRealizados.forEach(r => {
         if (r.treinamento_cod !== '1' || !dentroPeriodo(r.data_treinamento)) return;
+        if (!relSmsMatriculaEhProprioVerificado(r.matricula, efetivoPorMatricula)) return;
         integracaoPorData.set(r.data_treinamento, (integracaoPorData.get(r.data_treinamento) || 0) + 1);
     });
     const linhasIntegracao = Array.from(integracaoPorData.entries())
@@ -5096,6 +5235,7 @@ function montarLinhasRelatorioMensal(ano, mesIndex0, ddsAgrupamento) {
     const adicionaisPorSessao = new Map();
     allTreinamentosRealizados.forEach(r => {
         if (r.treinamento_cod === '1' || !dentroPeriodo(r.data_treinamento)) return;
+        if (!relSmsMatriculaEhProprioVerificado(r.matricula, efetivoPorMatricula)) return;
         const destino = codigosCronogramaDoMes.has(r.treinamento_cod) ? segurancaPorSessao : adicionaisPorSessao;
         const chave = `${r.treinamento_cod}||${r.data_treinamento}`;
         if (!destino.has(chave)) {
@@ -5121,45 +5261,53 @@ function montarLinhasRelatorioMensal(ano, mesIndex0, ddsAgrupamento) {
     const hhtSeguranca = hhtDeSessoes(segurancaPorSessao);
     const hhtAdicionais = hhtDeSessoes(adicionaisPorSessao);
 
-    // --- Categoria 4: DDSMS - diário (padrão) ou semanal, à escolha do usuário. Usa o
-    // mesmo blend de allDdsRealizados (+1 por linha) e allDdsHistoricoAgregado (soma
-    // "participantes" direto) que tabelaControleDds() e ddsHorasNoPeriodo() já usam,
-    // pra não inventar uma terceira forma de contar DDS. ---
+    // --- Categoria 4: DDSMS - separa registros nominais de próprios (allDdsRealizados)
+    // do histórico agregado sem matrícula individual (allDdsHistoricoAgregado),
+    // garantindo que o agregado não contamine o % nem o HHT rotulado como próprios. ---
     const ddsPorData = new Map();
+    let hhtDds = 0;
     allDdsRealizados.forEach(r => {
         if (!dentroPeriodo(r.data_dds)) return;
+        if (!relSmsMatriculaEhProprioVerificado(r.matricula, efetivoPorMatricula)) return;
         ddsPorData.set(r.data_dds, (ddsPorData.get(r.data_dds) || 0) + 1);
+        hhtDds += (parseFloat(r.carga_horaria) || 0);
     });
+    const ddsAgregadoPorData = new Map();
+    let hhtDdsAgregado = 0;
     allDdsHistoricoAgregado.forEach(h => {
         if (!dentroPeriodo(h.data_dds)) return;
-        ddsPorData.set(h.data_dds, (ddsPorData.get(h.data_dds) || 0) + (parseInt(h.participantes) || 0));
+        ddsAgregadoPorData.set(h.data_dds, (ddsAgregadoPorData.get(h.data_dds) || 0) + (parseInt(h.participantes) || 0));
+        hhtDdsAgregado += (parseFloat(h.carga_horaria) || 0);
     });
     const participantesDds = Array.from(ddsPorData.values()).reduce((s, v) => s + v, 0);
+    const participantesDdsAgregado = Array.from(ddsAgregadoPorData.values()).reduce((s, v) => s + v, 0);
     const semanasDoMes = semanasUteisDoMes(ano, mesIndex0);
 
-    let linhasDds;
-    if (ddsAgrupamento === 'semanal') {
-        linhasDds = semanasDoMes.map((sem, i) => {
-            let qtd = 0;
-            const temas = new Set();
-            ddsPorData.forEach((v, dataStr) => {
-                const d = parseLocalDate(dataStr);
-                if (d >= sem.de && d <= sem.ate) {
-                    qtd += v;
-                    const tema = allDdsTemasCronograma.find(t => t.data === dataStr);
-                    if (tema && tema.tema) temas.add(sanitizarTemaDdsRelSms(tema.tema, dataStr));
-                }
-            });
-            return {
-                data: formatIntervaloSemana(sem.de, sem.ate),
-                nome: `${i + 1}ª SEMANA${temas.size ? ' - ' + Array.from(temas).join('; ') : ''}`,
-                carga: '10 min/dia', turmas: turmaDdsms,
-                treinados: qtd, total: totalFuncionarios, pct: pct(qtd)
-            };
-        }).filter(l => l.treinados > 0);
-    } else {
+    function montarLinhasDdsMapa(mapa, usarBaseProprios) {
+        if (ddsAgrupamento === 'semanal') {
+            return semanasDoMes.map((sem, i) => {
+                let qtd = 0;
+                const temas = new Set();
+                mapa.forEach((v, dataStr) => {
+                    const d = parseLocalDate(dataStr);
+                    if (d >= sem.de && d <= sem.ate) {
+                        qtd += v;
+                        const tema = allDdsTemasCronograma.find(t => t.data === dataStr);
+                        if (tema && tema.tema) temas.add(sanitizarTemaDdsRelSms(tema.tema, dataStr));
+                    }
+                });
+                return {
+                    data: formatIntervaloSemana(sem.de, sem.ate),
+                    nome: `${i + 1}ª SEMANA${temas.size ? ' - ' + Array.from(temas).join('; ') : ''}`,
+                    carga: '10 min/dia', turmas: turmaDdsms,
+                    treinados: qtd,
+                    total: usarBaseProprios ? totalFuncionarios : '—',
+                    pct: usarBaseProprios ? pct(qtd) : 'N/A (agregado)'
+                };
+            }).filter(l => l.treinados > 0);
+        }
         let fallbackDdsIdx = 0;
-        linhasDds = Array.from(ddsPorData.entries())
+        return Array.from(mapa.entries())
             .sort((a, b) => a[0].localeCompare(b[0]))
             .map(([data, qtd]) => {
                 const tema = allDdsTemasCronograma.find(t => t.data === data);
@@ -5170,11 +5318,14 @@ function montarLinhasRelatorioMensal(ano, mesIndex0, ddsAgrupamento) {
                 }
                 return {
                     data, nome: nomeFinal, carga: '10 min', turmas: turmaDdsms,
-                    treinados: qtd, total: totalFuncionarios, pct: pct(qtd)
+                    treinados: qtd,
+                    total: usarBaseProprios ? totalFuncionarios : '—',
+                    pct: usarBaseProprios ? pct(qtd) : 'N/A (agregado)'
                 };
             });
     }
-    const hhtDds = ddsHorasNoPeriodo(inicio, fim);
+    const linhasDds = montarLinhasDdsMapa(ddsPorData, true);
+    const linhasDdsAgregado = montarLinhasDdsMapa(ddsAgregadoPorData, false);
 
     // --- Bloco de totais (mesmas fórmulas do Quadro 11 / bloco HHT-Efetivo do RSA) ---
     const totalGeralParticipantes = participantesIntegracao + participantesSeguranca + participantesAdicionais + participantesDds;
@@ -5196,11 +5347,12 @@ function montarLinhasRelatorioMensal(ano, mesIndex0, ddsAgrupamento) {
             { label: 'Integração', linhas: linhasIntegracao },
             { label: '(Treinamentos) Segurança, Saúde e Meio Ambiente', linhas: linhasSeguranca },
             { label: 'Treinamentos Adicionais', linhas: linhasAdicionais },
-            { label: 'DDSMS (Segurança, M. Ambiente, Saúde, Cod. Conduta)', linhas: linhasDds }
+            { label: 'DDSMS (Segurança, M. Ambiente, Saúde, Cod. Conduta)', linhas: linhasDds },
+            { label: 'DDSMS Histórico Agregado (sem filtro de vínculo)', linhas: linhasDdsAgregado }
         ].filter(c => c.linhas.length > 0),
         totais: {
-            participantes: { integracao: participantesIntegracao, seguranca: participantesSeguranca, adicionais: participantesAdicionais, dds: participantesDds, geral: totalGeralParticipantes },
-            hht: { integracao: hhtIntegracao, seguranca: hhtSeguranca, adicionais: hhtAdicionais, dds: hhtDds, geral: hhtGeral },
+            participantes: { integracao: participantesIntegracao, seguranca: participantesSeguranca, adicionais: participantesAdicionais, dds: participantesDds, ddsAgregado: participantesDdsAgregado, geral: totalGeralParticipantes },
+            hht: { integracao: hhtIntegracao, seguranca: hhtSeguranca, adicionais: hhtAdicionais, dds: hhtDds, ddsAgregado: hhtDdsAgregado, geral: hhtGeral },
             totalTurmas, mediaParticipantesPorTurma, percMedia,
             efetivoX220, percHhtEfetivo
         }
@@ -5225,7 +5377,7 @@ async function gerarExcelRelatorioMensal() {
         return;
     }
 
-    const header = ['TEMAS', 'Data', 'DDS, PALESTRAS E TREINAMENTOS', 'CARGA HORÁRIA MÍNIMA (h)', 'TURMAS OU MÓDULOS', 'Nº DE FUNCIONÁRIOS TREINADOS', 'Nº TOTAL DE FUNCIONÁRIOS', '%'];
+    const header = ['TEMAS', 'Data', 'DDS, PALESTRAS E TREINAMENTOS', 'CARGA HORÁRIA MÍNIMA (h)', 'TURMAS OU MÓDULOS', 'Nº DE FUNCIONÁRIOS TREINADOS', 'EFETIVO PRÓPRIO COP', '%'];
     const aoa = [header];
     const merges = [];
     categorias.forEach(cat => {
@@ -5249,17 +5401,20 @@ async function gerarExcelRelatorioMensal() {
     aoa.push(['Treinamentos Mensais (Segurança/Saúde)', totais.participantes.seguranca, r2(totais.hht.seguranca)]);
     aoa.push(['Integração', totais.participantes.integracao, r2(totais.hht.integracao)]);
     aoa.push(['Treinamentos Adicionais', totais.participantes.adicionais, r2(totais.hht.adicionais)]);
-    aoa.push(['DDS', totais.participantes.dds, r2(totais.hht.dds)]);
-    aoa.push(['TOTAL GERAL', totais.participantes.geral, r2(totais.hht.geral)]);
+    aoa.push(['DDS (Próprios COP)', totais.participantes.dds, r2(totais.hht.dds)]);
+    aoa.push(['TOTAL GERAL (Próprios COP)', totais.participantes.geral, r2(totais.hht.geral)]);
+    if ((totais.participantes.ddsAgregado || 0) > 0) {
+        aoa.push(['DDS Histórico Agregado (sem filtro de vínculo)', totais.participantes.ddsAgregado, r2(totais.hht.ddsAgregado || 0)]);
+    }
     aoa.push([]);
-    aoa.push(['Total de Pessoas Treinadas', totais.participantes.geral]);
-    aoa.push(['Efetivo', totalFuncionarios]);
+    aoa.push(['Total de Pessoas Treinadas (Próprios COP)', totais.participantes.geral]);
+    aoa.push(['Efetivo Próprio COP', totalFuncionarios]);
     aoa.push(['% de Horas (média de participantes por turma)', r2(totais.mediaParticipantesPorTurma)]);
-    aoa.push(['% Média', r2(totais.percMedia) + '%']);
+    aoa.push(['% Média sobre Efetivo Próprio COP', r2(totais.percMedia) + '%']);
     aoa.push([]);
-    aoa.push(['Efetivo × 220 (HHT Normativo)', totais.efetivoX220]);
-    aoa.push(['HHT Realizado no Mês', r2(totais.hht.geral)]);
-    aoa.push(['Índice HHT/Efetivo', r2(totais.percHhtEfetivo) + '%']);
+    aoa.push(['Efetivo Próprio COP × 220 (HHT Normativo)', totais.efetivoX220]);
+    aoa.push(['HHT Realizado no Mês (Próprios COP)', r2(totais.hht.geral)]);
+    aoa.push(['Índice HHT/Efetivo Próprio COP', r2(totais.percHhtEfetivo) + '%']);
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!merges'] = merges;
@@ -5271,7 +5426,7 @@ async function gerarExcelRelatorioMensal() {
     XLSX.writeFile(wb, `RELATORIO_DDS_TREINAMENTO_${nomeMes}_${ano}.xlsx`);
 
     const totalLinhas = categorias.reduce((s, c) => s + c.linhas.length, 0);
-    statusEl.textContent = `✅ Excel gerado — ${totalLinhas} linha(s) + bloco de totais HHT/Efetivo. Nº Total de Funcionários: ${totalFuncionarios}.`;
+    statusEl.textContent = `✅ Excel gerado — ${totalLinhas} linha(s) + bloco de totais HHT/Efetivo. Efetivo Próprio COP: ${totalFuncionarios}.`;
     statusEl.style.color = 'var(--success)';
 }
 
@@ -5309,23 +5464,24 @@ function gerarPdfRelatorioMensal() {
             <tr><td style="text-align:left;">Treinamentos Mensais (Segurança/Saúde)</td><td>${totais.participantes.seguranca}</td><td>${r2(totais.hht.seguranca)}</td></tr>
             <tr><td style="text-align:left;">Integração</td><td>${totais.participantes.integracao}</td><td>${r2(totais.hht.integracao)}</td></tr>
             <tr><td style="text-align:left;">Treinamentos Adicionais</td><td>${totais.participantes.adicionais}</td><td>${r2(totais.hht.adicionais)}</td></tr>
-            <tr><td style="text-align:left;">DDS</td><td>${totais.participantes.dds}</td><td>${r2(totais.hht.dds)}</td></tr>
-            <tr style="font-weight:700; background:#e0e0e0;"><td style="text-align:left;">TOTAL GERAL</td><td>${totais.participantes.geral}</td><td>${r2(totais.hht.geral)}</td></tr>
+            <tr><td style="text-align:left;">DDS (Próprios COP)</td><td>${totais.participantes.dds}</td><td>${r2(totais.hht.dds)}</td></tr>
+            <tr style="font-weight:700; background:#e0e0e0;"><td style="text-align:left;">TOTAL GERAL (Próprios COP)</td><td>${totais.participantes.geral}</td><td>${r2(totais.hht.geral)}</td></tr>
+            ${(totais.participantes.ddsAgregado || 0) > 0 ? `<tr><td style="text-align:left;">DDS Histórico Agregado (sem filtro de vínculo)</td><td>${totais.participantes.ddsAgregado}</td><td>${r2(totais.hht.ddsAgregado || 0)}</td></tr>` : ''}
         </tbody>
     </table>
     <table style="width:65%; margin-bottom:10px;">
         <tbody>
-            <tr><td style="text-align:left;">Total de Pessoas Treinadas</td><td>${totais.participantes.geral}</td></tr>
-            <tr><td style="text-align:left;">Efetivo</td><td>${totalFuncionarios}</td></tr>
+            <tr><td style="text-align:left;">Total de Pessoas Treinadas (Próprios COP)</td><td>${totais.participantes.geral}</td></tr>
+            <tr><td style="text-align:left;">Efetivo Próprio COP</td><td>${totalFuncionarios}</td></tr>
             <tr><td style="text-align:left;">% de Horas (média de participantes por turma)</td><td>${r2(totais.mediaParticipantesPorTurma)}</td></tr>
-            <tr><td style="text-align:left;">% Média</td><td>${r2(totais.percMedia)}%</td></tr>
+            <tr><td style="text-align:left;">% Média sobre Efetivo Próprio COP</td><td>${r2(totais.percMedia)}%</td></tr>
         </tbody>
     </table>
     <table style="width:65%;">
         <tbody>
-            <tr><td style="text-align:left;">Efetivo × 220 (HHT Normativo)</td><td>${totais.efetivoX220}</td></tr>
-            <tr><td style="text-align:left;">HHT Realizado no Mês</td><td>${r2(totais.hht.geral)}</td></tr>
-            <tr style="font-weight:700; background:#e0e0e0;"><td style="text-align:left;">Índice HHT/Efetivo</td><td>${r2(totais.percHhtEfetivo)}%</td></tr>
+            <tr><td style="text-align:left;">Efetivo Próprio COP × 220 (HHT Normativo)</td><td>${totais.efetivoX220}</td></tr>
+            <tr><td style="text-align:left;">HHT Realizado no Mês (Próprios COP)</td><td>${r2(totais.hht.geral)}</td></tr>
+            <tr style="font-weight:700; background:#e0e0e0;"><td style="text-align:left;">Índice HHT/Efetivo Próprio COP</td><td>${r2(totais.percHhtEfetivo)}%</td></tr>
         </tbody>
     </table>`;
 
@@ -5354,12 +5510,12 @@ function gerarPdfRelatorioMensal() {
         <div class="titulo">RELATÓRIO MENSAL DE DDS E TREINAMENTOS — ${escapeHTML(nomeMes.toUpperCase())}/${ano}</div>
         <div style="width:40px;"></div>
     </div>
-    <div class="info-geracao">${escapeHTML(EMPRESA_INFO.razaoSocial)} — Nº Total de Funcionários: ${totalFuncionarios}</div>
+    <div class="info-geracao">${escapeHTML(EMPRESA_INFO.razaoSocial)} — Efetivo Próprio COP: ${totalFuncionarios}</div>
     <table>
         <thead><tr>
             <th>TEMAS</th><th>Data</th><th>DDS, PALESTRAS E TREINAMENTOS</th>
             <th>CARGA HORÁRIA MÍNIMA (h)</th><th>TURMAS OU MÓDULOS</th>
-            <th>Nº DE FUNCIONÁRIOS TREINADOS</th><th>Nº TOTAL DE FUNCIONÁRIOS</th><th>%</th>
+            <th>Nº DE FUNCIONÁRIOS TREINADOS</th><th>EFETIVO PRÓPRIO COP</th><th>%</th>
         </tr></thead>
         <tbody>${linhasHtml}</tbody>
     </table>

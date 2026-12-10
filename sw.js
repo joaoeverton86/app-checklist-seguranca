@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cache-v222';
+const CACHE_NAME = 'cache-v223';
 const SHELL_URLS = [
     './',
     './index.html',
@@ -62,6 +62,13 @@ self.addEventListener('fetch', event => {
     // API do Supabase é dinâmica (PostgREST / Auth). A camada cliente de dados (IndexedDB / sync_queue)
     // assume o controle total offline.
     if (url.hostname.endsWith('.supabase.co')) {
+        return;
+    }
+
+    // APIs do painel (Acervo/Drive, anexos, pastas) mudam o resultado pela query.
+    // O cache abaixo usa ignoreSearch e devolveria sempre a primeira listagem — a raiz —
+    // enquanto o breadcrumb do painel avançava para outra pasta.
+    if (url.pathname.startsWith('/api/')) {
         return;
     }
 

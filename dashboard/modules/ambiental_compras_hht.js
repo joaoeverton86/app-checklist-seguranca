@@ -121,6 +121,9 @@ async function carregarPastaAcervoDrive(pastaId, appendMode) {
     if (!appendMode) {
         acervoDriveItens = [];
         acervoDriveNextPageToken = null;
+        acervoDriveTermoBusca = '';
+        const inpBusca = document.getElementById('acervoDriveBuscaInput');
+        if (inpBusca) inpBusca.value = '';
         listaEl.innerHTML = '<div class="db-list-empty" style="padding:24px; text-align:center;"><i class="fas fa-spinner fa-spin" style="margin-right:8px; color:#0284c7;"></i> Carregando arquivos do Google Drive...</div>';
         if (carregarMaisWrap) carregarMaisWrap.style.display = 'none';
     }
@@ -131,6 +134,9 @@ async function carregarPastaAcervoDrive(pastaId, appendMode) {
         const resp = await fetchApiAnexos(`/api/anexos-drive-listar?${params.toString()}`);
         const dados = await resp.json();
         if (!resp.ok) throw new Error(dados.erro || `HTTP ${resp.status}`);
+        if (pastaId && dados.pastaId && dados.pastaId !== pastaId) {
+            throw new Error('A lista recebida não é desta pasta. Atualize o painel para descartar o cache antigo do aplicativo de campo.');
+        }
 
         const itensTratados = (dados.itens || []).map(item => {
             const ehPasta = item.mimeType === 'application/vnd.google-apps.folder';

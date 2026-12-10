@@ -19,6 +19,7 @@ const testes = [
     'dashboard/tests/aso_alerta_click_pendencia.test.cjs',
     'dashboard/tests/frentes_efetivo_ddsma.test.cjs',
     'dashboard/tests/pdf_efetivo_recortes.test.cjs',
+    'dashboard/tests/troca_funcao_catalogo.test.cjs',
     'dashboard/tests/certificado_conteudo_obrigatorio.test.cjs',
     'dashboard/tests/os_layout_pagina.test.cjs',
     'dashboard/tests/frentes_exclusao.test.cjs',

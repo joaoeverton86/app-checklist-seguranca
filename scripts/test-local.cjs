@@ -45,7 +45,8 @@ const testes = [
     'dashboard/tests/apr_auditoria_biblioteca_impressao.test.cjs',
     'dashboard/tests/ata_cipa_layout.test.cjs',
     'dashboard/tests/extintores_pendencias_mes.test.cjs',
-    'dashboard/tests/acervo_drive_auth_sessao.test.cjs'
+    'dashboard/tests/acervo_drive_auth_sessao.test.cjs',
+    'dashboard/tests/sw_api_sem_cache.test.cjs'
 ];
 if (process.argv.includes('--list')) {
     console.log(testes.join('\n'));

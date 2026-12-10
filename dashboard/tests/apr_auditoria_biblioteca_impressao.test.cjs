@@ -11,7 +11,7 @@ const html = fs.readFileSync(path.join(painel, 'index.html'), 'utf8');
 
 // 1. Verificações estáticas em HTML e módulo
 assert.match(html, /modules\/apr_cipa\.js\?v=300\.2/, 'Cache-buster de apr_cipa.js deve estar em v=300.2');
-assert.match(html, /dashboard\.js\?v=303\.34/, 'Cache-buster de dashboard.js deve estar em v=303.34');
+assert.match(html, /dashboard\.js\?v=303\.35/, 'Cache-buster de dashboard.js deve estar em v=303.35');
 assert.match(html, /id="btnAuditarAprSst"/, 'Botão Auditar APR (SST) deve existir em dashboard/index.html');
 assert.match(html, /id="aprFormAuditoriaResultado"/, 'Container de diagnóstico da auditoria deve existir em dashboard/index.html');
 

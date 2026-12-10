@@ -6948,6 +6948,350 @@ async function excluirHistoricoTrocaFuncao(idHistorico, matricula) {
     }
 }
 
+// Catálogo oficial de funções: cargos[].funcao de ghe_catalogo (o mesmo texto comparado
+// com colaboradores_efetivo.funcao na Ordem de Serviço). A busca ignora acento e
+// maiúsculas; o valor gravado é sempre a grafia cadastrada.
+var trocaFuncaoIndiceAtivo = -1;
+var trocaFuncaoOpcoesVisiveis = [];
+var trocaFuncaoTotalFiltrado = 0;
+var TROCA_FUNCAO_LIMITE_LISTA = 40;
+
+function normalizarBuscaFuncaoTroca(s) {
+    return String(s || '')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function chaveBuscaFuncaoTroca(s) {
+    const base = normalizarBuscaFuncaoTroca(s);
+    if (typeof normalizarTextoCargoBasico === 'function') {
+        const extra = normalizarTextoCargoBasico(s);
+        if (extra && extra !== base) return base + ' ' + extra;
+    }
+    return base;
+}
+
+function montarCatalogoFuncoesTroca(catalogo) {
+    const mapa = new Map();
+    (Array.isArray(catalogo) ? catalogo : []).forEach(g => {
+        const cargos = Array.isArray(g && g.cargos) ? g.cargos : [];
+        cargos.forEach(c => {
+            const nome = String((c && c.funcao) || '').trim();
+            if (!nome) return;
+            if (!mapa.has(nome)) mapa.set(nome, { nome: nome, ocorrencias: [] });
+            const item = mapa.get(nome);
+            const ocorrencia = {
+                gheId: g && g.id != null ? String(g.id) : '',
+                gheNome: String((g && g.nome) || '').trim(),
+                cbo: String((c && c.cbo) || '').trim(),
+                cargo: String((c && c.cargo) || '').trim()
+            };
+            const repetida = item.ocorrencias.some(o =>
+                o.gheId === ocorrencia.gheId && o.cbo === ocorrencia.cbo && o.cargo === ocorrencia.cargo
+            );
+            if (!repetida) item.ocorrencias.push(ocorrencia);
+        });
+    });
+    return Array.from(mapa.values()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+
+function filtrarCatalogoFuncoesTroca(itens, termo) {
+    const q = chaveBuscaFuncaoTroca(termo);
+    const lista = Array.isArray(itens) ? itens : [];
+    if (!q) return lista.slice();
+    return lista.filter(item => {
+        const campos = [item.nome];
+        (item.ocorrencias || []).forEach(o => campos.push(o.gheId, o.gheNome, o.cbo, o.cargo));
+        return campos.some(campo => chaveBuscaFuncaoTroca(campo).indexOf(q) !== -1);
+    });
+}
+
+function sugerirVinculosFuncaoTroca(item, mapaSetorFuncao) {
+    const ocorrencias = (item && item.ocorrencias) || [];
+    const gheIds = [];
+    const cbos = [];
+    ocorrencias.forEach(o => {
+        if (o.gheId && gheIds.indexOf(o.gheId) === -1) gheIds.push(o.gheId);
+        if (o.cbo && cbos.indexOf(o.cbo) === -1) cbos.push(o.cbo);
+    });
+    const alvo = normalizarBuscaFuncaoTroca(item && item.nome);
+    const setores = [];
+    const mapa = mapaSetorFuncao && typeof mapaSetorFuncao === 'object' ? mapaSetorFuncao : {};
+    Object.keys(mapa).forEach(chave => {
+        const partes = String(chave).split('||');
+        if (partes.length < 2) return;
+        if (normalizarBuscaFuncaoTroca(partes[1]) !== alvo) return;
+        const setor = String(partes[0] || '').trim();
+        if (setor && setores.indexOf(setor) === -1) setores.push(setor);
+    });
+    return {
+        gheId: gheIds.length === 1 ? gheIds[0] : null,
+        gheIds: gheIds,
+        setor: setores.length === 1 ? setores[0] : null,
+        setores: setores,
+        cbo: cbos.length === 1 ? cbos[0] : null
+    };
+}
+
+function catalogoFuncoesTrocaAtual() {
+    return montarCatalogoFuncoesTroca(typeof allGheCatalogo === 'undefined' ? [] : allGheCatalogo);
+}
+
+function garantirCliqueForaFuncoesTroca() {
+    if (garantirCliqueForaFuncoesTroca.feito) return;
+    garantirCliqueForaFuncoesTroca.feito = true;
+    document.addEventListener('mousedown', function (ev) {
+        const caixa = document.getElementById('tfForm_funcaoCaixa');
+        if (!caixa || caixa.contains(ev.target)) return;
+        fecharListaFuncoesTroca();
+    });
+}
+
+function fecharListaFuncoesTroca() {
+    const lista = document.getElementById('tfForm_funcaoLista');
+    const busca = document.getElementById('tfForm_funcaoBusca');
+    if (lista) lista.style.display = 'none';
+    if (busca) {
+        busca.setAttribute('aria-expanded', 'false');
+        busca.removeAttribute('aria-activedescendant');
+    }
+    trocaFuncaoIndiceAtivo = -1;
+}
+
+function resumirOcorrenciasFuncaoTroca(item) {
+    const ghes = [];
+    const cbos = [];
+    const cargos = [];
+    (item.ocorrencias || []).forEach(o => {
+        const rotuloGhe = 'GHE ' + (o.gheId || '—') + (o.gheNome ? ' — ' + o.gheNome : '');
+        if (ghes.indexOf(rotuloGhe) === -1) ghes.push(rotuloGhe);
+        if (o.cbo && cbos.indexOf(o.cbo) === -1) cbos.push(o.cbo);
+        if (o.cargo && o.cargo !== item.nome && cargos.indexOf(o.cargo) === -1) cargos.push(o.cargo);
+    });
+    const partes = [ghes.join('; ')];
+    if (cbos.length) partes.push('CBO ' + cbos.join(', '));
+    if (cargos.length) partes.push('Cargo: ' + cargos.join(', '));
+    return partes.filter(Boolean).join(' · ');
+}
+
+function renderListaFuncoesTroca(totalFiltrado) {
+    const lista = document.getElementById('tfForm_funcaoLista');
+    const busca = document.getElementById('tfForm_funcaoBusca');
+    if (!lista) return;
+    if (!trocaFuncaoOpcoesVisiveis.length) {
+        const totalCatalogo = catalogoFuncoesTrocaAtual().length;
+        const msg = totalCatalogo === 0
+            ? 'Nenhuma função cadastrada nos cargos do catálogo de GHE. Use Criar nova função.'
+            : 'Nenhuma função cadastrada corresponde a essa busca. Use Criar nova função.';
+        lista.innerHTML = '<div style="padding:10px 12px; font-size:12px; color:var(--text-light);">' + escapeHTML(msg) + '</div>';
+        if (busca) busca.removeAttribute('aria-activedescendant');
+        return;
+    }
+    const avisoLimite = totalFiltrado > trocaFuncaoOpcoesVisiveis.length
+        ? '<div style="padding:6px 12px; font-size:11px; color:var(--text-light); background:var(--bg);">Mostrando ' + trocaFuncaoOpcoesVisiveis.length + ' de ' + totalFiltrado + '. Continue digitando para filtrar.</div>'
+        : '';
+    lista.innerHTML = trocaFuncaoOpcoesVisiveis.map((item, indice) => {
+        const ativo = indice === trocaFuncaoIndiceAtivo;
+        const estilo = ativo ? 'background:rgba(37,99,235,0.12);' : 'background:transparent;';
+        return '<button type="button" role="option" id="tfFuncaoOpt-' + indice + '" aria-selected="' + (ativo ? 'true' : 'false') + '" data-funcao="' + escapeHTML(item.nome) + '" onmousedown="event.preventDefault()" onclick="selecionarFuncaoTroca(this.getAttribute(\'data-funcao\'))" style="display:block; width:100%; text-align:left; border:none; border-bottom:1px solid var(--border); ' + estilo + ' padding:8px 10px; cursor:pointer; font:inherit; color:var(--text);">' +
+            '<div style="font-weight:700; font-size:12.5px;">' + escapeHTML(item.nome) + '</div>' +
+            '<div style="font-size:11px; color:var(--text-light); margin-top:2px;">' + escapeHTML(resumirOcorrenciasFuncaoTroca(item)) + '</div>' +
+            '</button>';
+    }).join('') + avisoLimite;
+    if (busca && trocaFuncaoIndiceAtivo >= 0) busca.setAttribute('aria-activedescendant', 'tfFuncaoOpt-' + trocaFuncaoIndiceAtivo);
+}
+
+function filtrarFuncoesTrocaFuncao() {
+    garantirCliqueForaFuncoesTroca();
+    const buscaEl = document.getElementById('tfForm_funcaoBusca');
+    const hidden = document.getElementById('tfForm_funcao');
+    const lista = document.getElementById('tfForm_funcaoLista');
+    if (!buscaEl || !hidden || !lista) return;
+    if (hidden.value && buscaEl.value !== hidden.value) hidden.value = '';
+    const filtradas = filtrarCatalogoFuncoesTroca(catalogoFuncoesTrocaAtual(), buscaEl.value);
+    trocaFuncaoTotalFiltrado = filtradas.length;
+    trocaFuncaoOpcoesVisiveis = filtradas.slice(0, TROCA_FUNCAO_LIMITE_LISTA);
+    trocaFuncaoIndiceAtivo = trocaFuncaoOpcoesVisiveis.length ? 0 : -1;
+    renderListaFuncoesTroca(trocaFuncaoTotalFiltrado);
+    lista.style.display = 'block';
+    buscaEl.setAttribute('aria-expanded', 'true');
+}
+
+function moverIndiceFuncaoTroca(delta) {
+    if (!trocaFuncaoOpcoesVisiveis.length) return;
+    const max = trocaFuncaoOpcoesVisiveis.length - 1;
+    const proximo = trocaFuncaoIndiceAtivo < 0 ? 0 : trocaFuncaoIndiceAtivo + delta;
+    trocaFuncaoIndiceAtivo = Math.max(0, Math.min(max, proximo));
+    renderListaFuncoesTroca(trocaFuncaoTotalFiltrado || trocaFuncaoOpcoesVisiveis.length);
+    const ativo = document.getElementById('tfFuncaoOpt-' + trocaFuncaoIndiceAtivo);
+    if (ativo && typeof ativo.scrollIntoView === 'function') ativo.scrollIntoView({ block: 'nearest' });
+}
+
+function aoTeclarBuscaFuncaoTroca(ev) {
+    const lista = document.getElementById('tfForm_funcaoLista');
+    const aberta = lista && lista.style.display !== 'none';
+    if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        if (!aberta) filtrarFuncoesTrocaFuncao();
+        else moverIndiceFuncaoTroca(1);
+    } else if (ev.key === 'ArrowUp') {
+        if (!aberta) return;
+        ev.preventDefault();
+        moverIndiceFuncaoTroca(-1);
+    } else if (ev.key === 'Enter') {
+        if (aberta && trocaFuncaoIndiceAtivo >= 0 && trocaFuncaoOpcoesVisiveis[trocaFuncaoIndiceAtivo]) {
+            ev.preventDefault();
+            selecionarFuncaoTroca(trocaFuncaoOpcoesVisiveis[trocaFuncaoIndiceAtivo].nome);
+        }
+    } else if (ev.key === 'Escape') {
+        fecharListaFuncoesTroca();
+    }
+}
+
+function aplicarVinculoFuncaoTroca(vinculo) {
+    const partes = [];
+    if (vinculo.gheId) {
+        const gheEl = document.getElementById('tfForm_ghe');
+        if (gheEl) {
+            const atualNorm = typeof normalizarGhe === 'function' ? normalizarGhe(gheEl.value) : gheEl.value.trim();
+            const novoNorm = typeof normalizarGhe === 'function' ? normalizarGhe(vinculo.gheId) : vinculo.gheId;
+            if (atualNorm !== novoNorm) gheEl.value = vinculo.gheId;
+        }
+        partes.push('GHE ' + vinculo.gheId + ' associado no catálogo');
+    } else if (vinculo.gheIds.length > 1) {
+        partes.push('Função em mais de um GHE (' + vinculo.gheIds.join(', ') + '). Confira o Novo GHE');
+    }
+    if (vinculo.setor) {
+        const setorEl = document.getElementById('tfForm_setor');
+        const atual = setorEl ? setorEl.value.trim() : '';
+        if (setorEl && !atual) setorEl.value = vinculo.setor;
+        if (!atual || normalizarBuscaFuncaoTroca(atual) === normalizarBuscaFuncaoTroca(vinculo.setor)) {
+            partes.push('setor ' + vinculo.setor + ' associado');
+        } else {
+            partes.push('setor associado: ' + vinculo.setor + ' (o setor digitado foi mantido)');
+        }
+    } else if (vinculo.setores.length > 1) {
+        partes.push('há mais de um setor associado; o setor atual foi mantido');
+    }
+    if (vinculo.cbo) partes.push('CBO ' + vinculo.cbo);
+    return partes.join(' · ');
+}
+
+function selecionarFuncaoTroca(nomeExato) {
+    const nome = String(nomeExato || '');
+    const item = catalogoFuncoesTrocaAtual().find(f => f.nome === nome);
+    if (!item) return;
+    const hidden = document.getElementById('tfForm_funcao');
+    const busca = document.getElementById('tfForm_funcaoBusca');
+    if (hidden) hidden.value = item.nome;
+    if (busca) busca.value = item.nome;
+    const mapa = typeof PCMSO_SETOR_FUNCAO_GHE === 'undefined' ? {} : PCMSO_SETOR_FUNCAO_GHE;
+    const hint = document.getElementById('tfForm_funcaoHint');
+    if (hint) hint.textContent = aplicarVinculoFuncaoTroca(sugerirVinculosFuncaoTroca(item, mapa));
+    fecharListaFuncoesTroca();
+    if (typeof atualizarPreviewTrocaFuncao === 'function') atualizarPreviewTrocaFuncao();
+}
+
+function aoSairBuscaFuncaoTroca() {
+    setTimeout(function () {
+        const caixa = document.getElementById('tfForm_funcaoCaixa');
+        const ativo = document.activeElement;
+        if (caixa && ativo && caixa.contains(ativo)) return;
+        const buscaEl = document.getElementById('tfForm_funcaoBusca');
+        const hidden = document.getElementById('tfForm_funcao');
+        if (!buscaEl || !hidden) return;
+        const busca = buscaEl.value.trim();
+        if (hidden.value && busca === hidden.value) {
+            fecharListaFuncoesTroca();
+            return;
+        }
+        const alvo = normalizarBuscaFuncaoTroca(busca);
+        const iguais = alvo
+            ? catalogoFuncoesTrocaAtual().filter(f => normalizarBuscaFuncaoTroca(f.nome) === alvo)
+            : [];
+        if (iguais.length === 1) {
+            selecionarFuncaoTroca(iguais[0].nome);
+            return;
+        }
+        if (hidden.value) {
+            hidden.value = '';
+            if (typeof atualizarPreviewTrocaFuncao === 'function') atualizarPreviewTrocaFuncao();
+        }
+        fecharListaFuncoesTroca();
+        const hint = document.getElementById('tfForm_funcaoHint');
+        if (hint && busca) {
+            hint.textContent = iguais.length > 1
+                ? 'Há mais de uma função parecida. Escolha a grafia cadastrada na lista.'
+                : 'Essa função não está cadastrada. Escolha uma da lista ou use Criar nova função.';
+        }
+    }, 180);
+}
+
+function acharGheCatalogoPorTexto(texto) {
+    const bruto = String(texto || '').trim();
+    if (!bruto || typeof allGheCatalogo === 'undefined' || !Array.isArray(allGheCatalogo)) return null;
+    const norm = typeof normalizarGhe === 'function' ? normalizarGhe(bruto) : bruto;
+    const semPrefixo = bruto.replace(/^ghe\s*/i, '').replace(/^g/i, '');
+    const normNum = typeof normalizarGhe === 'function' ? normalizarGhe(semPrefixo) : semPrefixo;
+    return allGheCatalogo.find(g => {
+        const id = String(g.id);
+        const idNorm = typeof normalizarGhe === 'function' ? normalizarGhe(id) : id;
+        return id === bruto || id === norm || idNorm === norm || idNorm === normNum || id === normNum;
+    }) || null;
+}
+
+function irParaCadastroNovaFuncaoTroca() {
+    const gheDigitado = document.getElementById('tfForm_ghe') ? document.getElementById('tfForm_ghe').value : '';
+    const colab = (typeof allEfetivo === 'undefined' ? [] : allEfetivo).find(e => e.id === trocaFuncaoMatriculaAtual);
+    const gheAlvo = acharGheCatalogoPorTexto(gheDigitado) || acharGheCatalogoPorTexto(colab && colab.ghe);
+    const termo = document.getElementById('tfForm_funcaoBusca') ? document.getElementById('tfForm_funcaoBusca').value.trim() : '';
+    const selecionada = document.getElementById('tfForm_funcao') ? document.getElementById('tfForm_funcao').value.trim() : '';
+    if (!selecionada && termo) {
+        const alvo = normalizarBuscaFuncaoTroca(termo);
+        const iguais = catalogoFuncoesTrocaAtual().filter(f => normalizarBuscaFuncaoTroca(f.nome) === alvo);
+        if (iguais.length === 1) {
+            selecionarFuncaoTroca(iguais[0].nome);
+            const hint = document.getElementById('tfForm_funcaoHint');
+            if (hint && hint.textContent.indexOf('já está cadastrada') === -1) {
+                hint.textContent = (hint.textContent ? hint.textContent + ' · ' : '') + 'Essa grafia já está cadastrada e foi selecionada.';
+            }
+            return;
+        }
+        if (iguais.length > 1) {
+            filtrarFuncoesTrocaFuncao();
+            const hint = document.getElementById('tfForm_funcaoHint');
+            if (hint) hint.textContent = 'Há mais de uma função parecida. Escolha a grafia cadastrada na lista.';
+            return;
+        }
+    }
+    const prefill = !selecionada ? termo : '';
+    fecharListaFuncoesTroca();
+    const pagina = document.getElementById('page-efetivo');
+    if (pagina && !pagina.classList.contains('active') && typeof showDbPage === 'function') showDbPage('efetivo');
+    if (typeof showEfetivoSubtab === 'function') showEfetivoSubtab('ghe');
+    if (!gheAlvo) {
+        const resumo = document.getElementById('gheResumo');
+        if (resumo) resumo.textContent = 'Escolha o GHE e use "+ Adicionar cargo" para cadastrar a nova função. Depois volte em Colaboradores para concluir a troca.';
+        return;
+    }
+    if (typeof abrirGerenciarGhe === 'function') abrirGerenciarGhe(gheAlvo.id);
+    if (typeof adicionarCargoGhe === 'function') adicionarCargoGhe();
+    if (prefill && typeof gheCargoExpandidoIdx === 'number' && gheCargoExpandidoIdx >= 0) {
+        const campoFuncao = document.getElementById('gheCargoFuncao-' + gheCargoExpandidoIdx);
+        const campoCargo = document.getElementById('gheCargoCargo-' + gheCargoExpandidoIdx);
+        if (campoFuncao && !campoFuncao.value) campoFuncao.value = prefill;
+        if (campoCargo && !campoCargo.value) campoCargo.value = prefill;
+    }
+    const status = document.getElementById('gheGerenciarStatus');
+    if (status) {
+        status.textContent = prefill
+            ? 'Preencha e salve a função "' + prefill + '" neste GHE. Depois volte em Colaboradores para concluir a troca.'
+            : 'Cadastre a função em "+ Adicionar cargo" e salve. Depois volte em Colaboradores para concluir a troca.';
+    }
+}
+
 function abrirTrocaFuncao(matricula) {
     const colab = allEfetivo.find(e => e.id === matricula);
     if (!colab) return;
@@ -6967,6 +7311,11 @@ function abrirTrocaFuncao(matricula) {
     document.getElementById('tfForm_data').value = new Date().toISOString().slice(0, 10);
     document.getElementById('tfForm_setor').value = colab.setor || '';
     document.getElementById('tfForm_funcao').value = '';
+    const buscaFuncao = document.getElementById('tfForm_funcaoBusca');
+    if (buscaFuncao) buscaFuncao.value = '';
+    const hintFuncao = document.getElementById('tfForm_funcaoHint');
+    if (hintFuncao) hintFuncao.textContent = '';
+    fecharListaFuncoesTroca();
     document.getElementById('tfForm_ghe').value = colab.ghe || '';
     document.getElementById('tfForm_examesObs').value = '';
     document.getElementById('tfForm_examesObs').dataset.editadoManualmente = '';
@@ -7040,7 +7389,15 @@ async function confirmarTrocaFuncao() {
     const motivo = document.getElementById('tfForm_motivo').value.trim();
 
     if (!data || !setorNovo || !funcaoNovo || !gheNovo) {
-        statusEl.textContent = '❌ Preencha data, setor, função e GHE novos.';
+        const buscaFuncao = document.getElementById('tfForm_funcaoBusca');
+        const textoBusca = buscaFuncao ? buscaFuncao.value.trim() : '';
+        if (!funcaoNovo && textoBusca) {
+            statusEl.textContent = '❌ Selecione a função na lista. O texto digitado não substitui o nome cadastrado.';
+        } else if (!funcaoNovo) {
+            statusEl.textContent = '❌ Selecione a nova função na lista cadastrada.';
+        } else {
+            statusEl.textContent = '❌ Preencha data, setor, função e GHE novos.';
+        }
         statusEl.style.color = 'var(--danger)';
         return;
     }

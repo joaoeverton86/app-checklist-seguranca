@@ -41,7 +41,12 @@
 
     function calendarioValido(c) {
         if (!c) return null;
-        if (!c.ano || c.mes < 1 || c.mes > 12 || c.dia < 1 || c.dia > 31) return null;
+        if (!c.ano || c.mes < 1 || c.mes > 12 || c.dia < 1) return null;
+        // Dia real do mês (revisão Codex, B4): 31/02 ou 31/04 não são datas
+        // válidas e não podem contar em nenhuma competência.
+        var bissexto = (c.ano % 4 === 0 && c.ano % 100 !== 0) || c.ano % 400 === 0;
+        var diasNoMes = [31, bissexto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][c.mes - 1];
+        if (c.dia > diasNoMes) return null;
         return c;
     }
 
@@ -81,6 +86,15 @@
 
         // Instante (T, Z ou offset). O dia civil é o de America/Sao_Paulo, não o de UTC.
         if (/[tT]/.test(str) || /[zZ]$/.test(str) || /[+-]\d{2}:?\d{2}$/.test(str)) {
+            // A parte YYYY-MM-DD precisa ser uma data real do calendário antes
+            // de virar instante: 2026-02-31T03:00:00Z não pode rolar para março
+            // (revisão Codex, B4).
+            var parteData = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (parteData && !calendarioValido({
+                ano: parseInt(parteData[1], 10),
+                mes: parseInt(parteData[2], 10),
+                dia: parseInt(parteData[3], 10)
+            })) return null;
             var instante = new Date(str);
             if (isNaN(instante.getTime())) return null;
             return calendarioValido(calendarioAmericaSaoPaulo(instante));

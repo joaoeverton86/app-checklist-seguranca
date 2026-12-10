@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.35';
+var VERSAO_PAINEL = 'v303.36';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -175,13 +175,13 @@ var REFRESH_INTERVAL_MS = 30 * 60 * 1000; // 30 minutos (reduz consumo de Egress
 // padrão - sem isso, o relatório de treinamentos (13 mil+ linhas de histórico) mostrava
 // só a primeira página em silêncio, sem erro nenhum (achado testando com a planilha real).
 // Pra tabelas com poucas linhas isso não muda nada (uma página só, mesmo custo de antes).
-async function supabaseFetch(table, query = '') {
+async function supabaseFetch(table, query = '', token = null) {
     const PAGE_SIZE = 1000;
     let allRows = [];
     let offset = 0;
     let total = null; // conhecido a partir da 1ª página, local a esta chamada (nunca
     // compartilhado entre fetches em paralelo - ver comentário do Prefer abaixo)
-    const authToken = await authTokenDashboard();
+    const authToken = token || await authTokenDashboard();
 
     while (true) {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}${query}`, {
@@ -1613,11 +1613,16 @@ function ajustarAlturaBarrasHorizontais(canvasId, labels) {
 
 // Portado de app.js (parseLocalDate) - mesma lógica de parsing tolerante a
 // formato ISO/BR, pra bater exatamente com o que o app de campo já mostra.
-function parseLocalDate(dateStr) {
-    if (!dateStr) return new Date();
+// parseLocalDateBase devolve null para data ausente/inválida; parseLocalDate
+// mantém o comportamento legado (cai em "hoje") porque centenas de chamadas em
+// módulos antigos esperam sempre um Date. Os cálculos de período do painel de
+// checklists usam parseLocalDateEstrita para NÃO transformar um checklist sem
+// data em checklist de hoje (achado da revisão de 10/12/2026, item B4).
+function parseLocalDateBase(dateStr) {
+    if (!dateStr) return null;
     if (typeof dateStr !== 'string') {
         const d = new Date(dateStr);
-        return isNaN(d.getTime()) ? new Date() : d;
+        return isNaN(d.getTime()) ? null : d;
     }
     const str = dateStr.trim();
     // Isola data pura se vier com T ou hora para evitar regressão UTC -> Local
@@ -1650,7 +1655,39 @@ function parseLocalDate(dateStr) {
         }
     }
     const d = new Date(str);
-    return isNaN(d.getTime()) ? new Date() : d;
+    return isNaN(d.getTime()) ? null : d;
+}
+
+// Compatibilidade: usada em todo o painel. Data inválida vira "hoje" (legado).
+function parseLocalDate(dateStr) {
+    return parseLocalDateBase(dateStr) || new Date();
+}
+
+// Estrita: data inválida/ausente devolve null, para o chamador excluir o
+// registro do cálculo em vez de contá-lo como se fosse de hoje. Inclui o
+// roundtrip civil (parecer do Grok): data impossível como 2026-02-31 viraria
+// 03/03 no construtor Date e é rejeitada aqui — só neste parser, sem tocar
+// no comportamento legado de parseLocalDate.
+function parseLocalDateEstrita(dateStr) {
+    const d = parseLocalDateBase(dateStr);
+    if (!d) return null;
+    if (typeof dateStr === 'string') {
+        const limpa = dateStr.trim().split('T')[0].split(' ')[0];
+        let m = limpa.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+        if (m) {
+            return (d.getFullYear() === parseInt(m[1], 10) && d.getMonth() === parseInt(m[2], 10) - 1 && d.getDate() === parseInt(m[3], 10)) ? d : null;
+        }
+        m = limpa.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        if (m) {
+            return (d.getFullYear() === parseInt(m[3], 10) && d.getMonth() === parseInt(m[2], 10) - 1 && d.getDate() === parseInt(m[1], 10)) ? d : null;
+        }
+        // YYYY/MM/DD com barra: mesmo roundtrip (2026/02/31 também é rejeitado).
+        m = limpa.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+        if (m) {
+            return (d.getFullYear() === parseInt(m[1], 10) && d.getMonth() === parseInt(m[2], 10) - 1 && d.getDate() === parseInt(m[3], 10)) ? d : null;
+        }
+    }
+    return d;
 }
 
 // Portado de app.js (recalcularStatsChecklist) - recalcula sempre a partir do
@@ -1680,10 +1717,22 @@ function normalizarStatusChecklist(val, checklist) {
     const str = String(val || '').toLowerCase().trim();
     if (str.includes('interditad') || str.includes('interdicao') || str.includes('interdição')) return 'interditado';
     if (str.includes('restri')) return 'liberado_restricao';
+
+    // Checklist sem nenhum item avaliado NÃO é "liberado": é sem avaliação
+    // (achado da revisão de 10/12/2026, item B5). Interdição/restrição
+    // explícitas no texto acima continuam valendo mesmo sem itens.
+    let stats = null;
+    if (checklist) {
+        stats = recalcularStatsChecklist(checklist);
+        if (stats.total === 0) return 'sem_avaliacao';
+        // Só N/A avaliado = nenhum item efetivamente conforme/não conforme:
+        // também é sem avaliação, nunca "liberado" (revisão Codex, item B5).
+        if (stats.conformes === 0 && stats.naoConformes === 0) return 'sem_avaliacao';
+    }
+
     if (str.includes('liberad') || str.includes('conforme') || str.includes('ok')) return 'liberado';
 
-    if (checklist) {
-        const stats = recalcularStatsChecklist(checklist);
+    if (checklist && stats) {
         if (stats.naoConformes > 0) {
             const hasHighRiskNC = checklist.items && Object.entries(checklist.items).some(([k, v]) =>
                 v && v.status === 'NC' && (k.includes('interdicao') || k.includes('freio') || k.includes('cinto'))
@@ -1714,6 +1763,9 @@ var refreshTimer = null;
 
 function getDateRange() {
     const now = new Date();
+    // Tolerância de +2 dias (item B6 da revisão de 10/12/2026): cobre checklist
+    // lançado no campo com relógio/fuso divergente e sincronização atrasada nos
+    // filtros "semana" e "todos". Nos filtros de mês o fim é o fim do mês civil.
     const fimAjustado = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 23, 59, 59, 999);
     if (reportFilter === 'semana') {
         const inicio = new Date(now);
@@ -1745,7 +1797,8 @@ function getDateRange() {
             fim: new Date(civil.ano, civil.mes, 0, 23, 59, 59, 999)
         };
     }
-    return { inicio: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0), fim: fimAjustado };
+    // Fallback sem checklist-pendencias.js: fim do mês civil (não +2 dias).
+    return { inicio: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0), fim: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999) };
 }
 
 // Mês corrente ou mês escolhido: competência civil em America/Sao_Paulo,
@@ -1760,8 +1813,12 @@ function checklistsNoPeriodoSelecionado(checklists) {
     }
     const { inicio, fim } = getDateRange();
     return (checklists || []).filter(c => {
-        const d = parseLocalDate(c && c.date);
-        return d >= inicio && d <= fim;
+        // Estrita: checklist sem data válida fica fora do período (item B4),
+        // em vez de virar "hoje" pela tolerância legada do parseLocalDate.
+        const d = (typeof parseLocalDateEstrita === 'function')
+            ? parseLocalDateEstrita(c && c.date)
+            : parseLocalDate(c && c.date);
+        return !!d && d >= inicio && d <= fim;
     });
 }
 
@@ -1825,6 +1882,11 @@ function clearFilters() {
 
 async function loadData() {
     setStatus('Carregando dados...');
+    // Card de composição do efetivo (item B1, mesclado com a branch
+    // fix/visao-geral-cobertura-efetivo): busca só os totais, com sessão Auth
+    // real e cache separado por usuário — sem baixar a tabela inteira no boot.
+    // A função vive no módulo efetivo_ferias.js (carregado depois daqui).
+    void window.carregarCardComposicaoGeral?.();
     try {
         const [checklists, cadastros, extintores, inspecoes, relatos] = await Promise.all([
             supabaseFetch('checklists', '?select=*'),
@@ -1862,7 +1924,7 @@ function populateFilterOptions() {
 
     const selCategoria = document.getElementById('filterCategoria');
     const valCat = selCategoria.value;
-    const categorias = Array.from(new Set(ativos.map(c => c.categoria).filter(Boolean))).sort();
+    const categorias = Array.from(new Set(ativos.map(c => String(c.categoria || '').trim()).filter(Boolean))).sort();
     selCategoria.innerHTML = '<option value="">Todas as Categorias</option>' +
         categorias.map(catId => {
             let catName = catId;
@@ -1889,29 +1951,33 @@ function populateFilterOptions() {
 // ============================================
 
 function renderAll() {
-    const selectedCategoria = document.getElementById('filterCategoria').value;
-    const selectedEmpresa = document.getElementById('filterEmpresa').value;
+    // Espaços nas pontas não separam cadastro de filtro (revisão Codex, B12):
+    // a comparação é sempre sobre o valor aparado dos dois lados.
+    const aparar = (v) => String(v || '').trim();
+    const selectedCategoria = aparar(document.getElementById('filterCategoria').value);
+    const selectedEmpresa = aparar(document.getElementById('filterEmpresa').value);
 
     const equipamentosAtivos = allCadastros.filter(c => c.ativo !== false);
     const cadastroByPatr = {};
-    equipamentosAtivos.forEach(c => { if (c.patrimonio) cadastroByPatr[c.patrimonio.toUpperCase()] = c; });
+    equipamentosAtivos.forEach(c => { if (c.patrimonio) cadastroByPatr[aparar(c.patrimonio).toUpperCase()] = c; });
 
     let filteredEquips = [...equipamentosAtivos];
-    if (selectedCategoria) filteredEquips = filteredEquips.filter(e => e.categoria === selectedCategoria);
-    if (selectedEmpresa) filteredEquips = filteredEquips.filter(e => (e.empresa || '') === selectedEmpresa);
+    if (selectedCategoria) filteredEquips = filteredEquips.filter(e => aparar(e.categoria) === selectedCategoria);
+    if (selectedEmpresa) filteredEquips = filteredEquips.filter(e => aparar(e.empresa) === selectedEmpresa);
 
     function filterChecklistArray(arr) {
         let result = arr;
+        const cadDoChecklist = (c) => (c && c.patrimonio) ? cadastroByPatr[aparar(c.patrimonio).toUpperCase()] : null;
         if (selectedCategoria) {
             result = result.filter(c => {
-                const cad = c.patrimonio ? cadastroByPatr[c.patrimonio.toUpperCase()] : null;
-                return cad && cad.categoria === selectedCategoria;
+                const cad = cadDoChecklist(c);
+                return cad && aparar(cad.categoria) === selectedCategoria;
             });
         }
         if (selectedEmpresa) {
             result = result.filter(c => {
-                const cad = c.patrimonio ? cadastroByPatr[c.patrimonio.toUpperCase()] : null;
-                return cad ? (cad.empresa || '') === selectedEmpresa : (c.empresa || '') === selectedEmpresa;
+                const cad = cadDoChecklist(c);
+                return cad ? aparar(cad.empresa) === selectedEmpresa : aparar(c && c.empresa) === selectedEmpresa;
             });
         }
         return result;
@@ -1919,6 +1985,22 @@ function renderAll() {
 
     let checklistsPeriodo = checklistsNoPeriodoSelecionado(allChecklists);
     checklistsPeriodo = filterChecklistArray(checklistsPeriodo);
+
+    // Saneamento (item B4): checklists sem data válida ficam fora de todos os
+    // cálculos de período; o aviso e a lista do snapshot apontam onde estão.
+    const checklistsSemData = (typeof parseLocalDateEstrita === 'function')
+        ? filterChecklistArray((allChecklists || []).filter(c => !parseLocalDateEstrita(c && c.date)))
+        : [];
+    const avisoSemData = document.getElementById('checklistSemDataAviso');
+    if (avisoSemData) {
+        if (checklistsSemData.length > 0) {
+            avisoSemData.textContent = '⚠️ ' + checklistsSemData.length + ' checklist(s) sem data válida foram excluídos dos cálculos de período (saneamento pelo patrimônio).';
+            avisoSemData.style.display = 'block';
+        } else {
+            avisoSemData.textContent = '';
+            avisoSemData.style.display = 'none';
+        }
+    }
 
     renderTituloPeriodo();
     renderBannerCorDoMes();
@@ -1939,6 +2021,14 @@ function renderAll() {
                 titulo: 'Equipamentos Pendentes no Período',
                 colunas: ['Patrimônio', 'Nome', 'Categoria', 'Empresa'],
                 linhas: kpiData.listaPendentes
+            },
+            listaSemData: {
+                titulo: 'Checklists sem Data Válida (Saneamento)',
+                colunas: ['Patrimônio', 'Equipamento', 'Empresa', 'Data (bruta)'],
+                linhas: checklistsSemData.map(c => [
+                    (c && c.patrimonio) || '—', (c && c.equipment && c.equipment.name) || (c && c.nome) || '—',
+                    (c && c.empresa) || '—', String((c && c.date) || '—')
+                ])
             }
         }
     };
@@ -1972,27 +2062,84 @@ function renderTituloPeriodo() {
 }
 
 function renderKPIs(filteredEquips, checklistsPeriodo) {
-    const patrimoniosVerificados = new Set(checklistsPeriodo.map(c => c.patrimonio));
-    const pendentes = filteredEquips.filter(e => !patrimoniosVerificados.has(e.patrimonio));
-    const realizados = filteredEquips.filter(e => patrimoniosVerificados.has(e.patrimonio));
+    // Patrimônio normalizado (item B12): caixa/espaço não separam mais o
+    // checklist do cadastro, e patrimônio vazio nunca casa com patrimônio
+    // vazio — equipamento sem patrimônio fica pendente, como deve ser.
+    const chavePatrimonio = (v) => String(v || '').trim().toUpperCase();
+    const patrimoniosVerificados = new Set((checklistsPeriodo || []).map(c => chavePatrimonio(c && c.patrimonio)).filter(Boolean));
+    const pendentes = filteredEquips.filter(e => !patrimoniosVerificados.has(chavePatrimonio(e && e.patrimonio)));
+    const realizados = filteredEquips.filter(e => {
+        const chave = chavePatrimonio(e && e.patrimonio);
+        return !!chave && patrimoniosVerificados.has(chave);
+    });
+    // Cobertura (item B2): % dos equipamentos ativos que tiveram checklist.
+    const pctCobertura = filteredEquips.length > 0 ? Math.round((realizados.length / filteredEquips.length) * 100) : 0;
 
-    const statusCounts = { interditado: 0, liberado_restricao: 0, liberado: 0 };
-    let totalC = 0, totalNC = 0, totalNA = 0;
-    checklistsPeriodo.forEach(c => {
-        const stats = recalcularStatsChecklist(c);
-        totalC += stats.conformes; totalNC += stats.naoConformes; totalNA += stats.na;
-        const st = normalizarStatusChecklist(c.status_checklist, c);
+    // Status por EQUIPAMENTO (item B5): vale o checklist mais recente de cada
+    // equipamento do cadastro filtrado no período — equipamento com 2
+    // checklists conta 1 vez, igual a "Realizados". Patrimônios fora do
+    // cadastro filtrado não entram na conta de status (revisão Codex).
+    const chavesRealizados = new Set(realizados.map(e => chavePatrimonio(e && e.patrimonio)));
+    const tsOrdenacao = (c) => {
+        const bruta = c && c.date;
+        // Preserva a hora quando a data a traz (ISO com T/hora): dois
+        // checklists no mesmo dia se ordenam pelo horário real, não pela
+        // ordem em que vieram na lista (revisão Codex, B5).
+        if (typeof bruta === 'string' && /[tT ]\d{1,2}:/.test(bruta)) {
+            const t = new Date(bruta).getTime();
+            if (!isNaN(t)) return t;
+        }
+        const d = (typeof parseLocalDateEstrita === 'function')
+            ? parseLocalDateEstrita(bruta)
+            : parseLocalDate(bruta);
+        return d ? d.getTime() : -Infinity;
+    };
+    const tsCriacao = (c) => {
+        const t = c && c.created_at ? new Date(c.created_at).getTime() : NaN;
+        return isNaN(t) ? -Infinity : t;
+    };
+    const ultimoPorEquipamento = new Map();
+    (checklistsPeriodo || []).forEach((c, idx) => {
+        const chave = chavePatrimonio(c && c.patrimonio) || ('__sem_patrimonio_' + idx);
+        if (!chavesRealizados.has(chave)) return;
+        const ts = tsOrdenacao(c);
+        const tsC = tsCriacao(c);
+        const atual = ultimoPorEquipamento.get(chave);
+        if (!atual || ts > atual.ts || (ts === atual.ts && tsC >= atual.tsCriacao)) {
+            ultimoPorEquipamento.set(chave, { checklist: c, ts: ts, tsCriacao: tsC });
+        }
+    });
+    const statusCounts = { interditado: 0, liberado_restricao: 0, liberado: 0, sem_avaliacao: 0 };
+    ultimoPorEquipamento.forEach((item) => {
+        const st = normalizarStatusChecklist(item.checklist.status_checklist, item.checklist);
         if (statusCounts[st] !== undefined) statusCounts[st]++;
     });
 
-    const totalItens = totalC + totalNC + totalNA;
-    const pctConformidade = totalItens > 0 ? Math.round((totalC / totalItens) * 100) : 0;
+    let totalC = 0, totalNC = 0, totalNA = 0;
+    (checklistsPeriodo || []).forEach(c => {
+        const stats = recalcularStatsChecklist(c);
+        totalC += stats.conformes; totalNC += stats.naoConformes; totalNA += stats.na;
+    });
+
+    // Conformidade só sobre itens efetivamente avaliados (item B11): N/A sai
+    // do denominador e é mostrado separado, não derruba o percentual.
+    const itensAvaliados = totalC + totalNC;
+    const pctConformidade = itensAvaliados > 0 ? Math.round((totalC / itensAvaliados) * 100) : null;
 
     document.getElementById('kpiEquipamentos').textContent = filteredEquips.length;
-    document.getElementById('kpiConformidade').textContent = pctConformidade + '%';
+    const elConformidade = document.getElementById('kpiConformidade');
+    if (elConformidade) elConformidade.textContent = pctConformidade === null ? '—' : pctConformidade + '%';
+    const elNA = document.getElementById('kpiConformidadeNA');
+    if (elNA) elNA.textContent = totalNA > 0 ? ('N/A: ' + totalNA + ' item(ns) fora da conta') : '';
+    const elCobertura = document.getElementById('kpiCobertura');
+    if (elCobertura) elCobertura.textContent = pctCobertura + '%';
+    const elCoberturaBase = document.getElementById('kpiCoberturaBase');
+    if (elCoberturaBase) elCoberturaBase.textContent = realizados.length + '/' + filteredEquips.length + ' equipamentos verificados';
     document.getElementById('kpiInterditados').textContent = statusCounts.interditado;
     document.getElementById('kpiRestricao').textContent = statusCounts.liberado_restricao;
     document.getElementById('kpiLiberados').textContent = statusCounts.liberado;
+    const elSemAvaliacao = document.getElementById('kpiSemAvaliacao');
+    if (elSemAvaliacao) elSemAvaliacao.textContent = statusCounts.sem_avaliacao;
     document.getElementById('kpiPendentes').textContent = pendentes.length;
     document.getElementById('kpiRealizados').textContent = realizados.length;
     renderChecklistPendentesLista(pendentes);
@@ -2007,10 +2154,12 @@ function renderKPIs(filteredEquips, checklistsPeriodo) {
     return {
         kpis: [
             { key: 'equipamentos', label: 'Equipamentos Ativos', value: filteredEquips.length },
-            { key: 'conformidade', label: 'Conformidade (%)', value: pctConformidade + '%' },
-            { key: 'interditados', label: 'Interditados', value: statusCounts.interditado },
-            { key: 'restricao', label: 'Liberados c/ Restrição', value: statusCounts.liberado_restricao },
-            { key: 'liberados', label: 'Liberados', value: statusCounts.liberado },
+            { key: 'cobertura', label: 'Cobertura de Checklist (%)', value: pctCobertura + '%' },
+            { key: 'conformidade', label: 'Conformidade (itens inspecionados, %)', value: pctConformidade === null ? '—' : pctConformidade + '%' },
+            { key: 'interditados', label: 'Interditados (equipamentos)', value: statusCounts.interditado },
+            { key: 'restricao', label: 'Liberados c/ Restrição (equipamentos)', value: statusCounts.liberado_restricao },
+            { key: 'liberados', label: 'Liberados (equipamentos)', value: statusCounts.liberado },
+            { key: 'semAvaliacao', label: 'Sem Avaliação (equipamentos)', value: statusCounts.sem_avaliacao },
             { key: 'pendentes', label: 'Pendentes no Período', value: pendentes.length },
             { key: 'realizados', label: 'Realizados no Período', value: realizados.length }
         ],
@@ -2104,18 +2253,38 @@ function renderCharts(checklistsPeriodo, filterChecklistArray) {
     // Volume de checklists nos últimos 6 meses
     const meses = [], contagens = [];
     const now = new Date();
+    // Âncora dos 6 meses no mês civil de Brasília (revisão Codex, B4), não no
+    // fuso do navegador — mesma referência da chave de mês usada no filtro.
+    const civilNow = (typeof mesCivilAmericaSaoPaulo === 'function') ? mesCivilAmericaSaoPaulo(now) : null;
+    const anoRef = civilNow ? civilNow.ano : now.getFullYear();
+    const mesRef = civilNow ? civilNow.mes : now.getMonth() + 1;
     for (let i = 5; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        meses.push(d.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }));
+        const d = new Date(anoRef, mesRef - 1 - i, 1);
+        // Mês corrente ainda está em andamento: rotula para não parecer queda.
+        meses.push(d.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }) + (i === 0 ? ' (em andamento)' : ''));
         const ini = new Date(d.getFullYear(), d.getMonth(), 1);
-        const fimMes = new Date(d.getFullYear(), d.getMonth() + 1, 0);
-        let sublist = allChecklists.filter(c => { const dt = parseLocalDate(c.date); return dt >= ini && dt <= fimMes; });
+        // Fim do mês (item B3): parseLocalDate devolve meio-dia, então o fim
+        // antigo (dia 31 às 00:00) excluía os checklists do dia 31. Limite
+        // superior exclusivo (< dia 1 do mês seguinte), conforme parecer do
+        // Coordenador — mais seguro que 23:59:59,999.
+        const limiteSuperiorMes = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+        const chaveMes = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        let sublist = allChecklists.filter(c => {
+            // Mesma chave de mês civil de Brasília dos KPIs (revisão Codex, B4):
+            // sem isso, checklist na virada do dia cai num mês no gráfico e em
+            // outro no filtro mensal. O intervalo local fica como fallback.
+            if (typeof chaveMesDaDataChecklist === 'function') {
+                return chaveMesDaDataChecklist(c && c.date) === chaveMes;
+            }
+            const dt = (typeof parseLocalDateEstrita === 'function') ? parseLocalDateEstrita(c && c.date) : parseLocalDate(c && c.date);
+            return !!dt && dt >= ini && dt < limiteSuperiorMes;
+        });
         sublist = filterChecklistArray(sublist);
         contagens.push(sublist.length);
     }
     chartInstances.meses = new Chart(document.getElementById('chartPorMes'), {
         type: 'line',
-        data: { labels: meses, datasets: [{ label: 'Checklists', data: contagens, borderColor: colors.primary, backgroundColor: 'rgba(79,70,229,0.1)', fill: true, tension: 0.3, pointRadius: 5, pointBackgroundColor: colors.primary }] },
+        data: { labels: meses, datasets: [{ label: 'Checklists', data: contagens, borderColor: colors.primary, backgroundColor: 'rgba(79,70,229,0.1)', fill: true, tension: 0.3, pointRadius: 5, pointBackgroundColor: colors.primary, segment: { borderDash: (ctx) => (ctx.p0DataIndex === contagens.length - 2 ? [6, 6] : undefined) } }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
     });
 
@@ -2201,8 +2370,8 @@ function renderChecklistRelatorioChecklist() {
 }
 
 function marcarTodosRelatorioChecklist(valor) {
-    ['relChecklistChk_equipamentos', 'relChecklistChk_conformidade', 'relChecklistChk_interditados',
-     'relChecklistChk_restricao', 'relChecklistChk_liberados', 'relChecklistChk_pendentes',
+    ['relChecklistChk_equipamentos', 'relChecklistChk_cobertura', 'relChecklistChk_conformidade', 'relChecklistChk_interditados',
+     'relChecklistChk_restricao', 'relChecklistChk_liberados', 'relChecklistChk_semAvaliacao', 'relChecklistChk_pendentes',
      'relChecklistChk_realizados', 'relChecklistChk_graficoConformidade', 'relChecklistChk_graficoMeses',
      'relChecklistChk_graficoTipo', 'relChecklistChk_graficoItens', 'relChecklistChk_graficoEquip',
      'relChecklistChk_graficoEmpresa', 'relChecklistChk_listaPendentes'].forEach(id => {
@@ -2214,10 +2383,12 @@ function marcarTodosRelatorioChecklist(valor) {
 function lerSelecaoRelatorioChecklist() {
     return {
         equipamentos: document.getElementById('relChecklistChk_equipamentos').checked,
+        cobertura: document.getElementById('relChecklistChk_cobertura')?.checked || false,
         conformidade: document.getElementById('relChecklistChk_conformidade').checked,
         interditados: document.getElementById('relChecklistChk_interditados').checked,
         restricao: document.getElementById('relChecklistChk_restricao').checked,
         liberados: document.getElementById('relChecklistChk_liberados').checked,
+        semAvaliacao: document.getElementById('relChecklistChk_semAvaliacao')?.checked || false,
         pendentes: document.getElementById('relChecklistChk_pendentes').checked,
         realizados: document.getElementById('relChecklistChk_realizados').checked,
         graficoConformidade: document.getElementById('relChecklistChk_graficoConformidade').checked,
@@ -2861,8 +3032,8 @@ function renderHistoricoChecklists() {
     listaEl.innerHTML = listaExibida.map(c => {
         const stats = recalcularStatsChecklist(c);
         const st = normalizarStatusChecklist(c.status_checklist, c);
-        const cls = st === 'interditado' ? 'db-item-danger' : (st === 'liberado_restricao' ? 'db-item-warning' : '');
-        const statusLabel = st === 'interditado' ? '🔴 Interditado' : (st === 'liberado_restricao' ? '🟡 Liberado c/ Restrição' : '🟢 Liberado');
+        const cls = st === 'interditado' ? 'db-item-danger' : (st === 'liberado_restricao' ? 'db-item-warning' : (st === 'sem_avaliacao' ? 'db-item-muted' : ''));
+        const statusLabel = st === 'interditado' ? '🔴 Interditado' : (st === 'liberado_restricao' ? '🟡 Liberado c/ Restrição' : (st === 'sem_avaliacao' ? '⚪ Sem Avaliação' : '🟢 Liberado'));
         const expandido = historicoExpandido[c.id];
 
         let detalheHtml = '';
@@ -3261,6 +3432,9 @@ async function gerarPdfChecklistBlob(c) {
     } else if (stNorm === 'liberado_restricao') {
         stText = 'LIBERADO COM RESTRIÇÃO';
         stColor = [245, 158, 11];
+    } else if (stNorm === 'sem_avaliacao') {
+        stText = 'SEM AVALIAÇÃO';
+        stColor = [100, 116, 139];
     }
 
     doc.setFont(undefined, 'bold');

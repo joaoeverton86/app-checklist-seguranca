@@ -54,6 +54,8 @@ async function loadEfetivoData() {
         }
         renderEfetivoPanel();
         renderEfetivoResumo();
+        // Mantém o card da Visão Geral em dia mesmo sem abrir Terceiros (B1).
+        atualizarCardComposicaoGeral();
         filterEfetivoColaboradores(document.getElementById('efetivoSearchInput')?.value || '');
     } catch (err) {
         console.error('Erro ao carregar dados de efetivo:', err);
@@ -2274,7 +2276,40 @@ var valTerceirosFiltroSituacao = 'ativos';
 var valTerceirosFiltroTexto = '';
 var terceiroEditandoId = null;
 
-function colaboradorEhTerceiro(colab) {
+// Normalização única (item B8 da revisão de 10/12/2026): maiúsculas, sem
+// acento e com espaços colapsados — "PRÓPRIO", "próprio" e "Consórcio
+// Operador" são o mesmo valor para estas regras.
+function normalizarEmpresaVinculo(v) {
+    return String(v || '').toUpperCase().trim()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+}
+
+function ehEmpresaPropriaReconhecida(empNormalizada) {
+    const emp = empNormalizada || '';
+    // Só nomes exatos/oficiais do consórcio operador (revisão Codex, B8):
+    // nenhum prefixo livre promove a próprio — "CONSORCIO FORNECEDOR LTDA"
+    // ou "CONSORCIOXYZ" não são promovidos nos consumidores SMS/GHE/Efetivo.
+    return emp === 'COP' || emp === 'COPAR' || emp === 'PROPRIO' || emp === 'CONSORCIO'
+        || emp === 'CONSORCIO OPERADOR' || emp === 'COP RAMAL' || emp === 'COP RAMAL DO AGRESTE';
+}
+
+// Empresa efetiva do colaborador para a regra 4: campo direto quando existe
+// (registros em memória/importados) ou o metadado [EMPRESA:...] do os_obs —
+// onde o painel grava a empresa do terceiro (revisão Codex, B1). Sem ler o
+// os_obs, quem foi salvo só com EMPRESA caía como próprio.
+function empresaEfetivaDoColaborador(colab) {
+    if (!colab) return '';
+    const direta = String(colab.empresa || '').trim();
+    if (direta) return direta;
+    // Aceita [EMPRESA:...] isolado e EMPRESA:... depois do | do bloco
+    // combinado ([VINCULO:...|EMPRESA:ARTEC]) — revisão Codex, B1.
+    const m = String(colab.os_obs || '').match(/[\[\|]EMPRESA:([^\|\]]+)/i);
+    return (m && m[1]) ? m[1].trim() : '';
+}
+
+// Vínculo de terceiro EXPLÍCITO (regras 1–3): campo/marcador preenchido por
+// alguém no cadastro, não inferência por nome de empresa.
+function colaboradorVinculoTerceiroExplicito(colab) {
     if (!colab) return false;
     // 1. Marcação explícita no campo estabilidade
     const estab = String(colab.estabilidade || '').toUpperCase().trim();
@@ -2285,16 +2320,29 @@ function colaboradorEhTerceiro(colab) {
     if (obs.includes('[VINCULO:TERCEIRO') || obs.includes('[VINCULO:TERCEIRIZADO') || obs.includes('[VINCULO:PJ') || obs.includes('[VINCULO:PRESTADOR')) return true;
 
     // 3. Flags de objeto em memória
-    if (colab.tipo_vinculo && colab.tipo_vinculo !== 'PROPRIO' && colab.tipo_vinculo !== 'CLT') return true;
+    const tipoVinculo = normalizarEmpresaVinculo(colab.tipo_vinculo);
+    if (tipoVinculo && tipoVinculo !== 'PROPRIO' && tipoVinculo !== 'CLT') return true;
     if (colab.is_terceiro === true) return true;
 
-    // 4. Empresa externa preenchida
-    const emp = String(colab.empresa || '').trim().toUpperCase();
-    if (emp && emp !== 'COP' && emp !== 'CONSORCIO' && emp !== 'CONSÓRCIO' && emp !== 'PROPRIO' && emp !== 'PRÓPRIO') {
-        return true;
-    }
-
     return false;
+}
+
+function colaboradorEhTerceiro(colab) {
+    if (!colab) return false;
+    if (colaboradorVinculoTerceiroExplicito(colab)) return true;
+    // 4. Empresa preenchida e não reconhecida como própria. Decisão do João
+    // (10/12/2026): esse caso, sozinho, NÃO confirma terceiro — é "a
+    // classificar" (ver colaboradorVinculoAClassificar). A função continua
+    // retornando true aqui para não reclassificar ninguém em silêncio nas
+    // listas existentes; o card e o painel de Terceiros destacam o grupo.
+    const emp = normalizarEmpresaVinculo(empresaEfetivaDoColaborador(colab));
+    return !!emp && !ehEmpresaPropriaReconhecida(emp);
+}
+
+// Só está como "terceiro" pela regra 4 (empresa desconhecida), sem nenhum
+// marcador explícito: vínculo a classificar/conferir, não terceiro confirmado.
+function colaboradorVinculoAClassificar(colab) {
+    return !!colab && !colaboradorVinculoTerceiroExplicito(colab) && colaboradorEhTerceiro(colab);
 }
 
 function obterDadosVinculoTerceiro(colab) {
@@ -2322,7 +2370,7 @@ function obterDadosVinculoTerceiro(colab) {
         else if (v === 'TERCEIRIZADO' || v === 'TERCEIRO') modalidade = 'Terceirizado';
     }
 
-    const mEmpresa = obs.match(/\[EMPRESA:([^\|\]]+)/i);
+    const mEmpresa = obs.match(/[\[\|]EMPRESA:([^\|\]]+)/i);
     if (mEmpresa && mEmpresa[1] && mEmpresa[1].trim()) {
         empresa = mEmpresa[1].trim();
     }
@@ -2446,17 +2494,25 @@ function renderTabelaTerceiros() {
 
 function renderTerceirosPanel() {
     const todosTerceiros = (allEfetivo || []).filter(colaboradorEhTerceiro);
-    const ativos = todosTerceiros.filter(e => e.status === 'ATIVO' && !e.dt_demissao);
+    // "A classificar" (B8) continua visível na lista para conferência, mas
+    // NÃO soma nos contadores de terceiros confirmados do painel — mesma
+    // regra da Visão Geral (revisão Codex).
+    const ehAClassificar = (e) => typeof colaboradorVinculoAClassificar === 'function' && colaboradorVinculoAClassificar(e);
+    const ativos = todosTerceiros.filter(e => e.status === 'ATIVO' && !e.dt_demissao && !ehAClassificar(e));
     const empresasSet = new Set();
+    const empresasConfirmadas = new Set();
     let countPj = 0;
     let countTerceirizados = 0;
 
     todosTerceiros.forEach(e => {
         const v = obterDadosVinculoTerceiro(e);
         if (v.empresa) empresasSet.add(v.empresa);
+        if (ehAClassificar(e)) return;
+        if (v.empresa) empresasConfirmadas.add(v.empresa);
         if (v.modalidade.includes('PJ')) countPj++;
         else countTerceirizados++;
     });
+    const totalConfirmados = todosTerceiros.filter(e => !ehAClassificar(e)).length;
 
     // Contadores de próprios
     const propriosAtivos = (allEfetivo || []).filter(e => !colaboradorEhTerceiro(e) && colaboradorEstaAtivo(e)).length;
@@ -2468,11 +2524,17 @@ function renderTerceirosPanel() {
     const kpiPj = document.getElementById('kpiTerceirosPj');
     const kpiComp = document.getElementById('kpiTerceirosComposicaoTotal');
 
-    if (kpiTotal) kpiTotal.textContent = todosTerceiros.length;
+    if (kpiTotal) kpiTotal.textContent = totalConfirmados;
     if (kpiAtivos) kpiAtivos.textContent = ativos.length;
-    if (kpiEmpresas) kpiEmpresas.textContent = `${empresasSet.size} (${countTerceirizados} colab.)`;
+    if (kpiEmpresas) kpiEmpresas.textContent = `${empresasConfirmadas.size} (${countTerceirizados} colab.)`;
     if (kpiPj) kpiPj.textContent = countPj;
-    if (kpiComp) kpiComp.textContent = `${propriosAtivos} Próprios + ${ativos.length} Terceiros = ${propriosAtivos + ativos.length} Total`;
+    if (kpiComp) {
+        // "A classificar" (B8): empresa desconhecida sem marcador explícito —
+        // destacado para conferência, não confirmado como terceiro.
+        const aClassificarAtivos = todosTerceiros.filter(e => colaboradorEstaAtivo(e) && ehAClassificar(e)).length;
+        kpiComp.textContent = `${propriosAtivos} Próprios + ${ativos.length} Terceiros = ${propriosAtivos + ativos.length} Total`
+            + (aClassificarAtivos > 0 ? ` • ⚠️ ${aClassificarAtivos} a classificar (conferir vínculo)` : '');
+    }
 
     // Atualiza dropdown de empresas no filtro
     const empSelect = document.getElementById('filtroTerceirosEmpresa');
@@ -2496,16 +2558,77 @@ function renderTerceirosPanel() {
     atualizarCardComposicaoGeral();
 }
 
-function atualizarCardComposicaoGeral() {
-    const totalProprios = (allEfetivo || []).filter(e => !colaboradorEhTerceiro(e) && colaboradorEstaAtivo(e)).length;
-    const totalTerceiros = (allEfetivo || []).filter(e => colaboradorEhTerceiro(e) && colaboradorEstaAtivo(e)).length;
+// Card da Visão Geral (item B1, mesclado com fix/visao-geral-cobertura-efetivo):
+// busca só os totais — sessão Auth real, cache separado por usuário e apenas
+// as colunas necessárias à contagem (nunca CPF/RG) — em vez de baixar a tabela
+// inteira no boot. Sem sessão, o card fica em "—" até o Efetivo ser aberto
+// (aí atualizarCardComposicaoGeral recalcula a partir de allEfetivo).
+async function carregarCardComposicaoGeral() {
+    try {
+        if (typeof sbAuth === 'undefined' || !sbAuth || !sbAuth.auth) {
+            exibirCardComposicaoGeral(null);
+            return;
+        }
+        const { data } = await sbAuth.auth.getSession();
+        const sessao = data && data.session;
+        if (!sessao || !sessao.access_token || !sessao.user || !sessao.user.id) {
+            exibirCardComposicaoGeral(null);
+            return;
+        }
+        const cacheKey = 'colaboradores_efetivo_composicao_' + sessao.user.id;
+        let totais = (typeof dashCacheGet === 'function') ? await dashCacheGet(cacheKey) : null;
+        if (!totais) {
+            // Só colunas do schema real (supabase_schema.sql:715-741): NÃO
+            // existem empresa/tipo_vinculo/is_terceiro em colaboradores_efetivo
+            // — pedir essas colunas derrubaria a consulta no PostgREST
+            // (revisão Codex, B1). A empresa do terceiro é gravada em
+            // responsavel + metadado no os_obs; o vínculo vem daí e de
+            // estabilidade, que já estão na lista.
+            const colaboradores = await supabaseFetch('colaboradores_efetivo',
+                '?select=id,status,dt_admissao,dt_demissao,estabilidade,os_obs&order=id',
+                sessao.access_token);
+            totais = calcularComposicaoGeral(colaboradores);
+            if (totais && typeof dashCacheSet === 'function') await dashCacheSet(cacheKey, totais);
+        }
+        exibirCardComposicaoGeral(totais);
+    } catch (err) {
+        console.warn('Falha ao carregar a composição do efetivo:', err && err.message);
+        exibirCardComposicaoGeral(null);
+    }
+}
 
+window.carregarCardComposicaoGeral = carregarCardComposicaoGeral;
+
+function atualizarCardComposicaoGeral() {
+    exibirCardComposicaoGeral(calcularComposicaoGeral(allEfetivo));
+}
+
+function calcularComposicaoGeral(colaboradores) {
+    if (!colaboradores || !colaboradores.length) return null;
+    let proprios = 0;
+    let terceiros = 0;
+    let aClassificar = 0;
+    for (const colaborador of colaboradores) {
+        if (!colaboradorEstaAtivo(colaborador)) continue;
+        if (typeof colaboradorVinculoAClassificar === 'function' && colaboradorVinculoAClassificar(colaborador)) aClassificar++;
+        else if (colaboradorEhTerceiro(colaborador)) terceiros++;
+        else proprios++;
+    }
+    return { proprios, terceiros, aClassificar };
+}
+
+function exibirCardComposicaoGeral(totais) {
     const pEl = document.getElementById('compPropriosQtd');
     const tEl = document.getElementById('compTerceirosQtd');
     const totEl = document.getElementById('compTotalQtd');
-    if (pEl) pEl.textContent = totalProprios;
-    if (tEl) tEl.textContent = totalTerceiros;
-    if (totEl) totEl.textContent = totalProprios + totalTerceiros;
+    if (pEl) pEl.textContent = totais ? totais.proprios : '—';
+    if (tEl) tEl.textContent = totais ? totais.terceiros : '—';
+    if (totEl) totEl.textContent = totais ? totais.proprios + totais.terceiros : '—';
+    const aEl = document.getElementById('compAClassificarQtd');
+    if (aEl) {
+        aEl.textContent = totais ? (totais.aClassificar || 0) : '—';
+        if (aEl.parentElement) aEl.parentElement.style.display = (totais && totais.aClassificar > 0) ? '' : 'none';
+    }
 }
 
 function abrirModalNovoTerceiro(id) {
@@ -2819,9 +2942,12 @@ function exportarExcelTerceiros() {
 
 // Exportações globais de Terceiros
 window.colaboradorEhTerceiro = colaboradorEhTerceiro;
+window.colaboradorVinculoAClassificar = colaboradorVinculoAClassificar;
+window.empresaEfetivaDoColaborador = empresaEfetivaDoColaborador;
 window.obterDadosVinculoTerceiro = obterDadosVinculoTerceiro;
 window.obterTerceirosLista = obterTerceirosLista;
 window.renderTerceirosPanel = renderTerceirosPanel;
+window.atualizarCardComposicaoGeral = atualizarCardComposicaoGeral;
 window.filtrarTabelaTerceiros = filtrarTabelaTerceiros;
 window.abrirModalNovoTerceiro = abrirModalNovoTerceiro;
 window.fecharModalTerceiro = fecharModalTerceiro;

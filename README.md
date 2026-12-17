@@ -1,23 +1,27 @@
-# App Checklist Segurança v2
+# App Checklist Segurança · COP
 
-Aplicativo de checklist de segurança do trabalho para construction sites.
+Aplicativo de campo e painel gerencial de Segurança e Saúde no Trabalho do Ramal do Agreste.
 
-## Funcionalidades
+**[Retomar o projeto](ESTADO_PROJETO.md)** · [Pendências](PENDENCIAS.md) · [Planejamento](ROADMAP.md) · [Histórico de versões](CHANGELOG.md)
 
-- Checklist offline (funciona sem internet)
-- Sincronização com Google Sheets
-- Cadastro de equipamentos e colaboradores
-- Exportação CSV
-- Assinatura digital do TST
+| Para quem precisa de… | Onde começar |
+| --- | --- |
+| Retomar uma conversa ou organizar os assuntos no ChatGPT | [Guia de continuidade](docs/CONTINUIDADE.md) |
+| Localizar uma função, serviço ou integração | [Arquitetura](ARQUITETURA.md) e [mapa do painel](dashboard/MAPA_MODULOS.md) |
+| Desenvolver, testar ou preparar uma publicação | [Instruções dos agentes](AGENTS.md) e [verificações locais](VERIFICACOES_LOCAIS.md) |
 
-## Como usar
+## Uso e desenvolvimento
 
-1. Abra o arquivo `index.html` no navegador
-2. Ou execute `iniciar.bat` para iniciar o servidor local
+O aplicativo de campo oferece checklists offline, cadastro de equipamentos e colaboradores, assinatura, exportação CSV e sincronização. O painel reúne treinamentos, documentos, inspeções e indicadores.
 
-## Tecnologias
+Com Node.js 26 ou superior, execute na raiz do repositório em um checkout novo, sem arquivo de trava de dependências.
 
-- HTML5 / CSS3 / JavaScript
-- IndexedDB (armazenamento local)
-- Service Worker (offline)
-- Google Apps Script (sincronização)
+```sh
+npm install --include=dev --no-package-lock --no-audit --no-fund
+npm run check:local
+npm run preview:isolated
+```
+
+A prévia isolada serve o painel com simulações na porta 32408 em `/dashboard/` por até 15 minutos. Consulte o [guia da simulação](dashboard/tests/isolado/README.md).
+
+Para servir o aplicativo em `/` e o painel em `/dashboard/`, use `npm run preview:dashboard` na porta 3000. **Essa prévia pode acessar serviços reais.** Confira o destino antes de gravar dados. O servidor estático não executa as funções da Vercel.

@@ -1,5 +1,7 @@
 # Diretrizes do Projeto — App Checklist Segurança
 
+Antes de atuar, leia `AGENTS.md` e `ESTADO_PROJETO.md` na raiz. Siga o fluxo de continuidade ali definido. A autonomia técnica descrita neste arquivo se limita ao pedido atual. Publicações, alterações remotas e operações em produção exigem autorização específica de João.
+
 ## Governança local consolidada em 11/11/2026
 
 - Aplicar `AGENTS.md` e `VERIFICACOES_LOCAIS.md`: branch própria por melhoria, publicação somente com autorização de João e um responsável pela edição de cada arquivo.

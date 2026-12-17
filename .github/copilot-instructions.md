@@ -1,4 +1,6 @@
 # Diretrizes Permanentes de Governança — App Checklist Segurança
+
+Antes de atuar, leia `AGENTS.md` e `ESTADO_PROJETO.md` na raiz. Siga o fluxo de continuidade ali definido. A autonomia técnica descrita neste arquivo se limita ao pedido atual. Publicações, alterações remotas e operações em produção exigem autorização específica de João.
 # GitHub Copilot Instructions
 
 ## 1. Regras do Projeto

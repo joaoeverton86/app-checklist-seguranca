@@ -6833,6 +6833,43 @@ function inicializarKitsTab() {
     mostrarPassoKits(kitsPassoAtual);
 }
 
+// Prova e gabarito só entram no Kit quando o curso tem banco próprio (cat.questoes).
+// Gabarito nasce desmarcado para não ir na impressão dos alunos sem escolha explícita.
+function sincronizarCheckboxesProvaKit(cat) {
+    const temQuestoes = !!(cat && Array.isArray(cat.questoes) && cat.questoes.length > 0);
+    const cursoSelecionado = !!(cat && (cat.id || cat.nome)) || (typeof kitsCodigoAtual === 'string' && !!kitsCodigoAtual);
+    const chkProva = document.getElementById('kitsDocCheck_prova');
+    const chkGabarito = document.getElementById('kitsDocCheck_gabarito');
+    const aviso = document.getElementById('kitsProvaAviso') || document.getElementById('kitsDocAvisoSemQuestoes');
+    const labelProva = document.getElementById('kitsDocCheckLabel_prova');
+    const labelGabarito = document.getElementById('kitsDocCheckLabel_gabarito');
+    const btnProva = document.getElementById('btnKitsProvaTurma');
+    const btnGabarito = document.getElementById('btnKitsGabarito');
+    const tituloIndisponivel = 'Este curso não tem questões cadastradas no Catálogo.';
+    if (chkProva) {
+        chkProva.disabled = !temQuestoes;
+        chkProva.checked = temQuestoes;
+    }
+    if (chkGabarito) {
+        chkGabarito.disabled = !temQuestoes;
+        chkGabarito.checked = false;
+    }
+    if (labelProva) {
+        labelProva.style.opacity = temQuestoes ? '1' : '0.55';
+        labelProva.title = temQuestoes ? '' : tituloIndisponivel;
+    }
+    if (labelGabarito) {
+        labelGabarito.style.opacity = temQuestoes ? '1' : '0.55';
+        labelGabarito.title = temQuestoes ? '' : tituloIndisponivel;
+    }
+    if (aviso) {
+        aviso.textContent = 'Sem questões cadastradas no Catálogo para este curso.';
+        aviso.style.display = (!temQuestoes && cursoSelecionado) ? 'block' : 'none';
+    }
+    if (btnProva) btnProva.style.display = temQuestoes ? 'inline-block' : 'none';
+    if (btnGabarito) btnGabarito.style.display = temQuestoes ? 'inline-block' : 'none';
+}
+
 function aplicarDefaultsSessaoKits(codigo) {
     const cat = (typeof allTreinamentosCatalogo !== 'undefined' && Array.isArray(allTreinamentosCatalogo))
         ? allTreinamentosCatalogo.find(c => String(c.id) === String(codigo))
@@ -6928,6 +6965,8 @@ function aplicarDefaultsSessaoKits(codigo) {
         if (chkRecusa) chkRecusa.checked = false;
     }
 
+    sincronizarCheckboxesProvaKit(cat);
+
     // Atualiza conteúdo programático e base legal
     if (meta.tipo === 'nr10') {
         carregarPresetConteudoKits(tipo === 'reciclagem' ? 'nr10_reciclagem' : 'nr10_inicial');
@@ -7006,6 +7045,7 @@ function onKitsCodigoChange() {
     if (!codigo) {
         const infoEl = document.getElementById('kitsInfo');
         if (infoEl) infoEl.style.display = 'none';
+        sincronizarCheckboxesProvaKit(null);
         return;
     }
     const cat = allTreinamentosCatalogo.find(c => c.id === codigo);
@@ -7017,6 +7057,8 @@ function onKitsCodigoChange() {
         }
         kitsCamposAutoPreenchidos.cargaHoraria = true;
         aplicarDefaultsSessaoKits(codigo);
+    } else {
+        sincronizarCheckboxesProvaKit(null);
     }
     renderKitsInfoResumo();
     renderKitsEquipeList();
@@ -7175,6 +7217,12 @@ function contextoKits() {
     };
 }
 
+function documentoKitMarcado(el, padrao) {
+    if (!el) return padrao;
+    if (el.disabled) return false;
+    return !!el.checked;
+}
+
 function obterDocumentosMarcadosNoKit() {
     const chkLista = document.getElementById('kitsDocCheck_lista');
     const chkCert = document.getElementById('kitsDocCheck_certificado');
@@ -7182,13 +7230,17 @@ function obterDocumentosMarcadosNoKit() {
     const chkOs = document.getElementById('kitsDocCheck_os');
     const chkDecl = document.getElementById('kitsDocCheck_declaracao');
     const chkRecusa = document.getElementById('kitsDocCheck_recusa');
+    const chkProva = document.getElementById('kitsDocCheck_prova');
+    const chkGabarito = document.getElementById('kitsDocCheck_gabarito');
     return {
-        lista: chkLista ? chkLista.checked : true,
-        certificado: chkCert ? chkCert.checked : true,
-        anuencia: chkAnuencia ? chkAnuencia.checked : false,
-        os: chkOs ? chkOs.checked : false,
-        declaracao: chkDecl ? chkDecl.checked : false,
-        recusa: chkRecusa ? chkRecusa.checked : false
+        lista: documentoKitMarcado(chkLista, true),
+        certificado: documentoKitMarcado(chkCert, true),
+        anuencia: documentoKitMarcado(chkAnuencia, false),
+        os: documentoKitMarcado(chkOs, false),
+        declaracao: documentoKitMarcado(chkDecl, false),
+        recusa: documentoKitMarcado(chkRecusa, false),
+        prova: documentoKitMarcado(chkProva, false),
+        gabarito: documentoKitMarcado(chkGabarito, false)
     };
 }
 
@@ -7218,6 +7270,7 @@ function renderKitsDocsIndividuaisList() {
                 <strong>${escapeHTML(r.nome)}</strong> <span style="color:var(--text-light);">— ${escapeHTML(r.funcao || '')}</span>${eqTag}
             </div>
             <button class="db-apply-btn" style="padding:5px 10px; font-size:11.5px;" title="Gera o Kit com todos os documentos marcados acima para este colaborador" onclick="gerarKitCompletoIntegracao('${escapeHTML(r.matricula)}', contextoKits())">🖨️ Kit do Colaborador</button>
+            ${questoesDaProva(cat).length ? `<button type="button" class="db-clear-btn" style="padding:5px 10px; font-size:11.5px; font-weight:700; color:#0f766e; border-color:#99f6e4; background:#f0fdfa;" onclick="gerarProvaIndividualKits('${escapeHTML(r.matricula)}')">Prova</button>` : ''}
             <button class="db-clear-btn" style="padding:5px 10px; font-size:11.5px; font-weight:600; color:#4f46e5; border-color:#c7d2fe; background:#eef2ff;" onclick="abrirModalEmissaoCertificado('${escapeHTML(r.matricula)}', contextoKits())">🎓 Certificado</button>
             <button class="db-clear-btn" style="padding:5px 10px; font-size:11.5px; font-weight:${meta.anuenciaExigida ? '700' : '500'}; color:${(meta.tipo === 'nr35') ? '#0369a1' : '#b45309'}; border-color:${(meta.tipo === 'nr35') ? '#7dd3fc' : '#fcd34d'}; background:${(meta.tipo === 'nr35') ? '#e0f2fe' : '#fffbeb'}; display:${meta.anuenciaExigida ? 'inline-block' : 'none'};" onclick="gerarAnuenciaFormalIndividual('${escapeHTML(r.matricula)}', contextoKits())">${meta.icone} Anuência ${meta.sigla}</button>
             <button class="db-clear-btn" style="padding:5px 10px; font-size:11.5px;" onclick="gerarOrdemServicoIndividual('${escapeHTML(r.matricula)}', contextoKits())">📄 OS</button>${avisoOsIcon}
@@ -7829,6 +7882,15 @@ var DOC_INDIVIDUAL_CSS = `
         }
         .print-termo-recusa {
             page: recusa_landscape;
+            page-break-after: auto !important;
+            break-after: auto !important;
+        }
+        .print-prova-portrait {
+            page: os_portrait;
+            page-break-after: always !important;
+            break-after: page !important;
+        }
+        .print-prova-portrait:last-child {
             page-break-after: auto !important;
             break-after: auto !important;
         }
@@ -8852,6 +8914,33 @@ function construirFolhaTermoRecusa(r, cat, campos, data) {
     </div>`;
 }
 
+// Folha da prova de UM colaborador. Usa a mesma lista filtrada do gabarito
+// (questoesDaProva). Sem questão válida, devolve vazio: não fabrica avaliação.
+function construirFolhaProvaColaborador(colab, cat, data, codigoDoc) {
+    const questoes = questoesDaProva(cat);
+    if (questoes.length === 0) return '';
+    const letras = ['A', 'B', 'C', 'D'];
+    const alternativasDe = q => (Array.isArray(q?.alternativas) ? q.alternativas : []);
+    return `<div class="print-prova-portrait"><div class="folha">
+        <div style="text-align:center; margin-bottom: 10px;"><img src="${LOGO_COP_BASE64}" alt="COP" style="max-height:56px; object-fit:contain;"></div>
+        <div class="titulo" style="font-size:20px;">PROVA DE EFICÁCIA DO TREINAMENTO</div>
+        ${codigoDoc ? `<div class="subtitulo">${escapeHTML(codigoDoc)}</div>` : ''}
+        <div class="texto"><b>Treinamento:</b> ${escapeHTML(cat?.nome || '')} &nbsp; <b>Data:</b> ${formatSimpleDate(data)}</div>
+        <div class="texto"><b>Nome:</b> ${escapeHTML(colab?.nome || '')} &nbsp; <b>Matrícula:</b> ${escapeHTML(colab?.matricula || '')} &nbsp; <b>Função:</b> ${escapeHTML(colab?.funcao || '')}</div>
+        <div class="texto" style="margin:10px 0;">Marque com um X a alternativa correta de cada questão.</div>
+        ${questoes.map((q, i) => `
+            <div class="bloco">
+                <div class="bloco-titulo">${i + 1}. ${escapeHTML(q?.pergunta || '')}</div>
+                <div style="font-size:12px; line-height:1.8; padding-left:12px;">
+                    ${alternativasDe(q).map((alt, a) => `( &nbsp; ) ${letras[a] || ''}) ${escapeHTML(alt)}`).join('<br>')}
+                </div>
+            </div>`).join('')}
+        <div class="assinaturas">
+            ${blocoAssinatura(`${escapeHTML(colab?.nome || '')}<br>Assinatura do Colaborador`)}
+        </div>
+    </div></div>`;
+}
+
 // ---- Geradores standalone (1 documento, 1 folha) ----
 
 // Contexto padrão (aba Registro) pros 5 geradores abaixo - default param avaliado de
@@ -9507,12 +9596,22 @@ async function gerarKitCompletoIntegracao(matricula, ctx = contextoRegistroPadra
 
     if (docs.certificado && !validarConteudoProgramaticoCertificado(cat, campos)) return;
     const partes = [];
+    let incluiuProva = false;
+    let incluiuGabarito = false;
     if (docs.os) partes.push(construirFolhaOrdemServico(matricula, r, campos, data));
     if (docs.lista) partes.push(construirFolhaRegistroTreinamento(sessaoRows, campos, codigo, cat, data));
+    if (docs.prova) incluiuProva = incluirFolhasProva(partes, cat, [r], data) > 0;
     if (docs.certificado) partes.push(construirFolhaCertificado(r, colab, cat, codigo, campos, data));
     if (docs.anuencia) partes.push(construirFolhaAnuencia(r, colab, cat, codigo, campos, data));
     if (docs.declaracao) partes.push(construirFolhaDeclaracaoIntegracao(r, cat, campos, data));
     if (docs.recusa) partes.push(construirFolhaTermoRecusa(r, cat, campos, data));
+    if (docs.gabarito) {
+        const folhaGabarito = construirFolhaGabaritoProva(cat, data);
+        if (folhaGabarito) {
+            partes.push(folhaGabarito);
+            incluiuGabarito = true;
+        }
+    }
 
     if (partes.length === 0) {
         alert('Marque ao menos um documento (ex: Lista de Presença e Certificado) na composição do Kit.');
@@ -9541,6 +9640,8 @@ async function gerarKitCompletoIntegracao(matricula, ctx = contextoRegistroPadra
     if (docs.os) registrarEmissaoDocumento('ordem_servico', r.nome);
     if (docs.lista) registrarEmissaoDocumento('registro_treinamento', `${cat ? cat.nome : codigo} — ${formatSimpleDate(data)}`);
     if (docs.certificado) registrarEmissaoDocumento('certificado_individual', `${r.nome} — ${cat ? cat.nome : codigo}`);
+    if (incluiuProva) registrarEmissaoDocumento('prova_eficacia', `${cat ? cat.nome : codigo} — ${formatSimpleDate(data)}`);
+    if (incluiuGabarito) registrarEmissaoDocumento('prova_eficacia', `Gabarito — ${cat ? cat.nome : codigo} — ${formatSimpleDate(data)}`);
     if (docs.anuencia) registrarEmissaoDocumento((typeof obterMetadadosNormativosKits === 'function' && obterMetadadosNormativosKits(codigo, cat).tipo === 'nr35') ? 'anuencia_nr35' : 'anuencia_nr10', `${r.nome} — ${cat ? cat.nome : codigo}`);
     if (docs.declaracao) registrarEmissaoDocumento('declaracao_integracao', `${r.nome} — ${cat ? cat.nome : codigo}`);
     if (docs.recusa) registrarEmissaoDocumento('termo_recusa', r.nome);
@@ -9565,11 +9666,15 @@ async function gerarKitCompletoTurmaKits() {
     if (docs.certificado && !validarConteudoProgramaticoCertificado(cat, campos)) return;
 
     const partes = [];
+    let incluiuProva = false;
+    let incluiuGabarito = false;
     // 1. Lista de Presença Coletiva da Turma
     if (docs.lista) {
         partes.push(construirFolhaRegistroTreinamento(sessaoRows, campos, codigo, cat, data));
     }
-    // 2. Documentos Individuais de cada colaborador da turma
+    // 2. Uma prova por colaborador. Sem questões no Catálogo, não entra folha nenhuma.
+    if (docs.prova) incluiuProva = incluirFolhasProva(partes, cat, sessaoRows, data) > 0;
+    // 3. Documentos Individuais de cada colaborador da turma
     sessaoRows.forEach(r => {
         const colab = allEfetivo.find(e => e.id === r.matricula);
         if (docs.certificado) partes.push(construirFolhaCertificado(r, colab, cat, codigo, campos, data));
@@ -9578,6 +9683,14 @@ async function gerarKitCompletoTurmaKits() {
         if (docs.declaracao) partes.push(construirFolhaDeclaracaoIntegracao(r, cat, campos, data));
         if (docs.recusa) partes.push(construirFolhaTermoRecusa(r, cat, campos, data));
     });
+    // 4. Gabarito único, no final, nunca uma cópia por colaborador.
+    if (docs.gabarito) {
+        const folhaGabarito = construirFolhaGabaritoProva(cat, data);
+        if (folhaGabarito) {
+            partes.push(folhaGabarito);
+            incluiuGabarito = true;
+        }
+    }
 
     if (partes.length === 0) {
         alert('Marque ao menos um documento (ex: Lista de Presença e Certificado) na composição do Kit.');
@@ -9603,6 +9716,8 @@ async function gerarKitCompletoTurmaKits() {
 </body></html>`;
 
     abrirDocumentoHtmlParaImpressao(html, `Kit_Turma_${(cat ? cat.nome : codigo).replace(/[^a-zA-Z0-9]/g, '_')}_${formatSimpleDate(data).replace(/\//g, '-')}`);
+    if (incluiuProva) registrarEmissaoDocumento('prova_eficacia', `${cat ? cat.nome : codigo} — ${formatSimpleDate(data)}`);
+    if (incluiuGabarito) registrarEmissaoDocumento('prova_eficacia', `Gabarito — ${cat ? cat.nome : codigo} — ${formatSimpleDate(data)}`);
 }
 
 // Registra diretamente no banco (treinamentos_realizados) a presença da turma montada na aba Kits
@@ -9720,7 +9835,124 @@ async function salvarPresencaTurmaDiretoKits() {
 
 // ---- Banco de Provas: só aparece/gera quando o treinamento carregado tem questões
 // cadastradas no Catálogo (cat.questoes) - nunca fabrica uma prova genérica pra
-// treinamento sem banco próprio. ----
+// treinamento sem banco próprio. O kit de NR-35 usa este mesmo banco. ----
+
+function questoesDaProva(cat) {
+    if (!cat || !Array.isArray(cat.questoes)) return [];
+    return cat.questoes.filter(q => {
+        if (!q || !String(q.pergunta || '').trim()) return false;
+        const alternativas = Array.isArray(q.alternativas) ? q.alternativas : [];
+        return alternativas.some(alt => String(alt || '').trim());
+    });
+}
+
+function alternativasDaQuestao(q) {
+    const letras = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const alternativas = Array.isArray(q?.alternativas) ? q.alternativas : [];
+    return alternativas.map((alt, indice) => ({
+        letra: letras[indice] || String(indice + 1),
+        texto: String(alt || '').trim(),
+        indice
+    })).filter(item => item.texto);
+}
+
+function respostaCorretaDaQuestao(q) {
+    const raw = q?.correta;
+    if (raw === null || raw === undefined || raw === '') return 'não informada no catálogo';
+    const indice = Number(raw);
+    if (!Number.isInteger(indice)) return 'não informada no catálogo';
+    const escolhida = alternativasDaQuestao(q).find(item => item.indice === indice);
+    if (!escolhida) return 'não informada no catálogo';
+    return `${escolhida.letra}) ${escolhida.texto}`;
+}
+
+function validarAvaliacaoMarcadaNoKit(cat) {
+    if (questoesDaProva(cat).length > 0) return '';
+    const nome = cat?.nome || 'Este curso';
+    return `${nome} está com a prova marcada, mas não tem questões no Catálogo. O kit não inventa avaliação. Cadastre as questões no Catálogo de Treinamentos ou desmarque Prova de eficácia e Gabarito.`;
+}
+
+function incluirFolhasProva(partes, cat, pessoas, data) {
+    const questoes = questoesDaProva(cat);
+    if (questoes.length === 0) return 0;
+    const codigoDoc = typeof codigoRevisaoDocumento === 'function' ? codigoRevisaoDocumento('prova_eficacia') : '';
+    let incluidas = 0;
+    (pessoas || []).forEach(pessoa => {
+        const folha = construirFolhaProvaColaborador(pessoa, cat, data, codigoDoc);
+        if (!folha) return;
+        partes.push(folha);
+        incluidas += 1;
+    });
+    return incluidas;
+}
+
+function construirFolhaGabaritoProva(cat, data) {
+    const questoes = questoesDaProva(cat);
+    if (questoes.length === 0) return '';
+    return `<div class="print-prova-portrait"><div class="folha">
+        <div style="text-align:center; margin-bottom: 10px;"><img src="${LOGO_COP_BASE64}" alt="COP" style="max-height:56px; object-fit:contain;"></div>
+        <div class="titulo" style="font-size:20px;">GABARITO — PROVA DE EFICÁCIA</div>
+        <div class="texto"><b>Treinamento:</b> ${escapeHTML(cat?.nome || '')} &nbsp; <b>Data:</b> ${formatSimpleDate(data)}</div>
+        <div class="texto" style="margin:6px 0 14px; color:#b91c1c;"><b>Uso restrito de quem aplica/corrige a prova - não distribuir ao colaborador.</b></div>
+        ${questoes.map((q, i) => `
+            <div class="bloco">
+                <div class="bloco-titulo">${i + 1}. ${escapeHTML(q?.pergunta || '')}</div>
+                <div style="font-size:12px; padding-left:12px;">Resposta correta: <b>${escapeHTML(respostaCorretaDaQuestao(q))}</b></div>
+            </div>`).join('')}
+    </div></div>`;
+}
+
+function htmlImpressaoProva(titulo, corpo) {
+    return `<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8">
+<title>${titulo}</title>
+<style>
+    ${DOC_INDIVIDUAL_CSS}
+    @page { size: A4 portrait; margin: 15mm; }
+</style>
+<script>
+    window.addEventListener('load', function() {
+        setTimeout(function() { window.print(); }, 400);
+    });
+</script>
+</head>
+<body>
+    <div class="no-print"><button onclick="window.print()">🖨️ Imprimir / Salvar como PDF</button></div>
+    ${corpo}
+</body></html>`;
+}
+
+async function emitirProvaEficacia(cat, colaboradores, data) {
+    const questoes = questoesDaProva(cat);
+    if (!cat || questoes.length === 0) {
+        alert('Este treinamento não tem prova cadastrada no Catálogo. Cadastre as questões antes de imprimir a avaliação.');
+        return;
+    }
+    if (!colaboradores || colaboradores.length === 0) {
+        alert('Nenhum colaborador na turma para gerar a prova.');
+        return;
+    }
+    const codigoDoc = typeof codigoRevisaoDocumento === 'function' ? codigoRevisaoDocumento('prova_eficacia') : '';
+    const folhas = colaboradores.map(c => construirFolhaProvaColaborador(c, cat, data, codigoDoc)).filter(Boolean).join('');
+    if (!folhas) return;
+    abrirDocumentoHtmlParaImpressao(
+        htmlImpressaoProva(`Prova - ${escapeHTML(cat.nome)} - ${formatSimpleDate(data)}`, folhas),
+        `Prova_${(cat.nome || 'Treinamento').replace(/[^a-zA-Z0-9]/g, '_')}_${formatSimpleDate(data).replace(/\//g, '-')}`
+    );
+    registrarEmissaoDocumento('prova_eficacia', `${cat.nome} — ${formatSimpleDate(data)}`);
+}
+
+async function emitirGabaritoEficacia(cat, data) {
+    if (!cat || questoesDaProva(cat).length === 0) {
+        alert('Este treinamento não tem gabarito no Catálogo. Cadastre as questões antes de imprimir.');
+        return;
+    }
+    abrirDocumentoHtmlParaImpressao(
+        htmlImpressaoProva(`Gabarito - ${escapeHTML(cat.nome)} - ${formatSimpleDate(data)}`, construirFolhaGabaritoProva(cat, data)),
+        `Gabarito_${(cat.nome || 'Treinamento').replace(/[^a-zA-Z0-9]/g, '_')}_${formatSimpleDate(data).replace(/\//g, '-')}`
+    );
+    registrarEmissaoDocumento('prova_eficacia', `Gabarito — ${cat.nome} — ${formatSimpleDate(data)}`);
+}
 
 function atualizarVisibilidadeProvaWrap(cat) {
     const wrap = document.getElementById('registroProvaWrap');
@@ -9743,52 +9975,18 @@ async function gerarProvaTurma() {
     await garantirDocumentosControleCarregados();
     const codigo = registroCodigoAtual;
     const cat = allTreinamentosCatalogo.find(c => c.id === codigo);
-    const questoes = Array.isArray(cat?.questoes) ? cat.questoes : [];
+    const questoes = questoesDaProva(cat);
     if (questoes.length === 0) return;
     const data = registroDataAtual;
     const colaboradores = colaboradoresDaSessaoAtual();
     if (colaboradores.length === 0) { alert('Nenhum colaborador na sessão pra gerar prova.'); return; }
     const codigoDoc = codigoRevisaoDocumento('prova_eficacia');
-    const letras = ['A', 'B', 'C', 'D'];
-
-    const folhas = colaboradores.map(c => `<div class="folha">
-        <div style="text-align:center; margin-bottom: 10px;"><img src="${LOGO_COP_BASE64}" alt="COP" style="max-height:56px; object-fit:contain;"></div>
-        <div class="titulo" style="font-size:20px;">PROVA DE EFICÁCIA DO TREINAMENTO</div>
-        ${codigoDoc ? `<div class="subtitulo">${escapeHTML(codigoDoc)}</div>` : ''}
-        <div class="texto"><b>Treinamento:</b> ${escapeHTML(cat.nome)} &nbsp; <b>Data:</b> ${formatSimpleDate(data)}</div>
-        <div class="texto"><b>Nome:</b> ${escapeHTML(c.nome)} &nbsp; <b>Matrícula:</b> ${escapeHTML(c.matricula)} &nbsp; <b>Função:</b> ${escapeHTML(c.funcao || '')}</div>
-        <div class="texto" style="margin:10px 0;">Marque com um X a alternativa correta de cada questão.</div>
-        ${questoes.map((q, i) => `
-            <div class="bloco">
-                <div class="bloco-titulo">${i + 1}. ${escapeHTML(q.pergunta)}</div>
-                <div style="font-size:12px; line-height:1.8; padding-left:12px;">
-                    ${q.alternativas.map((alt, a) => `( &nbsp; ) ${letras[a]}) ${escapeHTML(alt)}`).join('<br>')}
-                </div>
-            </div>`).join('')}
-        <div class="assinaturas">
-            ${blocoAssinatura(`${escapeHTML(c.nome)}<br>Assinatura do Colaborador`)}
-        </div>
-    </div>`).join('');
-
-    const html = `<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="UTF-8">
-<title>Prova - ${escapeHTML(cat.nome)} - ${formatSimpleDate(data)}</title>
-<style>
-    ${DOC_INDIVIDUAL_CSS}
-    @page { size: A4 portrait; margin: 15mm; }
-</style>
-<script>
-    window.addEventListener('load', function() {
-        setTimeout(function() { window.print(); }, 400);
-    });
-</script>
-</head>
-<body>
-    <div class="no-print"><button onclick="window.print()">🖨️ Imprimir / Salvar como PDF</button></div>
-    ${folhas}
-</body></html>`;
-
-    abrirDocumentoHtmlParaImpressao(html, `Prova_${(cat.nome || 'Treinamento').replace(/[^a-zA-Z0-9]/g, '_')}_${formatSimpleDate(data).replace(/\//g, '-')}`);
+    const folhas = colaboradores.map(c => construirFolhaProvaColaborador(c, cat, data, codigoDoc)).filter(Boolean).join('');
+    if (!folhas) return;
+    abrirDocumentoHtmlParaImpressao(
+        htmlImpressaoProva(`Prova - ${escapeHTML(cat.nome)} - ${formatSimpleDate(data)}`, folhas),
+        `Prova_${(cat.nome || 'Treinamento').replace(/[^a-zA-Z0-9]/g, '_')}_${formatSimpleDate(data).replace(/\//g, '-')}`
+    );
     registrarEmissaoDocumento('prova_eficacia', `${cat.nome} — ${formatSimpleDate(data)}`);
 }
 
@@ -9797,41 +9995,41 @@ async function gerarGabaritoProva() {
     await garantirDocumentosControleCarregados();
     const codigo = registroCodigoAtual;
     const cat = allTreinamentosCatalogo.find(c => c.id === codigo);
-    const questoes = Array.isArray(cat?.questoes) ? cat.questoes : [];
+    const questoes = questoesDaProva(cat);
     if (questoes.length === 0) return;
     const data = registroDataAtual;
-    const letras = ['A', 'B', 'C', 'D'];
-
-    const html = `<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="UTF-8">
-<title>Gabarito - ${escapeHTML(cat.nome)} - ${formatSimpleDate(data)}</title>
-<style>
-    ${DOC_INDIVIDUAL_CSS}
-    @page { size: A4 portrait; margin: 15mm; }
-</style>
-<script>
-    window.addEventListener('load', function() {
-        setTimeout(function() { window.print(); }, 400);
-    });
-</script>
-</head>
-<body>
-    <div class="no-print"><button onclick="window.print()">🖨️ Imprimir / Salvar como PDF</button></div>
-    <div class="folha">
-        <div style="text-align:center; margin-bottom: 10px;"><img src="${LOGO_COP_BASE64}" alt="COP" style="max-height:56px; object-fit:contain;"></div>
-        <div class="titulo" style="font-size:20px;">GABARITO — PROVA DE EFICÁCIA</div>
-        <div class="texto"><b>Treinamento:</b> ${escapeHTML(cat.nome)} &nbsp; <b>Data:</b> ${formatSimpleDate(data)}</div>
-        <div class="texto" style="margin:6px 0 14px; color:#b91c1c;"><b>Uso restrito de quem aplica/corrige a prova - não distribuir ao colaborador.</b></div>
-        ${questoes.map((q, i) => `
-            <div class="bloco">
-                <div class="bloco-titulo">${i + 1}. ${escapeHTML(q.pergunta)}</div>
-                <div style="font-size:12px; padding-left:12px;">Resposta correta: <b>${letras[q.correta]}) ${escapeHTML(q.alternativas[q.correta])}</b></div>
-            </div>`).join('')}
-    </div>
-</body></html>`;
-
-    abrirDocumentoHtmlParaImpressao(html, `Gabarito_${(cat.nome || 'Treinamento').replace(/[^a-zA-Z0-9]/g, '_')}_${formatSimpleDate(data).replace(/\//g, '-')}`);
+    const folha = construirFolhaGabaritoProva(cat, data);
+    if (!folha) return;
+    abrirDocumentoHtmlParaImpressao(
+        htmlImpressaoProva(`Gabarito - ${escapeHTML(cat.nome)} - ${formatSimpleDate(data)}`, folha),
+        `Gabarito_${(cat.nome || 'Treinamento').replace(/[^a-zA-Z0-9]/g, '_')}_${formatSimpleDate(data).replace(/\//g, '-')}`
+    );
     registrarEmissaoDocumento('prova_eficacia', `Gabarito — ${cat.nome} — ${formatSimpleDate(data)}`);
+}
+
+async function gerarProvaTurmaKits() {
+    const ctx = contextoKits();
+    if (!ctx.codigo) { alert('Selecione o treinamento no topo da aba Kits e Documentos.'); return; }
+    await garantirDocumentosControleCarregados();
+    const cat = allTreinamentosCatalogo.find(c => c.id === ctx.codigo);
+    await emitirProvaEficacia(cat, ctx.colaboradores, ctx.data);
+}
+
+async function gerarGabaritoProvaKits() {
+    const ctx = contextoKits();
+    if (!ctx.codigo) { alert('Selecione o treinamento no topo da aba Kits e Documentos.'); return; }
+    await garantirDocumentosControleCarregados();
+    const cat = allTreinamentosCatalogo.find(c => c.id === ctx.codigo);
+    await emitirGabaritoEficacia(cat, ctx.data);
+}
+
+async function gerarProvaIndividualKits(matricula) {
+    const ctx = contextoKits();
+    const pessoa = (ctx.colaboradores || []).find(c => c.matricula === matricula);
+    if (!pessoa) { alert('Essa pessoa não está marcada na turma.'); return; }
+    await garantirDocumentosControleCarregados();
+    const cat = allTreinamentosCatalogo.find(c => c.id === ctx.codigo);
+    await emitirProvaEficacia(cat, [pessoa], ctx.data);
 }
 
 // Normaliza texto de cargo/função pra comparação tolerante: remove acentos, pontuação
@@ -14566,6 +14764,13 @@ var excluirRegraTrein = excluirRegraRecomendacao;
         if (typeof colaboradoresDaSessaoAtual === 'function') window.colaboradoresDaSessaoAtual = colaboradoresDaSessaoAtual;
         if (typeof gerarProvaTurma === 'function') window.gerarProvaTurma = gerarProvaTurma;
         if (typeof gerarGabaritoProva === 'function') window.gerarGabaritoProva = gerarGabaritoProva;
+        if (typeof sincronizarCheckboxesProvaKit === 'function') window.sincronizarCheckboxesProvaKit = sincronizarCheckboxesProvaKit;
+        if (typeof construirFolhaProvaColaborador === 'function') window.construirFolhaProvaColaborador = construirFolhaProvaColaborador;
+        if (typeof construirFolhaGabaritoProva === 'function') window.construirFolhaGabaritoProva = construirFolhaGabaritoProva;
+        if (typeof obterDocumentosMarcadosNoKit === 'function') window.obterDocumentosMarcadosNoKit = obterDocumentosMarcadosNoKit;
+        if (typeof gerarProvaTurmaKits === 'function') window.gerarProvaTurmaKits = gerarProvaTurmaKits;
+        if (typeof gerarGabaritoProvaKits === 'function') window.gerarGabaritoProvaKits = gerarGabaritoProvaKits;
+        if (typeof gerarProvaIndividualKits === 'function') window.gerarProvaIndividualKits = gerarProvaIndividualKits;
         if (typeof normalizarTextoCargoBasico === 'function') window.normalizarTextoCargoBasico = normalizarTextoCargoBasico;
         if (typeof normalizarTextoCargo === 'function') window.normalizarTextoCargo = normalizarTextoCargo;
         if (typeof resolverCargoInfoDoColaborador === 'function') window.resolverCargoInfoDoColaborador = resolverCargoInfoDoColaborador;

@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const raiz = path.resolve(__dirname, '..', '..');
 const html = fs.readFileSync(path.join(raiz, 'dashboard', 'index.html'), 'utf8');
 const codigoDashboard = fs.readFileSync(path.join(raiz, 'dashboard', 'dashboard.js'), 'utf8');
-const pendenciasHelper = require(path.join(raiz, 'checklist-pendencias.js'));
+const codigoPendencias = fs.readFileSync(path.join(raiz, 'checklist-pendencias.js'), 'utf8');
 
 function extrairBlocoExtintores(codigo) {
     const inicio = codigo.indexOf('var extintorMesReferencia = null;');
@@ -69,7 +69,6 @@ function criarAmbienteExtintores(instanteIso) {
 
     const contexto = {
         Date: FakeDate,
-        ...pendenciasHelper,
         allExtintores: [
             { id: 'EXT-01', tipo: 'PQS 6kg', setor: 'Canteiro', localizacao: 'Almoxarifado', ativo: true },
             { id: 'EXT-02', tipo: 'CO2 6kg', setor: 'Canteiro', localizacao: 'Subestação', ativo: true },
@@ -144,7 +143,10 @@ function criarAmbienteExtintores(instanteIso) {
         }
     };
 
-    vm.runInNewContext(extrairBlocoExtintores(codigoDashboard), contexto, { filename: 'extintores_mensal.js' });
+    // O painel e o validador de datas precisam compartilhar o mesmo relógio simulado.
+    vm.createContext(contexto);
+    vm.runInContext(codigoPendencias, contexto, { filename: 'checklist-pendencias.js' });
+    vm.runInContext(extrairBlocoExtintores(codigoDashboard), contexto, { filename: 'extintores_mensal.js' });
     return {
         contexto,
         getEl,
@@ -226,6 +228,15 @@ async function executar() {
 
         assert.equal(upserts.length, 0, 'Não deve enviar inspeção com data futura ao Supabase');
         assert.ok(getEl('inspExtStatus').textContent.includes('futura'), 'Deve informar erro de data futura');
+    }
+
+    // Às 23h59 de novembro em Brasília, já é dezembro em UTC.
+    {
+        const { contexto } = criarAmbienteExtintores('2026-12-01T02:59:00.000Z');
+        assert.equal(contexto.validarDataInspecaoExtintor('2026-11-30').ok, true);
+        assert.equal(contexto.validarDataInspecaoExtintor('2026-12-01').ok, false);
+        const meiaNoite = criarAmbienteExtintores('2026-12-01T03:00:00.000Z');
+        assert.equal(meiaNoite.contexto.validarDataInspecaoExtintor('2026-12-01').ok, true);
     }
 
     // 5. Regressão Codex: ordenação civil no fuso Brasília (ISO UTC vs YYYY-MM-DD) e desempate por created_at só no mesmo dia civil

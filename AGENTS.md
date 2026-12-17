@@ -8,6 +8,14 @@
 - Nesta sessão local há acesso direto ao repositório: execute mudanças autorizadas no código; não gere instruções de substituição para outro agente quando puder realizar o trabalho.
 - Skills que descrevam um ambiente antigo sem shell não substituem o acesso local nem estas regras. Não inferir autorização de produção a partir delas.
 
+## Continuidade entre sessões
+
+- Comece por [estado do projeto](ESTADO_PROJETO.md) e [pendências](PENDENCIAS.md). Compare a revisão local, a base remota disponível e o pedido atual. Registros datados, inclusive a fotografia ao fim deste arquivo, são históricos.
+- Use [arquitetura](ARQUITETURA.md) para localizar o código e [roadmap](ROADMAP.md) para propostas. Prioridades e autorização pertencem a João. A ponte local complementa o Git quando disponível.
+- Antes de publicar, execute e confira `npm run check:local` e `git diff --check`, revise o escopo do diff e valide o fluxo afetado. Identifique falhas e verificações não executadas. Comunique bloqueios antes de publicar. Siga as regras de autorização, versão e proteção de dados abaixo.
+- Ao encerrar, registre na entrega a branch ou PR, o resumo, os testes e os limites da validação. Atualize os documentos afetados conforme houver mudança de estado, sem duplicar relatórios. Inclua documentação no mesmo conjunto de alterações quando possível. Registre confirmação posterior no PR e consolide no próximo ajuste documental autorizado.
+- Mantenha [histórico](CHANGELOG.md) para versões integradas, estado para a última entrega verificada e pendências para trabalho aberto. Não inclua dados pessoais, segredos, arquivos de produção ou credenciais. Veja o [guia de continuidade](docs/CONTINUIDADE.md).
+
 ## Início de cada tarefa
 
 1. Leia `git status --short` e o diff dos arquivos envolvidos. Preserve alterações de João e de outros agentes; não faça reset, limpeza ou commit abrangente.

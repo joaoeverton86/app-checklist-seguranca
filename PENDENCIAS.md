@@ -1,0 +1,22 @@
+# Pendências e decisões em aberto
+
+[Estado](ESTADO_PROJETO.md) · [Propostas](ROADMAP.md) · [PRs abertos em tempo real](https://github.com/joaoeverton86/app-checklist-seguranca/pulls)
+
+## Validação da prova em uso · aberta em 17/12/2026
+
+**Evidência disponível.** O PDF local foi aprovado por João e a Vercel confirmou o deploy da v303.38. A rede do ambiente devolveu HTTP 403 na tentativa de acessar o painel publicado.
+
+**Como concluir.** Em sessão autorizada, confirmar a versão e conferir uma prova individual e um kit na visualização A4. Verificar margens, identificação nas páginas seguintes, alternativas junto ao enunciado, assinaturas e separação do gabarito. Considerar que a emissão pode registrar atividade. Preferir uma emissão operacional já prevista. Não criar cadastros fictícios em produção.
+
+**Registro de conclusão.** Anotar data, versão, navegador e resultado, sem nomes, matrículas ou PDFs reais. Se houver falha, registrar os passos para reproduzir com dados simulados.
+
+## Decisões de escopo · consulta de 17/12/2026
+
+| Item | Situação na consulta | Próxima decisão |
+| --- | --- | --- |
+| [PR #55](https://github.com/joaoeverton86/app-checklist-seguranca/pull/55) | Aberto, ambiente Docker e SSH do Orca | Avaliar separadamente a necessidade e os acessos antes da integração. |
+| [PR #1](https://github.com/joaoeverton86/app-checklist-seguranca/pull/1) | Rascunho de autenticação do painel | Comparar com o fluxo atual e decidir se ainda se aplica. |
+
+Reconsultar o GitHub antes de agir. Esses PRs não fazem parte da entrega documental. A falha de simulação dos extintores foi resolvida no [PR #56](CHANGELOG.md).
+
+Ao abrir um item, registre evidência, impacto, próximo passo e como confirmar a resolução. Inclua responsável e prazo apenas quando acordados. Ao concluir, registre o resultado na entrega correspondente e retire o item da lista ativa.

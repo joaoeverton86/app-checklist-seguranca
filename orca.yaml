@@ -1,0 +1,25 @@
+scripts:
+  setup: npm install --no-audit --no-fund
+
+environmentRecipes:
+  - id: docker-ssh
+    name: Docker Local (SSH)
+    create: .\scripts\orca-vm\docker-ssh-create.cmd
+    suspend: .\scripts\orca-vm\docker-ssh-suspend.cmd
+    resume: .\scripts\orca-vm\docker-ssh-resume.cmd
+    destroy: .\scripts\orca-vm\docker-ssh-destroy.cmd
+    timeoutSeconds:
+      create: 600
+      suspend: 120
+      resume: 120
+      destroy: 120
+    passEnv:
+      - GH_TOKEN
+      - GITHUB_TOKEN
+      - DOCKER_*
+      - USERPROFILE
+      - APPDATA
+      - LOCALAPPDATA
+      - SystemRoot
+      - ProgramFiles
+      - ProgramFiles(x86)

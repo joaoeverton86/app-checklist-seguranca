@@ -87,3 +87,9 @@ teste-sync.html
 .idea/
 *.swp
 *.swo
+
+# --- Orca per-workspace Docker SSH keys & known_hosts ---
+scripts/orca-vm/id_ed25519
+scripts/orca-vm/id_ed25519.pub
+scripts/orca-vm/known_hosts
+scripts/orca-vm/known_hosts.old

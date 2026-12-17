@@ -1,0 +1,9 @@
+{
+    "baseImage":  "app-checklist-seguranca-orca-base:latest",
+    "snapshotId":  "app-checklist-seguranca-orca-auth:latest",
+    "authSourceSnapshotId":  "app-checklist-seguranca-orca-base:latest",
+    "sshUsername":  "orca",
+    "projectRoot":  "/home/orca/workspace",
+    "repoUrl":  "https://github.com/joaoeverton86/app-checklist-seguranca.git",
+    "repoRef":  "main"
+}

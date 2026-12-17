@@ -340,3 +340,24 @@ test('correta nula ou vazia não vira alternativa A no gabarito', () => {
     }
     assert.match(ctx.respostaCorretaDaQuestao(questao('Qual EPI prende o trabalhador na altura?', 0)), /^A\) /);
 });
+
+test('prova de dez questões mantém identificação em cada parte e assinaturas só ao final', () => {
+    const { ctx } = ambiente([]);
+    const cat = {
+        nome: 'NR-35',
+        carga_horaria: 8,
+        questoes: Array.from({ length: 10 }, (_, i) => questao('Pergunta ' + (i + 1), 0))
+    };
+    const prova = ctx.construirFolhaProvaColaborador(pessoas()[0], cat, '2026-12-17', 'PROVA.R00');
+    const partes = prova.split('<table class="prova-tabela">').slice(1);
+    assert.equal(partes.length, 2);
+    partes.forEach((parte, i) => {
+        assert.ok(parte.includes('Parte ' + (i + 1) + ' de 2'));
+        assert.match(parte, /Ana Altura/);
+        assert.match(parte, /PROVA.R00/);
+        assert.equal((parte.match(/bloco-titulo/g) || []).length, 5);
+    });
+    assert.match(partes[0], /Carga horária:<\/b> 8 h/);
+    assert.doesNotMatch(partes[0], /Assinatura/);
+    assert.match(partes[1], /6\. Pergunta 6[\s\S]*10\. Pergunta 10[\s\S]*Assinatura do colaborador/);
+});

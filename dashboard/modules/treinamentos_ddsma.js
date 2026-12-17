@@ -7842,6 +7842,29 @@ function renderRegistroDocsIndividuaisList() {
 }
 
 var DOC_INDIVIDUAL_CSS = `
+    @page prova_aluno { size: A4 portrait; margin: 13mm 15mm; }
+    .prova-aluno { max-width: 180mm; margin: auto; color: #172332; overflow-wrap: anywhere; }
+    .prova-tabela { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    .prova-tabela thead { display: table-header-group; }
+    .prova-tabela tr { break-inside: avoid; }
+    .prova-tabela td { border: none; padding: 0; font: 10.5pt/1.4 Arial, sans-serif; text-align: left; }
+    .prova-topo, .prova-id, .prova-assinaturas { display: flex; align-items: center; justify-content: space-between; gap: 4mm; }
+    .prova-topo { border-bottom: 2px solid #164878; padding-bottom: 2mm; color: #123d65; text-align: center; }
+    .prova-topo strong { font-size: 11pt; }
+    .prova-topo img { width: 32mm; height: 12mm; object-fit: contain; }
+    .prova-topo div:last-child { font-size: 9pt; text-align: right; min-width: 21mm; }
+    .prova-id { padding: 1.4mm 0; border-bottom: 1px solid #a6b7c8; }
+    .prova-instrucao { margin-top: 2mm; padding: 1mm 2mm; border-left: 3px solid #164878; font-size: 9.5pt; }
+    .prova-tabela tbody td { padding: 2.3mm 0; border-bottom: 1px solid #bbc9d6; }
+    .prova-tabela tbody tr:last-child td { border: none; }
+    .prova-aluno .bloco-titulo { margin: 0 0 1mm; font: bold 11pt/1.35 Arial, sans-serif; }
+    .prova-instrucao + .bloco-titulo { margin-top: 3mm; }
+    .prova-opcao { display: grid; grid-template-columns: 4mm 5mm 1fr; gap: 2mm; margin: 0.8mm 0 0 2mm; break-inside: avoid; }
+    .prova-opcao::before { content: ''; border: 1px solid #516377; height: 3.5mm; align-self: start; margin-top: .4mm; }
+    .prova-assinaturas { padding: 14mm 4mm 0; break-inside: avoid; }
+    .prova-assinaturas span { width: 45%; border-top: 1px solid; padding-top: 1mm; text-align: center; }
+    @media print { .print-prova-portrait.prova-aluno { page: prova_aluno; } }
+    @media screen { .prova-aluno { padding: 12mm; margin-bottom: 6mm; box-shadow: 0 1px 6px #bbb; } }
     @page { size: A4 portrait; margin: 12mm; }
     @page os_portrait { size: A4 portrait; margin: 8mm; }
     @page registro_portrait { size: A4 portrait; margin: 6mm 8mm; }
@@ -8919,26 +8942,43 @@ function construirFolhaTermoRecusa(r, cat, campos, data) {
 function construirFolhaProvaColaborador(colab, cat, data, codigoDoc) {
     const questoes = questoesDaProva(cat);
     if (questoes.length === 0) return '';
-    const letras = ['A', 'B', 'C', 'D'];
-    const alternativasDe = q => (Array.isArray(q?.alternativas) ? q.alternativas : []);
-    return `<div class="print-prova-portrait"><div class="folha">
-        <div style="text-align:center; margin-bottom: 10px;"><img src="${LOGO_COP_BASE64}" alt="COP" style="max-height:56px; object-fit:contain;"></div>
-        <div class="titulo" style="font-size:20px;">PROVA DE EFICÁCIA DO TREINAMENTO</div>
-        ${codigoDoc ? `<div class="subtitulo">${escapeHTML(codigoDoc)}</div>` : ''}
-        <div class="texto"><b>Treinamento:</b> ${escapeHTML(cat?.nome || '')} &nbsp; <b>Data:</b> ${formatSimpleDate(data)}</div>
-        <div class="texto"><b>Nome:</b> ${escapeHTML(colab?.nome || '')} &nbsp; <b>Matrícula:</b> ${escapeHTML(colab?.matricula || '')} &nbsp; <b>Função:</b> ${escapeHTML(colab?.funcao || '')}</div>
-        <div class="texto" style="margin:10px 0;">Marque com um X a alternativa correta de cada questão.</div>
-        ${questoes.map((q, i) => `
-            <div class="bloco">
-                <div class="bloco-titulo">${i + 1}. ${escapeHTML(q?.pergunta || '')}</div>
-                <div style="font-size:12px; line-height:1.8; padding-left:12px;">
-                    ${alternativasDe(q).map((alt, a) => `( &nbsp; ) ${letras[a] || ''}) ${escapeHTML(alt)}`).join('<br>')}
-                </div>
-            </div>`).join('')}
-        <div class="assinaturas">
-            ${blocoAssinatura(`${escapeHTML(colab?.nome || '')}<br>Assinatura do Colaborador`)}
+    const nome = escapeHTML(colab?.nome || '');
+    const total = Math.ceil(questoes.length / 5);
+    const tamanho = Math.ceil(questoes.length / total);
+    const cabecalho = grupo => `
+        <div class="prova-topo">
+            <img src="${LOGO_COP_BASE64}" alt="COP">
+            <div><strong>PROVA DE EFICÁCIA DO TREINAMENTO</strong><br>${escapeHTML(cat.nome || '')}</div>
+            <div>${codigoDoc ? escapeHTML(codigoDoc) + '<br>' : ''}${formatSimpleDate(data)}${total > 1 ? `<br>Parte ${grupo + 1} de ${total}` : ''}</div>
         </div>
-    </div></div>`;
+        <div class="prova-id"><span><b>Nome:</b> ${nome}</span><span><b>Matrícula:</b> ${escapeHTML(colab?.matricula || '')}</span></div>`;
+    const dados = `
+        <div class="prova-id"><span><b>Função:</b> ${escapeHTML(colab?.funcao || '')}</span>
+            ${cat.carga_horaria ? `<span><b>Carga horária:</b> ${escapeHTML(String(cat.carga_horaria))} h</span>` : ''}
+        </div>
+        <div class="prova-id"><span><b>Instrutor(a):</b> ___________________________________</span><span><b>Nota:</b> ________</span></div>
+        <div class="prova-instrucao">Leia cada questão e marque com um X apenas uma alternativa. Assine ao final da prova.</div>`;
+    const assinaturas = `<div class="prova-assinaturas">
+        <span>Assinatura do colaborador</span><span>Assinatura do avaliador</span>
+    </div>`;
+
+    // Limite por grupo. O navegador pode repetir o cabeçalho se o texto exigir outra folha.
+    return Array.from({ length: total }, (_, grupo) => {
+        const inicio = grupo * tamanho;
+        const itens = questoes.slice(inicio, inicio + tamanho);
+        return `<div class="print-prova-portrait prova-aluno">
+            <table class="prova-tabela"><thead><tr><td>${cabecalho(grupo)}</td></tr></thead>
+            <tbody>${itens.map((q, i) => `
+                <tr><td>
+                    ${!grupo && !i ? dados : ''}
+                    <div class="bloco-titulo">${inicio + i + 1}. ${escapeHTML(q.pergunta)}</div>
+                    ${alternativasDaQuestao(q).map(alt => `
+                        <div class="prova-opcao"><b>${alt.letra})</b><span>${escapeHTML(alt.texto)}</span></div>`).join('')}
+                    ${inicio + i + 1 === questoes.length ? assinaturas : ''}
+                </td></tr>`).join('')}
+            </tbody></table>
+        </div>`;
+    }).join('');
 }
 
 // ---- Geradores standalone (1 documento, 1 folha) ----

@@ -93,8 +93,8 @@ assert.match(css, /body\.dark-mode input\[type="month"\]/);
 assert.match(css, /body\.dark-mode input\[type="time"\]/);
 assert.match(css, /\.db-filter-buttons\s*\{[^}]*flex-wrap:\s*wrap/);
 
-assert.ok(html.includes('dashboard.js?v=303.37'), 'Cache-buster de dashboard.js deve ser 303.37');
-assert.ok(html.includes('modules/treinamentos_ddsma.js?v=303.18'), 'Cache-buster de treinamentos_ddsma.js deve ser 303.18');
+assert.ok(html.includes('dashboard.js?v=303.38'), 'Cache-buster de dashboard.js deve ser 303.38');
+assert.ok(html.includes('modules/treinamentos_ddsma.js?v=303.19'), 'Cache-buster de treinamentos_ddsma.js deve ser 303.19');
 assert.ok(html.includes('dashboard.css?v=296.3'), 'Cache-buster de dashboard.css deve ser 296.3');
 
 const copias = [

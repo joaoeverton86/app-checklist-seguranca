@@ -93,8 +93,56 @@ function abrirAba(storage, auth) {
     sandbox.window = sandbox;
     vm.createContext(sandbox);
     vm.runInContext(preparar(raiz, publica, arquivoLocal).arquivo('/__homol/login.js'), sandbox);
-    return { login, els, paginas, inits: () => inits, disparar(nome, ev) { (listeners[nome] || []).forEach(fn => fn(ev)); } };
+    return { login, els, paginas, inits: () => inits, aplicarVisibilidade: () => sandbox.aplicarVisibilidadeLoginDashboard(), disparar(nome, ev) { (listeners[nome] || []).forEach(fn => fn(ev)); } };
 }
+test('banner de homologação reserva altura dinâmica e o login nunca começa sob o banner', async () => {
+    const vm = require('node:vm');
+    const b = preparar(raiz, publica, arquivoLocal);
+    const status = { textContent: '' }, botao = { disabled: false };
+    const form = { elements: { email: { value: 'conta-ficticia@example.invalid' }, password: { value: '' } }, querySelector: () => botao };
+    const login = { style: {}, innerHTML: '' }, painel = { style: {} };
+    const banner = { rect: { height: 112, bottom: 112 }, observado: false, getBoundingClientRect() { return this.rect; } };
+    const itens = { bannerHomologacaoLtcat: banner, dashboardLoginScreen: login, loginHomologacao: form, loginHomologacaoStatus: status, dashboardApp: painel };
+    const ouvintes = {};
+    let observador = null;
+    class Observador { constructor(cb) { this.cb = cb; observador = this; } observe(el) { banner.observado = el === banner; } disconnect() {} }
+    const ctx = {
+        document: { getElementById: id => itens[id] },
+        localStorage: memoria(),
+        sbAuth: { auth: { getSession: async () => ({ data: { session: null } }), signInWithPassword: async () => ({}), onAuthStateChange() {} } },
+        window: { scrollY: 40, addEventListener: (nome, fn) => { ouvintes[nome] = fn; } },
+        ResizeObserver: Observador,
+        setTimeout() {},
+        showDbPage() {}
+    };
+    vm.createContext(ctx);
+    vm.runInContext(b.arquivo('/__homol/login.js'), ctx);
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    assert.ok(b.html.includes('id="bannerHomologacaoLtcat"'));
+    assert.doesNotMatch(b.arquivo('/__homol/login.js'), /padding:72px/);
+    assert.match(login.style.cssText, /position:fixed/);
+    assert.match(login.style.cssText, /overflow:auto/);
+    assert.match(login.style.cssText, /align-items:flex-start/);
+    assert.match(login.innerHTML, /margin:auto/);
+    // Usa rect.height sem somar window.scrollY: com scrollY=40 a reserva continua 112 px.
+    assert.equal(login.style.top, '112px');
+    assert.equal(banner.observado, true);
+    for (const evento of ['resize', 'orientationchange', 'load']) assert.equal(typeof ouvintes[evento], 'function');
+    // Banner quebra mais linhas em tela estreita: a reserva cresce e não cobre o título.
+    banner.rect = { height: 148, bottom: 148 };
+    ouvintes.resize();
+    assert.equal(login.style.top, '148px');
+    ouvintes.orientationchange();
+    assert.equal(login.style.top, '148px');
+    // Reflora via ResizeObserver (ex.: fonte/carregamento tardio) também atualiza a reserva.
+    banner.rect = { height: 96, bottom: 96 };
+    observador.cb();
+    assert.equal(login.style.top, '96px');
+    // Navegador antigo sem rect.height: usa rect.bottom como reserva.
+    banner.rect = { bottom: 120 };
+    observador.cb();
+    assert.equal(login.style.top, '120px');
+});
 test('login grava active_session; recarga e segunda aba permanecem no LTCAT; sair limpa as duas', async () => {
     const storage = memoria();
     let entradas = 0;
@@ -119,6 +167,11 @@ test('login grava active_session; recarga e segunda aba permanecem no LTCAT; sai
     assert.equal(recarga.inits(), 0);
     assert.equal(recarga.login.style.display, 'none');
     assert.ok(recarga.paginas.includes('ltcat'));
+    assert.ok(storage.getItem('active_session'), 'recarga mantém active_session gravada');
+    // Se o núcleo chamar aplicarVisibilidadeLoginDashboard após o reload, o painel continua aberto.
+    recarga.aplicarVisibilidade();
+    assert.equal(recarga.login.style.display, 'none');
+    assert.equal(recarga.els.get('dashboardApp').style.display, 'flex');
     const segunda = abrirAba(storage, { async signInWithPassword() { throw Error('segunda aba não pede senha'); }, async signOut() {}, onAuthStateChange() {} });
     segunda.disparar('DOMContentLoaded');
     assert.equal(segunda.login.style.display, 'none');
@@ -127,6 +180,11 @@ test('login grava active_session; recarga e segunda aba permanecem no LTCAT; sai
     assert.equal(storage.getItem('active_session'), null);
     assert.equal(storage.getItem('sb-aopcnutzorzuyenzjbsk-auth-token'), null);
     assert.equal(aba1.login.style.display, 'flex');
+    assert.equal(aba1.els.get('dashboardApp').style.display, 'none');
+    // Mesmo se o núcleo chamar a visibilidade depois do logout, volta ao login.
+    aba1.aplicarVisibilidade();
+    assert.equal(aba1.login.style.display, 'flex');
+    assert.equal(aba1.els.get('dashboardApp').style.display, 'none');
     segunda.disparar('storage', { key: 'active_session' });
     assert.equal(segunda.login.style.display, 'flex');
     assert.equal(segunda.els.get('dashboardApp').style.display, 'none');

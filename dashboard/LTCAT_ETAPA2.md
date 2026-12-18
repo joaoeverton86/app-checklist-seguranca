@@ -39,6 +39,18 @@ Na homologação, em 18/12/2026, a única conta que já editava foi promovida a 
 
 Se a coluna `papel` ou a tabela de agentes ainda não existir, o módulo volta ao cadastro da etapa 1 e avisa que a etapa 2 não está ativa. Não apaga registro antigo.
 
+## Migração corretiva — advisory lock em administradores
+
+Arquivo: `supabase/migrations/20261218150000_ltcat_etapa2_admin_lock.sql`.
+
+Aplica-se DEPOIS de `20261218_ltcat_etapa2.sql` já aplicada em homologação. NÃO reaplicar a etapa2. Não altera `ghe_catalogo` nem tabelas legadas.
+
+A minuta redefine `public.conceder_ltcat_acesso(uuid, text)` e `public.revogar_ltcat_acesso(uuid)` validando permissão/parâmetros antes do lock, adquirindo `pg_advisory_xact_lock(hashtext('ltcat'), hashtext('acessos_admin'))` (chave de 64 bits) e revalidando `ltcat_papel_atual()` após o lock antes da contagem de administradores. Isso serializa transações simultâneas: se dois administradores A e B revogarem/rebaixarem em paralelo, a segunda transação vê o `count` já atualizado e levanta `ULTIMO_ADMINISTRADOR` (`22023`) quando a operação deixaria o módulo sem admin.
+
+O check de último administrador passou a valer para QUALQUER administrador sendo rebaixado (`p_papel IS DISTINCT FROM 'administrador'` quando o alvo já é admin e `count(*) <= 1`) ou revogado (`count(*) <= 1`). A verificação anterior limitava-se ao autor da chamada.
+
+Atributos de segurança preservados: `REVOKE ALL`, `GRANT EXECUTE ... TO authenticated`, `SECURITY DEFINER`, `SET search_path = pg_catalog, public` e `NOTIFY pgrst, 'reload schema'`.
+
 ## Sessão
 
 A bancada grava `active_session` a partir do token do Supabase Auth antes do `DOMContentLoaded`, remove o `init()` do painel para não carregar as outras áreas no banco incompleto, e apaga as duas chaves no sair. Recarga e segunda aba reaproveitam o token. Token vencido não reabre o painel.

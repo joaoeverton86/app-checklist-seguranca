@@ -4,6 +4,8 @@
 
 Bancada reproduzível criada em `scripts/homologacao-ltcat.cjs`. Carrega o HTML e os scripts locais do painel completo, na ordem original, com SDK Supabase real. A configuração do núcleo é substituída somente na resposta HTTP da bancada, sem editar a versão de produção. Destino fixo: `sst-homologacao-ltcat` (`aopcnutzorzuyenzjbsk`).
 
+A migração corretiva `supabase/migrations/20261218150000_ltcat_etapa2_admin_lock.sql` precisa ser aplicada na homologação antes da validação final da etapa 2. Ela redefine `conceder_ltcat_acesso` e `revogar_ltcat_acesso` com `pg_advisory_xact_lock` para eliminar condição de corrida na contagem de administradores. Não aplicar em produção nem alterar `20261218_ltcat_etapa2.sql` já executada.
+
 A política de conteúdo permite conexões somente com esse Supabase, bloqueando produção, APIs locais, workers e envio de formulários. Arquivos servidos ficam em lista permitida; não expõe `.git`, `.env`, APIs ou a pasta scripts. Recusa chave administrativa e chave legada pertencente a outro projeto. Chaves modernas públicas não identificam o projeto no texto: uma chave incorreta deve falhar no Supabase de homologação, sem redirecionamento para produção.
 
 O preview automático da Vercel continua sem isolamento comprovado; não o usar para cadastros fictícios. Esta bancada não muda configurações remotas nem cria serviço administrativo.

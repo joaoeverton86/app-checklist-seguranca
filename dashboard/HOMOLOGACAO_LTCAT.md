@@ -34,13 +34,21 @@ A rota `/mobile` apresenta um iframe de 375 px para conferência de layout; não
 
 Falhas HTTP 504 e trocas durante operações pendentes permanecem cobertas por testes locais simulados; não provocar indisponibilidade no serviço real para reproduzi-las.
 
+## Sessão na bancada
+
+O `init()` do painel lê `active_session` no `DOMContentLoaded`. Sem essa chave, a tela de login cobre o aplicativo mesmo que o Supabase Auth já tenha restaurado o token. A bancada agora grava `active_session` de forma síncrona a partir da chave `sb-aopcnutzorzuyenzjbsk-auth-token` antes desse evento, no login e na abertura de outra aba. O `init()` original é retirado só na bancada, para não disparar `loadData()` das áreas que não existem nesse banco. O botão Sair apaga o token e a `active_session`. Um token com `expires_at` vencido não reabre o painel.
+
+Os campos de e-mail e senha da bancada usam fonte de 16 px. O HTML da bancada e a rota `/mobile` limitam a largura para não criar rolagem horizontal em 375 px. Isso não substitui o teste no celular.
+
+No painel real, uma matrícula salva sem sessão Auth não perde o login do painel. O LTCAT explica que a consulta do módulo depende da conta com e-mail.
+
 ## Evidências desta rodada
 
-- Quatro testes específicos da bancada: recusa de chaves indevidas, substituição sem alterar o fonte, isolamento CSP/lista de arquivos e ordem de carregamento/login real.
+- Quatro testes estruturais da bancada continuam válidos: recusa de chaves indevidas, substituição sem alterar o fonte, isolamento CSP/lista de arquivos e ordem de carregamento/login real. Nesta continuação, a suíte também cobre login, recarga, segunda aba, sair e token vencido. `npm run check:local` com Node 26: 49/49 arquivos.
 - `npm run check:local` com Node 26 aprovado: 48/48 arquivos de teste, lint de 25 módulos sem ocorrências e versão consistente. Os 18 cenários funcionais LTCAT continuam incluídos.
 - Após entrada manual de João, o navegador confirmou Auth real e os registros existentes. Menu, título e cabeçalho Segurança com `grupo-ativo` confirmados no painel completo.
 - Criado documento fictício de integração, editado até versão 2; recarga dos dados e histórico real mostraram versões 1 e 2. Criadas exposição e pendência vinculadas ao novo documento; nenhum resultado de medição ou conclusão foi inventado.
 - Concorrência: uma segunda aba não recebeu a sessão e não foi usada para gravação. A alteração concorrente foi feita via RPC no banco real, sob papel authenticated e identidade fictícia definidos somente na transação. A edição antiga no navegador foi recusada com “Outra sessão alterou este registro”. Consulta independente confirmou documento versão 3, revisão da alteração concorrente preservada e exatamente três eventos; exposição/pendência versão 1 com um evento cada.
-- Ao recarregar a página inteira, a bancada voltou ao login. Persistência de sessão entre recargas completas e abas não está validada neste navegador. Não atribuir a causa ao produto, SDK ou navegador sem diagnóstico. A recarga de dados pelo botão do módulo funcionou. Não ler/copiar tokens ou senhas para contornar a limitação.
+- A volta ao login depois da recarga foi reproduzida no código: o `init()` do painel ganhava de `exibirHomologacao()` porque `active_session` não era gravada. A correção está coberta por teste de login, recarga, segunda aba, sair e token vencido. Ainda falta repetir esse fluxo no navegador com a conta fictícia.
 
-Permanecem pendentes: diagnosticar persistência de sessão entre recargas completas/abas na bancada, troca real entre contas autorizadas, revisão final da bancada/ajustes, celular real e preparação de backup/plano de retorno antes da autorização de produção. O fluxo principal integrado de cadastro/edição/histórico/vínculos/conflito foi confirmado com dados fictícios no banco separado. Nenhuma migração, concessão de acesso ou alteração no banco de produção foi executada. Os registros fictícios desta rodada foram preservados na homologação para conferência.
+Permanecem pendentes: repetir a bancada no navegador depois desta correção, troca real entre contas autorizadas, celular real e backup antes de qualquer autorização de produção. A migração da etapa 2 não foi aplicada. Nenhuma alteração no banco de produção foi executada.

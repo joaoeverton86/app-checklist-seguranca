@@ -21,6 +21,12 @@ Reconsultar o GitHub antes de agir. Esses PRs não fazem parte da entrega docume
 
 Ao abrir um item, registre evidência, impacto, próximo passo e como confirmar a resolução. Inclua responsável e prazo apenas quando acordados. Ao concluir, registre o resultado na entrega correspondente e retire o item da lista ativa.
 
+## LTCAT etapas 1 e 2 · branch local · v303.43 · 18/12/2026
+
+Fases 1 e 2 implementadas em `cursor/ltcat-fases-1-2-0307`, sem pull request, sem merge, sem deploy e sem SQL aplicado. A minuta está em `supabase/migrations/20261218_ltcat_etapa2.sql`. Ver [LTCAT_ETAPA2.md](dashboard/LTCAT_ETAPA2.md).
+
+Antes de usar a estrutura nova, João precisa revisar a minuta e autorizar a aplicação só em `sst-homologacao-ltcat`. O primeiro administrador continua sendo inserido por SQL de papel privilegiado; a tela passa a cuidar das concessões seguintes. Falta repetir a bancada no navegador (reload e segunda aba) e o layout em celular real.
+
 ## LTCAT etapa 1 · PR #58 em rascunho · v303.42 · 18/12/2026
 
 Implementação e testes locais concluídos; fluxo autenticado exercitado no Supabase gratuito separado. Produção preservada. Ver [escopo, evidências e continuidade](dashboard/LTCAT_ETAPA1.md).

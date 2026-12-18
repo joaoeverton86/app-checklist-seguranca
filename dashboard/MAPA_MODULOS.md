@@ -103,3 +103,5 @@ Incremento local CNH v301.5 (2026-11-12): painel de Prontidão Operacional de Co
 LTCAT v303.41: considerar também o roteador `showDbPage` e os títulos redefinidos em `epi_estoque.js`, carregado após o núcleo. Regressão cobre a definição efetiva.
 
 LTCAT v303.42: mapa de grupo efetivo corrigido em `epi_estoque.js`; leitura de SQLSTATE antes de HTTP 5xx genérico; recarga por geração de sessão, sem aguardar getSession no callback Auth.
+
+LTCAT v303.43 (local, sem publicação): detalhe do documento, histórico legível, formulário em seções, alertas por GHE/agente e, após a minuta `20261218_ltcat_etapa2.sql`, medição estruturada, status Aprovado/Substituído e administração de `ltcat_acessos`. Ver [LTCAT_ETAPA2.md](LTCAT_ETAPA2.md). A migração não foi aplicada.

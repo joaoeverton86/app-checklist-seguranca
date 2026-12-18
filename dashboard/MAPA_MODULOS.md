@@ -95,3 +95,7 @@ Incremento local CNH v301.2: matriz interna aprovada por João; sete modelos, va
 Incremento local CNH v301.4 (2026-11-10): o cadastro de condutor passou a oferecer busca na base do Efetivo (`colaboradores_efetivo`, somente leitura) para preencher nome, função e setor automaticamente, com aviso quando já existe condutor com o mesmo nome. Nenhuma escrita/sincronização na base do Efetivo; o cadastro manual (Terceiros/PJ) continua livre e a tela degrada sem bloquear caso a base esteja indisponível.
 
 Incremento local CNH v301.5 (2026-11-12): painel de Prontidão Operacional de Condutores por Frente/Equipe, permitindo visualizar quem e quantos colaboradores estão autorizados a dirigir em cada frente de serviço, cruzamento de cobertura com efetivo da obra, alertas de CNH a vencer e filtro de seleção por Setor/Frente. Suíte CNH expandida para 18 blocos aprovados.
+
+## LTCAT — candidata local v303.40 (18/12/2026)
+
+`modules/ltcat.js` → `window.renderLtcatPanel`, rota `ltcat`, menu `navLtcat`. Documentos, exposições, pendências e histórico próprios; consulta GHE sem alteração. RPC e RLS próprias, sessão Supabase Auth e ACL explícita. Ver [LTCAT_ETAPA1.md](LTCAT_ETAPA1.md). Não publicado.

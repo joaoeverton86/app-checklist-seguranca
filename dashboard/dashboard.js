@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.38';
+var VERSAO_PAINEL = 'v303.40';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -533,6 +533,7 @@ var MODULOS_PAINEL_DISPONIVEIS = [
     { key: 'periculosidade', label: 'Periculosidade (NR-16)' },
     { key: 'placarlideres', label: '🏆 Placar de Líderes' },
     { key: 'geradorprompts', label: '💡 Gerador de Prompts IA' },
+    { key: 'ltcat', label: 'LTCAT — Cadastro e conferência' },
     { key: 'gestao_de_condutores', label: '🪪 Gestão de Condutores – CNH' },
     { key: 'ia_aprendizado', label: '🧠 Inteligência SST (IA)' },
     { key: 'apresentacoes_sst', label: '📽️ Apresentações SST' }
@@ -642,7 +643,7 @@ function aplicarRestricaoModulosPainelNoMenu() {
         ergonomia: 'navErgonomia',
         periculosidade: 'navPericulosidade',
         geradorprompts: 'navGeradorPrompts',
-        gestao_de_condutores: 'navGestaoDeCondutores',
+        ltcat: 'navLtcat', gestao_de_condutores: 'navGestaoDeCondutores',
         ia_aprendizado: 'navIaAprendizado',
         apresentacoes_sst: 'navApresentacoesSst'
     };
@@ -38374,6 +38375,7 @@ var DB_PAGE_TITLES = {
     planoacao: 'Plano de Ação Integrado (5W2H) — NR-01 / GRO',
     placarlideres: '🏆 Placar das Lideranças & Rotinas de Encarregados',
     geradorprompts: 'Gerador de Prompts IA',
+    ltcat: 'LTCAT — Cadastro e conferência',
     gestao_de_condutores: 'GESTÃO DE CONDUTORES - CNH',
     ia_aprendizado: 'Inteligência SST & Aprendizado Contínuo (IA aplicada à APR)',
     apresentacoes_sst: 'Apresentações SST & Evolução do Conhecimento da Obra'
@@ -39158,7 +39160,7 @@ async function salvarPerfilPainel() {
 // ================================================================
 var NAV_GROUP_POR_PAGINA = {
     checklists: 'seguranca', treinamentos: 'seguranca', ddsma: 'seguranca', apr: 'seguranca', matrizrisco: 'seguranca', planoacao: 'seguranca',
-    epi: 'seguranca', periculosidade: 'seguranca', extintores: 'seguranca', acidentes: 'seguranca', relatos: 'seguranca', cipa: 'seguranca', brigada: 'seguranca', gestao_de_condutores: 'seguranca', ia_aprendizado: 'seguranca', apresentacoes_sst: 'seguranca',
+    epi: 'seguranca', periculosidade: 'seguranca', extintores: 'seguranca', acidentes: 'seguranca', relatos: 'seguranca', cipa: 'seguranca', brigada: 'seguranca', ltcat: 'seguranca', gestao_de_condutores: 'seguranca', ia_aprendizado: 'seguranca', apresentacoes_sst: 'seguranca',
     saude: 'saude', psicossocial: 'saude', ergonomia: 'saude',
     ambiental: 'ambiente',
     efetivo: 'pessoas',
@@ -39244,7 +39246,7 @@ function showDbPage(pageId) {
     document.getElementById('page-' + pageId)?.classList.add('active');
 
     document.querySelectorAll('.db-nav-item').forEach(el => el.classList.remove('active'));
-    const navMap = { checklists: 'navChecklists', extintores: 'navExtintores', relatos: 'navRelatos', treinamentos: 'navTreinamentos', ddsma: 'navDdsma', efetivo: 'navEfetivo', matrizrisco: 'navMatrizRisco', planoacao: 'navPlanoAcao', acidentes: 'navAcidentes', saude: 'navSaude', psicossocial: 'navPsicossocial', epi: 'navEpi', apr: 'navApr', placarlideres: 'navPlacarLideres', ambiental: 'navAmbiental', compras: 'navCompras', cipa: 'navCipa', brigada: 'navBrigada', documentos: 'navDocumentos', acervodrive: 'navAcervoDrive', relatoriosms: 'navRelatorioSms', importexport: 'navImportExport', config: 'navConfig', usuariospainel: 'navUsuariosPainel', ergonomia: 'navErgonomia', periculosidade: 'navPericulosidade', geradorprompts: 'navGeradorPrompts', gestao_de_condutores: 'navGestaoDeCondutores', ia_aprendizado: 'navIaAprendizado', apresentacoes_sst: 'navApresentacoesSst' };
+    const navMap = { checklists: 'navChecklists', extintores: 'navExtintores', relatos: 'navRelatos', treinamentos: 'navTreinamentos', ddsma: 'navDdsma', efetivo: 'navEfetivo', matrizrisco: 'navMatrizRisco', planoacao: 'navPlanoAcao', acidentes: 'navAcidentes', saude: 'navSaude', psicossocial: 'navPsicossocial', epi: 'navEpi', apr: 'navApr', placarlideres: 'navPlacarLideres', ambiental: 'navAmbiental', compras: 'navCompras', cipa: 'navCipa', brigada: 'navBrigada', documentos: 'navDocumentos', acervodrive: 'navAcervoDrive', relatoriosms: 'navRelatorioSms', importexport: 'navImportExport', config: 'navConfig', usuariospainel: 'navUsuariosPainel', ergonomia: 'navErgonomia', periculosidade: 'navPericulosidade', geradorprompts: 'navGeradorPrompts', ltcat: 'navLtcat', gestao_de_condutores: 'navGestaoDeCondutores', ia_aprendizado: 'navIaAprendizado', apresentacoes_sst: 'navApresentacoesSst' };
     document.getElementById(navMap[pageId])?.classList.add('active');
     abrirGrupoNavPagina(pageId);
     destacarGrupoAtivo(pageId);
@@ -39266,6 +39268,9 @@ function showDbPage(pageId) {
     }
     if (pageId === 'apresentacoes_sst') {
         if (typeof window.renderApresentacoesSstPanel === 'function') window.renderApresentacoesSstPanel();
+    }
+    if (pageId === 'ltcat') {
+        if (typeof window.renderLtcatPanel === 'function') window.renderLtcatPanel();
     }
     if (pageId === 'gestao_de_condutores') {
         const elCond = document.getElementById('page-gestao_de_condutores');

@@ -20,3 +20,9 @@
 Reconsultar o GitHub antes de agir. Esses PRs não fazem parte da entrega documental. A falha de simulação dos extintores foi resolvida no [PR #56](CHANGELOG.md).
 
 Ao abrir um item, registre evidência, impacto, próximo passo e como confirmar a resolução. Inclua responsável e prazo apenas quando acordados. Ao concluir, registre o resultado na entrega correspondente e retire o item da lista ativa.
+
+## LTCAT etapa 1 · candidata local v303.40 · 18/12/2026
+
+Implementação e testes locais concluídos; fluxo autenticado exercitado no Supabase gratuito separado. Produção preservada. Ver [escopo, evidências e continuidade](dashboard/LTCAT_ETAPA1.md).
+
+Pendentes: revisão independente, teste integrado no painel, celular real e autorização expressa de envio da branch/PR. Não publicar ou migrar produção automaticamente. A primeira cópia local foi perdida em manutenção; código reconstruído e verificações repetidas, com pacote de continuidade separado.

@@ -20,7 +20,7 @@ function ambiente(op = {}) {
         }
     };
     sandbox.window = sandbox; vm.createContext(sandbox); vm.runInContext(codigo, sandbox);
-    return { core: sandbox.LtcatCore, sandbox, root, requests, trocar(s) { session = s; listener('SIGNED_OUT', s); } };
+    return { core: sandbox.LtcatCore, sandbox, root, requests, trocar(s) { session = s; listener(s ? 'SIGNED_IN' : 'SIGNED_OUT', s); } };
 }
 const registro = extra => ({ tipo: 'documento', titulo: 'Documento local', status: 'Rascunho', prioridade: 'Média', dados: {}, ...extra });
 test('rascunho preserva campos desconhecidos como pendências, sem concluir enquadramento', () => {
@@ -114,4 +114,51 @@ test('resposta perdida preserva rascunho e impede segundo envio; cancelar perman
     await a.escopo.executar(a.evento); assert.equal(a.escopo.editor, a.draft); assert.equal(a.escopo.state.rows.length, 0);
     assert.equal(a.botoes[0].disabled, true); assert.equal(a.botoes[1].disabled, false);
     assert.equal(a.escopo.dialog.open, true); assert.equal(a.mensagem.textContent, 'Resposta perdida');
+});
+
+test('roteador efetivo após epi_estoque inicializa LTCAT, destaca menu e respeita permissão', () => {
+    const epi = fs.readFileSync(path.join(raiz, 'dashboard/modules/epi_estoque.js'), 'utf8');
+    const html = fs.readFileSync(path.join(raiz, 'dashboard/index.html'), 'utf8');
+    assert.ok(html.indexOf('src="dashboard.js?') < html.indexOf('src="modules/epi_estoque.js?'));
+    const inicio = epi.indexOf('function showDbPage(pageId) {');
+    const fim = epi.indexOf('\n// ============================================', inicio);
+    let chamadas = 0, permitido = true;
+    const elementos = new Map();
+    const el = id => { if (!elementos.has(id)) elementos.set(id, { classList: { add: x => elementos.get(id).ativa = x }, textContent: '' }); return elementos.get(id); };
+    const ctx = { document: { querySelectorAll: () => [], getElementById: el }, moduloPermitidoPainel: () => permitido,
+        alert() {}, abrirGrupoNavPagina() {}, destacarGrupoAtivo() {}, atualizarAvisosPermissaoPagina() {},
+        window: { renderLtcatPanel() { chamadas++; } } };
+    vm.createContext(ctx);
+    const titulos = epi.slice(epi.indexOf('var DB_PAGE_TITLES = {'), epi.indexOf('};', epi.indexOf('var DB_PAGE_TITLES = {')) + 2);
+    vm.runInContext(titulos + '\n' + epi.slice(inicio, fim), ctx);
+    ctx.showDbPage('ltcat'); assert.equal(chamadas, 1);
+    assert.equal(el('page-ltcat').ativa, 'active'); assert.equal(el('navLtcat').ativa, 'active');
+    assert.match(el('pageTitle').textContent, /LTCAT/);
+    permitido = false; ctx.showDbPage('ltcat'); assert.equal(chamadas, 1);
+});
+test('HTTP 504 após commit bloqueia reenvio no formulário; erros de validação permitem correção', async () => {
+    for (const status of [500, 502, 503, 504, 408, 400]) {
+        const a = fluxoSalvar(null);
+        a.escopo.state.geracao = 0;
+        a.escopo.window = { SUPABASE_URL: 'https://local.invalid', SUPABASE_KEY: 'local' };
+        let envios = 0;
+        a.escopo.fetch = async () => { envios++; return { ok: false, status, json: async () => ({}) }; };
+        const trecho = codigo.slice(codigo.indexOf('    async function requisicao('), codigo.indexOf('    async function paginar('));
+        vm.runInContext(trecho, a.escopo);
+        await a.escopo.executar(a.evento);
+        assert.equal(a.botoes[0].disabled, status !== 400); assert.equal(a.botoes[1].disabled, false);
+        await a.escopo.executar(a.evento); assert.equal(envios, status === 400 ? 2 : 1);
+        if (status !== 400) assert.match(a.mensagem.textContent, /recarregue.*conferir/);
+    }
+});
+test('troca direta de usuário e logout limpam busca, filtro e aba antes da próxima sessão', async () => {
+    const a = ambiente();
+    vm.runInContext(codigo.replace('    window.renderLtcatPanel = async function () {', '    window.estadoTeste = state;\n    window.renderLtcatPanel = async function () {'), a.sandbox);
+    await a.sandbox.renderLtcatPanel();
+    const s = a.sandbox.estadoTeste;
+    s.consulta = 'texto privado'; s.filtro = 'Arquivado'; s.tipo = 'pendencia';
+    a.trocar({ user: { id: 'outra-pessoa' }, access_token: 'token-local' });
+    assert.equal(s.consulta, ''); assert.equal(s.filtro, ''); assert.equal(s.tipo, 'documento');
+    await a.sandbox.renderLtcatPanel(); assert.doesNotMatch(a.root.innerHTML, /texto privado/);
+    s.consulta = 'outra pesquisa'; a.trocar(null); assert.equal(s.consulta, '');
 });

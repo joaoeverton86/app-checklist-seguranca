@@ -21,8 +21,8 @@ Reconsultar o GitHub antes de agir. Esses PRs não fazem parte da entrega docume
 
 Ao abrir um item, registre evidência, impacto, próximo passo e como confirmar a resolução. Inclua responsável e prazo apenas quando acordados. Ao concluir, registre o resultado na entrega correspondente e retire o item da lista ativa.
 
-## LTCAT etapa 1 · candidata local v303.40 · 18/12/2026
+## LTCAT etapa 1 · PR #58 em rascunho · v303.41 · 18/12/2026
 
 Implementação e testes locais concluídos; fluxo autenticado exercitado no Supabase gratuito separado. Produção preservada. Ver [escopo, evidências e continuidade](dashboard/LTCAT_ETAPA1.md).
 
-Pendentes: revisão independente, teste integrado no painel, celular real e autorização expressa de envio da branch/PR. Não publicar ou migrar produção automaticamente. A primeira cópia local foi perdida em manutenção; código reconstruído e verificações repetidas, com pacote de continuidade separado.
+Revisão independente identificou navegação vazia, reenvio após HTTP 504 e busca persistente entre usuários; correções locais e testes de regressão na v303.41. Pendentes: nova revisão das correções, teste integrado no painel e celular real. Envio da branch e atualização do PR autorizados por João; merge e produção continuam pendentes. Não publicar ou migrar produção automaticamente. A primeira cópia local foi perdida em manutenção; código reconstruído e verificações repetidas, com pacote de continuidade separado.

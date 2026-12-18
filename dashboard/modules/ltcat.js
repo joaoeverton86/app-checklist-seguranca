@@ -61,6 +61,7 @@
     const state = { tipo: 'documento', rows: [], ghes: [], consulta: '', filtro: '', geracao: 0, uid: null, acesso: null, carregado: false, erro: '', aviso: '' };
     let root, dialog, ocupado = false, editor = null, authSubscription = null;
     function limpar() {
+        state.consulta = ''; state.filtro = ''; state.tipo = 'documento'; state.erro = ''; state.aviso = '';
         state.geracao++; state.rows = []; state.ghes = []; state.uid = null; state.acesso = null; state.carregado = false;
         if (dialog?.open) dialog.close(); editor = null;
     }
@@ -89,6 +90,11 @@
         }
         if (c.geracao !== state.geracao) throw Error('A sessão mudou durante a operação. Reabra o módulo.');
         if (!res.ok) {
+            // Proxies podem devolver erro mesmo depois de o banco confirmar a transação.
+            if (body !== undefined && (res.status >= 500 || res.status === 408)) {
+                const erro = Error('Gravação não confirmada. Feche e recarregue para conferir os registros antes de tentar novamente.');
+                erro.ambigua = true; throw erro;
+            }
             let e = {}; try { e = await res.json(); } catch (_) { /* Resposta não JSON. */ }
             if (res.status === 409 || e.code === '40001') throw Error('Outra sessão alterou este registro. Feche e recarregue antes de editar.');
             if (res.status === 401 || res.status === 403) throw Error('Sessão sem permissão para esta operação. Solicite a liberação do módulo LTCAT.');

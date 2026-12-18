@@ -134,5 +134,3 @@ REVOKE ALL ON FUNCTION public.salvar_ltcat_registro(uuid,integer,jsonb) FROM PUB
 GRANT EXECUTE ON FUNCTION public.salvar_ltcat_registro(uuid,integer,jsonb) TO authenticated;
 NOTIFY pgrst, 'reload schema';
 COMMIT;
-
-

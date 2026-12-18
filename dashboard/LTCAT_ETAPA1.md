@@ -1,6 +1,6 @@
-# LTCAT — primeira etapa, candidata v303.40
+# LTCAT — primeira etapa, candidata v303.41
 
-Situação em 18/12/2026: implementação local na branch `feat/ltcat-etapa1`, base `25bf6e4741902806e4aeac2809698ccfd27dd352`. Sem push, PR, integração ou publicação em produção.
+Situação em 18/12/2026: implementação local na branch `feat/ltcat-etapa1`, base `25bf6e4741902806e4aeac2809698ccfd27dd352`. PR #58 em rascunho, sem integração ou publicação em produção.
 
 ## Uso passo a passo
 
@@ -23,7 +23,7 @@ O advisor apresentou aviso sobre função SECURITY DEFINER acessível ao papel a
 
 ## Evidências e limites
 
-- Após recuperação: `npm run check:local` com Node 26 aprovado, 47/47 arquivos de teste; sintaxe, lint e cache de versão aprovados. Onze cenários específicos do módulo.
+- Após recuperação: `npm run check:local` com Node 26 aprovado, 47/47 arquivos de teste; sintaxe, lint e cache de versão aprovados. Quatorze cenários específicos do módulo.
 - PostgreSQL local PGlite: criação, edição, histórico, conflito, referências, validações e controle de acesso aprovados. JSDOM: editor, cancelamento, histórico, paginação, sessão, escape e falhas de resposta aprovados.
 - Antes da manutenção: navegador com Auth real e banco de homologação validou criação/edição/histórico, documento/exposição/pendência, leitura sem edição, negação sem ACL e conflito entre duas abas. Leituras/RPC anônimas e token inválido foram recusados.
 - Após recuperação: navegador autenticado voltou a mostrar os três tipos de registro e documento versão 3 preservados. Não repetiu toda a sequência de gravação. A verificação final de tela compacta foi interrompida por política do navegador e permanece pendente.
@@ -33,4 +33,14 @@ O advisor apresentou aviso sobre função SECURITY DEFINER acessível ao papel a
 
 A manutenção automática removeu a primeira cópia local e os commits não enviados `0dc106d` e `3ea7fbe`. Os arquivos foram reconstruídos a partir dos registros da conversa e a migração recuperada do histórico aplicado na homologação. Não tratar aqueles commits como disponíveis. As verificações locais foram repetidas. O pacote de continuidade contém patch e arquivos sem credenciais nem documentos reais.
 
-Próximo passo: revisar a branch, obter autorização expressa para envio ao GitHub e abertura de PR em rascunho. Depois validar em preview isolado, mantendo as variáveis apontadas exclusivamente para homologação. Merge e produção exigem decisão posterior específica.
+Próximo passo: revisar as correções do PR #58 e validar em preview isolado, mantendo as variáveis apontadas exclusivamente para homologação. Merge e produção exigem decisão posterior específica.
+
+## Correções após revisão independente · v303.41
+
+O roteador redefinido em `epi_estoque.js` agora inicializa LTCAT e inclui título e destaque do menu. A função do núcleo não era a última definição carregada. Teste executa a definição efetiva e verifica também a recusa por permissão.
+
+POST com HTTP 5xx ou 408 é tratado como resultado incerto: o formulário conserva o rascunho e bloqueia Salvar, mantendo Fechar disponível. O usuário deve recarregar e conferir os registros antes de criar outro. Isso impede o reenvio direto após 504; não implementa idempotência durável entre recargas ou abas. Erros de validação continuam permitindo correção.
+
+Logout e troca direta de identidade limpam consulta, filtro, aba e mensagens além dos dados. Novos testes exercitam troca de identidade, HTTP 504 e o roteador efetivo. Removidas linhas vazias extras no fim do SQL, sem mudança semântica e sem reaplicação no Supabase.
+
+Esta rodada usa testes locais com serviços simulados; não repete navegador completo nem Supabase real. Validação integrada e nova revisão independente permanecem necessárias.

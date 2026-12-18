@@ -61,6 +61,7 @@
     const state = { tipo: 'documento', rows: [], ghes: [], consulta: '', filtro: '', geracao: 0, uid: null, acesso: null, carregado: false, erro: '', aviso: '' };
     let root, dialog, ocupado = false, editor = null, authSubscription = null;
     function limpar() {
+        ocupado = false; // Operações de gerações anteriores não bloqueiam a nova sessão.
         state.consulta = ''; state.filtro = ''; state.tipo = 'documento'; state.erro = ''; state.aviso = '';
         state.geracao++; state.rows = []; state.ghes = []; state.uid = null; state.acesso = null; state.carregado = false;
         if (dialog?.open) dialog.close(); editor = null;
@@ -90,13 +91,14 @@
         }
         if (c.geracao !== state.geracao) throw Error('A sessão mudou durante a operação. Reabra o módulo.');
         if (!res.ok) {
+            let e = {}; try { e = await res.json(); } catch (_) { /* Resposta não JSON. */ }
+            if (res.status === 409 || e.code === '40001') throw Error('Outra sessão alterou este registro. Feche e recarregue antes de editar.');
+            if (e.code === 'P0002') throw Error('Registro não encontrado. Feche e recarregue a lista antes de continuar.');
             // Proxies podem devolver erro mesmo depois de o banco confirmar a transação.
             if (body !== undefined && (res.status >= 500 || res.status === 408)) {
                 const erro = Error('Gravação não confirmada. Feche e recarregue para conferir os registros antes de tentar novamente.');
                 erro.ambigua = true; throw erro;
             }
-            let e = {}; try { e = await res.json(); } catch (_) { /* Resposta não JSON. */ }
-            if (res.status === 409 || e.code === '40001') throw Error('Outra sessão alterou este registro. Feche e recarregue antes de editar.');
             if (res.status === 401 || res.status === 403) throw Error('Sessão sem permissão para esta operação. Solicite a liberação do módulo LTCAT.');
             if (e.code === 'PGRST202' || e.code === '42P01' || res.status === 404) throw Error('O banco LTCAT ainda não foi ativado. A migração deve ser homologada antes do uso.');
             throw Error('Não foi possível concluir a operação. Confira a conexão e tente recarregar.');
@@ -127,7 +129,7 @@
             if (geracao !== state.geracao) return;
             state.acesso = acesso[0]; state.rows = rows; state.ghes = ghes; state.aviso = aviso; state.carregado = true;
         } catch (e) { if (geracao === state.geracao) { state.rows = []; state.acesso = null; state.erro = e.message; } }
-        finally { ocupado = false; if (geracao === state.geracao) render(); }
+        finally { if (geracao === state.geracao) { ocupado = false; render(); } }
     }
     function botao(acao, rotulo, extras = '') { return `<button type="button" class="db-filter-btn" data-ltcat="${acao}" ${extras}>${rotulo}</button>`; }
     function render() {
@@ -223,9 +225,11 @@ ${!state.carregado ? (ocupado ? '<p role="status">Carregando registros...</p>' :
             state.rows = [result, ...state.rows.filter(x => x.id !== result.id)]; editor = null; dialog.close();
         } catch (err) { if (edit === editor) { edit.ambigua = !!err.ambigua; msg.textContent = confirmado ? 'Registro gravado. Recarregue para confirmar a lista.' : err.message; } }
         finally {
-            ocupado = false;
-            if (edit === editor && dialog?.open) e.target.querySelectorAll('button').forEach(b => { b.disabled = b.type === 'submit' && edit.ambigua; });
-            else if (confirmado && edit.geracao === state.geracao) render();
+            if (edit.geracao === state.geracao) {
+                ocupado = false;
+                if (edit === editor && dialog?.open) e.target.querySelectorAll('button').forEach(b => { b.disabled = b.type === 'submit' && edit.ambigua; });
+                else if (confirmado) render();
+            }
         }
     }
     async function historico(id) {
@@ -246,7 +250,15 @@ ${!state.carregado ? (ocupado ? '<p role="status">Carregando registros...</p>' :
         root = document.getElementById('page-ltcat'); if (!root) return;
         if (!authSubscription && window.sbAuth?.auth?.onAuthStateChange) {
             authSubscription = window.sbAuth.auth.onAuthStateChange((event, session) => {
-                if (event === 'SIGNED_OUT' || (state.uid && session?.user?.id !== state.uid)) { limpar(); render(); }
+                const uid = session?.user?.id || null;
+                if (event === 'SIGNED_OUT' || uid !== state.uid) {
+                    limpar(); state.uid = uid;
+                    if (!uid) state.erro = 'Entre com seu e-mail e senha para acessar o LTCAT.';
+                    render();
+                    const geracao = state.geracao;
+                    // Sai do callback do Auth antes de getSession, evitando espera circular no SDK.
+                    if (uid) Promise.resolve().then(() => { if (geracao === state.geracao) return carregar(); });
+                }
             });
         }
         await carregar();

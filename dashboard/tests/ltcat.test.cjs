@@ -19,7 +19,7 @@ function ambiente(op = {}) {
             return { ok: true, json: async () => url.includes('ltcat_acessos') ? [{ pode_editar: true }] : [] };
         }
     };
-    sandbox.window = sandbox; vm.createContext(sandbox); vm.runInContext(codigo, sandbox);
+    sandbox.window = sandbox; vm.createContext(sandbox); vm.runInContext(codigo.replace('const state = {', 'const state = window.estadoTeste = {'), sandbox);
     return { core: sandbox.LtcatCore, sandbox, root, requests, trocar(s) { session = s; listener(s ? 'SIGNED_IN' : 'SIGNED_OUT', s); } };
 }
 const registro = extra => ({ tipo: 'documento', titulo: 'Documento local', status: 'Rascunho', prioridade: 'Média', dados: {}, ...extra });
@@ -130,7 +130,10 @@ test('roteador efetivo após epi_estoque inicializa LTCAT, destaca menu e respei
         window: { renderLtcatPanel() { chamadas++; } } };
     vm.createContext(ctx);
     const titulos = epi.slice(epi.indexOf('var DB_PAGE_TITLES = {'), epi.indexOf('};', epi.indexOf('var DB_PAGE_TITLES = {')) + 2);
-    vm.runInContext(titulos + '\n' + epi.slice(inicio, fim), ctx);
+    const mapaInicio = epi.indexOf('var NAV_GROUP_POR_PAGINA = {');
+    const mapa = epi.slice(mapaInicio, epi.indexOf('};', mapaInicio) + 2);
+    vm.runInContext(mapa + '\n' + titulos + '\n' + epi.slice(inicio, fim), ctx);
+    assert.equal(ctx.NAV_GROUP_POR_PAGINA.ltcat, 'seguranca');
     ctx.showDbPage('ltcat'); assert.equal(chamadas, 1);
     assert.equal(el('page-ltcat').ativa, 'active'); assert.equal(el('navLtcat').ativa, 'active');
     assert.match(el('pageTitle').textContent, /LTCAT/);
@@ -161,4 +164,52 @@ test('troca direta de usuário e logout limpam busca, filtro e aba antes da pró
     assert.equal(s.consulta, ''); assert.equal(s.filtro, ''); assert.equal(s.tipo, 'documento');
     await a.sandbox.renderLtcatPanel(); assert.doesNotMatch(a.root.innerHTML, /texto privado/);
     s.consulta = 'outra pesquisa'; a.trocar(null); assert.equal(s.consulta, '');
+});
+
+const esvaziarFila = async () => { for (let i = 0; i < 80; i++) await Promise.resolve(); };
+test('erro SQL 40001/P0002 com HTTP 500 mantém motivo específico; proxy 504 continua incerto', async () => {
+    for (const [code, mensagem] of [['40001', /Outra sessão/], ['P0002', /Registro não encontrado/]]) {
+        const a = fluxoSalvar(null);
+        a.escopo.window = { SUPABASE_URL: 'https://local.invalid', SUPABASE_KEY: 'local' };
+        a.escopo.fetch = async () => ({ ok: false, status: 500, json: async () => ({ code }) });
+        vm.runInContext(codigo.slice(codigo.indexOf('    async function requisicao('), codigo.indexOf('    async function paginar(')), a.escopo);
+        await a.escopo.executar(a.evento);
+        assert.match(a.mensagem.textContent, mensagem); assert.equal(a.draft.ambigua, false);
+    }
+});
+test('troca de usuário recarrega automaticamente sem reentrada nem botão Recarregar', async () => {
+    let titulo = 'Usuário anterior';
+    const a = ambiente({ fetch: async url => ({ ok: true, json: async () => url.includes('ltcat_acessos') ? [{ pode_editar: true }] : url.includes('ltcat_registros') ? [registro({ id: titulo, titulo })] : [] }) });
+    await a.sandbox.renderLtcatPanel(); assert.equal(a.sandbox.estadoTeste.rows[0].titulo, 'Usuário anterior');
+    titulo = 'Nova sessão carregada'; a.trocar({ user: { id: 'uid-novo' }, access_token: 'token-local' });
+    assert.doesNotMatch(a.root.innerHTML, /Usuário anterior/);
+    await esvaziarFila(); assert.equal(a.sandbox.estadoTeste.rows[0].titulo, 'Nova sessão carregada');
+    assert.doesNotMatch(a.root.innerHTML, /Carregando registros/);
+});
+test('troca durante carregamento inicia consulta nova e resposta antiga não libera sua trava', async () => {
+    const liberar = []; let consultas = 0;
+    const a = ambiente({ fetch: async url => {
+        if (url.includes('ltcat_acessos')) return { ok: true, json: async () => [{ pode_editar: true }] };
+        if (url.includes('ltcat_registros')) {
+            const indice = consultas++;
+            await new Promise(resolve => liberar[indice] = resolve);
+            return { ok: true, json: async () => [registro({ id: String(indice), titulo: indice ? 'Dados novos' : 'Dados antigos' })] };
+        }
+        return { ok: true, json: async () => [] };
+    } });
+    const primeira = a.sandbox.renderLtcatPanel(); await esvaziarFila(); assert.equal(consultas, 1);
+    a.trocar({ user: { id: 'uid-novo' }, access_token: 'token-local' });
+    await esvaziarFila(); assert.equal(consultas, 2);
+    liberar[0](); await primeira;
+    assert.match(a.root.innerHTML, /Carregando registros/); assert.doesNotMatch(a.root.innerHTML, /Dados antigos/);
+    await a.sandbox.renderLtcatPanel(); assert.equal(consultas, 2);
+    liberar[1](); await esvaziarFila(); assert.equal(a.sandbox.estadoTeste.rows[0].titulo, 'Dados novos');
+    assert.doesNotMatch(a.root.innerHTML, /Carregando registros|Dados antigos/);
+});
+test('gravação antiga terminando após troca de sessão não libera a operação nova', async () => {
+    const a = fluxoSalvar(null); let liberar;
+    a.escopo.requisicao = async () => { await new Promise(resolve => liberar = resolve); return { id: 'antigo', versao: 1 }; };
+    const salvamento = a.escopo.executar(a.evento); await esvaziarFila();
+    a.escopo.state.geracao = 1; a.escopo.editor = null; a.escopo.ocupado = true;
+    liberar(); await salvamento; assert.equal(a.escopo.ocupado, true); assert.equal(a.escopo.state.rows.length, 0);
 });

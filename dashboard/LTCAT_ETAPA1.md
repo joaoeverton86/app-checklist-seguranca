@@ -1,4 +1,4 @@
-# LTCAT — primeira etapa, candidata v303.41
+# LTCAT — primeira etapa, candidata v303.42
 
 Situação em 18/12/2026: implementação local na branch `feat/ltcat-etapa1`, base `25bf6e4741902806e4aeac2809698ccfd27dd352`. PR #58 em rascunho, sem integração ou publicação em produção.
 
@@ -23,7 +23,7 @@ O advisor apresentou aviso sobre função SECURITY DEFINER acessível ao papel a
 
 ## Evidências e limites
 
-- Após recuperação: `npm run check:local` com Node 26 aprovado, 47/47 arquivos de teste; sintaxe, lint e cache de versão aprovados. Quatorze cenários específicos do módulo.
+- Após recuperação: `npm run check:local` com Node 26 aprovado, 47/47 arquivos de teste; sintaxe, lint e cache de versão aprovados. Dezoito cenários específicos do módulo.
 - PostgreSQL local PGlite: criação, edição, histórico, conflito, referências, validações e controle de acesso aprovados. JSDOM: editor, cancelamento, histórico, paginação, sessão, escape e falhas de resposta aprovados.
 - Antes da manutenção: navegador com Auth real e banco de homologação validou criação/edição/histórico, documento/exposição/pendência, leitura sem edição, negação sem ACL e conflito entre duas abas. Leituras/RPC anônimas e token inválido foram recusados.
 - Após recuperação: navegador autenticado voltou a mostrar os três tipos de registro e documento versão 3 preservados. Não repetiu toda a sequência de gravação. A verificação final de tela compacta foi interrompida por política do navegador e permanece pendente.
@@ -44,3 +44,21 @@ POST com HTTP 5xx ou 408 é tratado como resultado incerto: o formulário conser
 Logout e troca direta de identidade limpam consulta, filtro, aba e mensagens além dos dados. Novos testes exercitam troca de identidade, HTTP 504 e o roteador efetivo. Removidas linhas vazias extras no fim do SQL, sem mudança semântica e sem reaplicação no Supabase.
 
 Esta rodada usa testes locais com serviços simulados; não repete navegador completo nem Supabase real. Validação integrada e nova revisão independente permanecem necessárias.
+
+## Segunda revisão independente · candidata v303.42
+
+Correções do parecer encaminhado por João: `NAV_GROUP_POR_PAGINA` efetivo inclui LTCAT em Segurança; erros SQL `40001` e `P0002` são interpretados antes do tratamento genérico de HTTP 500; troca de identidade agenda nova consulta fora do callback de Auth. A troca libera o bloqueio da geração antiga, e respostas/finalizações antigas não liberam nem sobrescrevem operações da sessão nova. Erros 5xx/408 desconhecidos continuam bloqueando reenvio para evitar duplicidade.
+
+Novos cenários locais: SQLSTATE com HTTP 500, recarga automática na troca de usuário, troca durante carregamento com respostas em ordem invertida e gravação antiga encerrada durante operação nova. Associação do grupo também verificada no roteador efetivo. Nenhuma alteração SQL nesta revisão.
+
+### Atenção ao preview
+
+O `dashboard.js` contém URL e configuração públicas do Supabase de produção diretamente no código; `vercel.json` publica arquivos estáticos da raiz. Não considerar o preview do PR isolado só por ter outra URL. A inspeção autenticada do arquivo implantado via conector Vercel terminou em 401; não foi possível confirmar o conteúdo servido. Até comprovar substituição/isolamento, tratar o preview como potencialmente conectado à produção e não inserir dados fictícios nele. Variáveis da Vercel, sozinhas, não substituem constantes de um JavaScript estático.
+
+A bancada local anterior substituiu serviços e bloqueou rede; isso não alterou a configuração do preview. Preparar um ambiente completo apontando exclusivamente para homologação é uma pendência separada anterior aos testes reais integrados. Não foi feito deploy manual nem modificação na Vercel nesta revisão.
+
+### Liberação de acesso
+
+Não existe tela de administração de `ltcat_acessos` nesta etapa. A liberação é manual por administrador autorizado do projeto Supabase, usando o UID da conta Auth e definindo leitura ou edição. Proposta de responsável operacional: João, proprietário do sistema, confirmando cada concessão. Não atribuir a concessão aos próprios usuários do módulo nem criar endpoint administrativo público. Homologação usa somente contas fictícias autorizadas. Registrar ambiente, UID, nível, aprovador e data sem senhas. Produção depende de autorização posterior e verificação das políticas reais.
+
+A revisão do Grok é evidência independente estática e não equivale a garantia de ausência de falhas ou regressões. Permanecem pendentes teste integrado com Auth/API reais isolados, celular real e nova conferência dos ajustes antes de merge.

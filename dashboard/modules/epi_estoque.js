@@ -4972,6 +4972,7 @@ async function salvarPerfilPainel() {
 // MENU LATERAL EM GRUPOS (accordion por pilar de SSMA)
 // ================================================================
 var NAV_GROUP_POR_PAGINA = {
+    ltcat: 'seguranca',
     checklists: 'seguranca', treinamentos: 'seguranca', ddsma: 'seguranca', apr: 'seguranca', matrizrisco: 'seguranca', planoacao: 'seguranca',
     epi: 'seguranca', periculosidade: 'seguranca', extintores: 'seguranca', acidentes: 'seguranca', relatos: 'seguranca', cipa: 'seguranca', brigada: 'seguranca', gestao_de_condutores: 'seguranca', ia_aprendizado: 'seguranca', apresentacoes_sst: 'seguranca',
     saude: 'saude', psicossocial: 'saude', ergonomia: 'saude',

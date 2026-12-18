@@ -66,3 +66,5 @@ A revisão do Grok é evidência independente estática e não equivale a garant
 ## Bancada integrada real preparada
 
 Ver [HOMOLOGACAO_LTCAT.md](HOMOLOGACAO_LTCAT.md) e `npm run homologar:ltcat`. Servidor de desenvolvimento com destino fixo na homologação, Auth real e rede restrita por CSP. Não altera o aplicativo publicado. Check local ampliado: 48/48 arquivos. Login manual concluído; cadastro, edição, histórico, vínculos e recusa de edição desatualizada confirmados no banco real separado. Persistência após recarga completa voltou ao login e requer diagnóstico. Preview Vercel não foi reconfigurado.
+
+A continuação (sessão da bancada, usabilidade e estrutura da etapa 2) está em [LTCAT_ETAPA2.md](LTCAT_ETAPA2.md). A tela de acessos descrita como inexistente nesta etapa passa a existir depois da minuta `20261218_ltcat_etapa2.sql`, que ainda não foi aplicada.

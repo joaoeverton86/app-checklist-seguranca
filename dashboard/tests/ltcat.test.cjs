@@ -26,7 +26,8 @@ const registro = extra => ({ tipo: 'documento', titulo: 'Documento local', statu
 test('rascunho preserva campos desconhecidos como pendências, sem concluir enquadramento', () => {
     const c = ambiente().core, r = registro(); assert.equal(c.validar(r).length, 0);
     assert.ok(c.pendencias(r).includes('data_avaliacao')); assert.ok(c.pendencias(r).includes('responsavel_tecnico'));
-    assert.deepEqual(r.dados, {}); assert.ok(c.validar(registro({ status: 'Aprovado' })).length);
+    assert.deepEqual(r.dados, {}); assert.equal(c.validar(registro({ status: 'Aprovado' })).length, 0);
+    assert.ok(c.transicao(null, 'Aprovado', '').length); assert.equal(c.transicao('Rascunho', 'Em conferência', '').length, 0);
 });
 test('datas reais e coerência de emissão; link ativo não permite javascript ou credenciais', () => {
     const c = ambiente().core;
@@ -56,7 +57,7 @@ test('consulta pagina até o fim sem depender do limite padrão; GHE é somente 
     let paginas = 0;
     const a = ambiente({ fetch: async url => ({ ok: true, json: async () => {
         if (url.includes('ltcat_acessos')) return [{ pode_editar: false }];
-        if (url.includes('ghe_catalogo')) return [];
+        if (url.includes('ghe_catalogo') || url.includes('ltcat_agentes')) return [];
         paginas++; return url.includes('offset=0') ? Array.from({ length: 500 }, (_, i) => ({ id: 'r' + i, ...registro() })) : [];
     } }) });
     await a.sandbox.renderLtcatPanel(); assert.equal(paginas, 2); assert.match(a.root.innerHTML, /Somente leitura/);

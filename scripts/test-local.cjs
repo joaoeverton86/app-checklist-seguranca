@@ -5,6 +5,8 @@ const raiz = path.resolve(__dirname, '..');
 const testes = [
     'scripts/tests/homologacao-ltcat.test.cjs',
     'dashboard/tests/ltcat.test.cjs',
+    'dashboard/tests/ltcat_etapa2.test.cjs',
+    'dashboard/tests/ltcat_admin_lock.test.cjs',
     'dashboard/tests/kits_assinatura1_padrao.test.cjs',
     'scripts/tests/planejar-acessos-anexos.test.cjs',
     'api/tests/cronograma-pastas.test.cjs',

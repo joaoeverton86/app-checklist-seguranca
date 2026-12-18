@@ -16,7 +16,8 @@
     "bump": "node scripts/bump-version.js",
     "bump:recurso": "node scripts/bump-version.js --recurso",
     "bump:sincronizar": "node scripts/bump-version.js --sincronizar",
-    "bump:check": "node scripts/bump-version.js --verificar"
+    "bump:check": "node scripts/bump-version.js --verificar",
+    "homologar:ltcat": "node scripts/homologacao-ltcat.cjs"
   },
   "dependencies": {
     "node-forge": "^1.4.0",

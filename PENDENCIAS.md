@@ -20,3 +20,17 @@
 Reconsultar o GitHub antes de agir. Esses PRs não fazem parte da entrega documental. A falha de simulação dos extintores foi resolvida no [PR #56](CHANGELOG.md).
 
 Ao abrir um item, registre evidência, impacto, próximo passo e como confirmar a resolução. Inclua responsável e prazo apenas quando acordados. Ao concluir, registre o resultado na entrega correspondente e retire o item da lista ativa.
+
+## LTCAT etapas 1 e 2 · branch local · v303.43 · 18/12/2026
+
+Fases 1 e 2 na branch `cursor/ltcat-fases-1-2-0307`, PR #59 em rascunho. A migração `20261218_ltcat_etapa2.sql` foi aplicada em 18/12/2026 só em `sst-homologacao-ltcat`. Produção permanece sem essa migração. A conta de homologação que já editava foi promovida a administrador em 18/12/2026. A bancada local conferiu o login em 375 px e 1280 px. Uma transação revertida confirmou as regras de status, conflito, acesso, agente da lista e medição não informada; os 6 registros anteriores permaneceram. Falta a entrada manual com a senha da conta fictícia e o celular real. Ver [LTCAT_ETAPA2.md](dashboard/LTCAT_ETAPA2.md).
+
+## LTCAT etapa 1 · PR #58 em rascunho · v303.42 · 18/12/2026
+
+Implementação e testes locais concluídos; fluxo autenticado exercitado no Supabase gratuito separado. Produção preservada. Ver [escopo, evidências e continuidade](dashboard/LTCAT_ETAPA1.md).
+
+Revisão independente identificou navegação vazia, reenvio após HTTP 504 e busca persistente entre usuários; correções locais e testes de regressão na v303.41. Pendentes: nova revisão das correções, teste integrado no painel e celular real. Envio da branch e atualização do PR autorizados por João; merge e produção continuam pendentes. Não publicar ou migrar produção automaticamente. A primeira cópia local foi perdida em manutenção; código reconstruído e verificações repetidas, com pacote de continuidade separado.
+
+Atualização LTCAT v303.42: corrigidos grupo Segurança, mensagens SQLSTATE em HTTP 500 e recarga na troca de identidade com proteção contra finalizações antigas. Revisão Grok recebida, ajustes cobertos por testes locais. Antes de testar no preview, isolar a configuração: o painel contém Supabase de produção no código estático; inspeção autenticada do deployment bloqueada por 401. Nenhuma gravação de teste permitida no preview sem comprovar o destino. Definir administrador autorizado para liberações manuais em `ltcat_acessos`; não há tela de concessão nesta etapa.
+
+LTCAT: bancada integrada real pronta e testada estruturalmente, com destino exclusivo no Supabase separado. Ver [roteiro de homologação](dashboard/HOMOLOGACAO_LTCAT.md). Entrada manual concluída e fluxo principal integrado confirmado: cadastro, edição, histórico, vínculos e conflito. A recarga completa da página voltou ao login; investigar persistência de sessão na bancada e validar troca real de contas sem transportar credenciais. Check local: 48/48 arquivos. Não confundir a bancada com o preview Vercel, cujo isolamento permanece não comprovado.

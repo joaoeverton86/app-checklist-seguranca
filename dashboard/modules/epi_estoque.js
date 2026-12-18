@@ -4133,6 +4133,7 @@ th { background: #e2e8f0; text-align: left; }
 // ============================================
 
 var DB_PAGE_TITLES = {
+    ltcat: 'LTCAT · Cadastro e conferência',
     relatoriosms: 'Relatório Mensal SMS',
     checklists: 'Checklists',
     extintores: 'Extintores',
@@ -4971,6 +4972,7 @@ async function salvarPerfilPainel() {
 // MENU LATERAL EM GRUPOS (accordion por pilar de SSMA)
 // ================================================================
 var NAV_GROUP_POR_PAGINA = {
+    ltcat: 'seguranca',
     checklists: 'seguranca', treinamentos: 'seguranca', ddsma: 'seguranca', apr: 'seguranca', matrizrisco: 'seguranca', planoacao: 'seguranca',
     epi: 'seguranca', periculosidade: 'seguranca', extintores: 'seguranca', acidentes: 'seguranca', relatos: 'seguranca', cipa: 'seguranca', brigada: 'seguranca', gestao_de_condutores: 'seguranca', ia_aprendizado: 'seguranca', apresentacoes_sst: 'seguranca',
     saude: 'saude', psicossocial: 'saude', ergonomia: 'saude',
@@ -5058,7 +5060,7 @@ function showDbPage(pageId) {
     document.getElementById('page-' + pageId)?.classList.add('active');
 
     document.querySelectorAll('.db-nav-item').forEach(el => el.classList.remove('active'));
-    const navMap = { checklists: 'navChecklists', extintores: 'navExtintores', relatos: 'navRelatos', treinamentos: 'navTreinamentos', ddsma: 'navDdsma', efetivo: 'navEfetivo', matrizrisco: 'navMatrizRisco', planoacao: 'navPlanoAcao', acidentes: 'navAcidentes', saude: 'navSaude', psicossocial: 'navPsicossocial', epi: 'navEpi', apr: 'navApr', placarlideres: 'navPlacarLideres', ambiental: 'navAmbiental', compras: 'navCompras', cipa: 'navCipa', brigada: 'navBrigada', documentos: 'navDocumentos', acervodrive: 'navAcervoDrive', relatoriosms: 'navRelatorioSms', importexport: 'navImportExport', config: 'navConfig', usuariospainel: 'navUsuariosPainel', ergonomia: 'navErgonomia', periculosidade: 'navPericulosidade', geradorprompts: 'navGeradorPrompts', gestao_de_condutores: 'navGestaoDeCondutores', ia_aprendizado: 'navIaAprendizado', apresentacoes_sst: 'navApresentacoesSst' };
+    const navMap = { ltcat: 'navLtcat', checklists: 'navChecklists', extintores: 'navExtintores', relatos: 'navRelatos', treinamentos: 'navTreinamentos', ddsma: 'navDdsma', efetivo: 'navEfetivo', matrizrisco: 'navMatrizRisco', planoacao: 'navPlanoAcao', acidentes: 'navAcidentes', saude: 'navSaude', psicossocial: 'navPsicossocial', epi: 'navEpi', apr: 'navApr', placarlideres: 'navPlacarLideres', ambiental: 'navAmbiental', compras: 'navCompras', cipa: 'navCipa', brigada: 'navBrigada', documentos: 'navDocumentos', acervodrive: 'navAcervoDrive', relatoriosms: 'navRelatorioSms', importexport: 'navImportExport', config: 'navConfig', usuariospainel: 'navUsuariosPainel', ergonomia: 'navErgonomia', periculosidade: 'navPericulosidade', geradorprompts: 'navGeradorPrompts', gestao_de_condutores: 'navGestaoDeCondutores', ia_aprendizado: 'navIaAprendizado', apresentacoes_sst: 'navApresentacoesSst' };
     document.getElementById(navMap[pageId])?.classList.add('active');
     abrirGrupoNavPagina(pageId);
     destacarGrupoAtivo(pageId);
@@ -5072,6 +5074,9 @@ function showDbPage(pageId) {
     // um redesenho depois disso. Recriar o gráfico do zero a cada visita é barato (não
     // busca nada de novo no Supabase, só usa os dados já carregados em memória) e
     // corrige isso sozinho.
+    if (pageId === 'ltcat') {
+        if (typeof window.renderLtcatPanel === 'function') window.renderLtcatPanel();
+    }
     if (pageId === 'geradorprompts') {
         if (typeof window.inicializarGeradorPrompts === 'function') window.inicializarGeradorPrompts();
     }

@@ -95,3 +95,13 @@ Incremento local CNH v301.2: matriz interna aprovada por João; sete modelos, va
 Incremento local CNH v301.4 (2026-11-10): o cadastro de condutor passou a oferecer busca na base do Efetivo (`colaboradores_efetivo`, somente leitura) para preencher nome, função e setor automaticamente, com aviso quando já existe condutor com o mesmo nome. Nenhuma escrita/sincronização na base do Efetivo; o cadastro manual (Terceiros/PJ) continua livre e a tela degrada sem bloquear caso a base esteja indisponível.
 
 Incremento local CNH v301.5 (2026-11-12): painel de Prontidão Operacional de Condutores por Frente/Equipe, permitindo visualizar quem e quantos colaboradores estão autorizados a dirigir em cada frente de serviço, cruzamento de cobertura com efetivo da obra, alertas de CNH a vencer e filtro de seleção por Setor/Frente. Suíte CNH expandida para 18 blocos aprovados.
+
+## LTCAT — PR #58 em rascunho · v303.42 (18/12/2026)
+
+`modules/ltcat.js` → `window.renderLtcatPanel`, rota `ltcat`, menu `navLtcat`. Documentos, exposições, pendências e histórico próprios; consulta GHE sem alteração. RPC e RLS próprias, sessão Supabase Auth e ACL explícita. Ver [LTCAT_ETAPA1.md](LTCAT_ETAPA1.md). Não publicado.
+
+LTCAT v303.41: considerar também o roteador `showDbPage` e os títulos redefinidos em `epi_estoque.js`, carregado após o núcleo. Regressão cobre a definição efetiva.
+
+LTCAT v303.42: mapa de grupo efetivo corrigido em `epi_estoque.js`; leitura de SQLSTATE antes de HTTP 5xx genérico; recarga por geração de sessão, sem aguardar getSession no callback Auth.
+
+LTCAT v303.43 (local, sem publicação): detalhe do documento, histórico legível, formulário em seções, alertas por GHE/agente e, após a minuta `20261218_ltcat_etapa2.sql`, medição estruturada, status Aprovado/Substituído e administração de `ltcat_acessos`. Ver [LTCAT_ETAPA2.md](LTCAT_ETAPA2.md). A migração não foi aplicada.

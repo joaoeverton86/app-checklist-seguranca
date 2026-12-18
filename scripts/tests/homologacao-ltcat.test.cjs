@@ -37,3 +37,24 @@ test('painel mantém ordem de scripts locais com SDK real, login Auth e navegaç
     assert.match(b.arquivo('/__homol/login.js'), /signInWithPassword/);
     assert.match(b.arquivo('/__homol/login.js'), /showDbPage\('ltcat'\)/);
 });
+test('acesso tem campos identificados e diferencia credenciais inválidas, limite e falha de rede', async () => {
+    const vm = require('node:vm');
+    const b = preparar(raiz, publica, arquivoLocal);
+    for (const caso of [{ error: { code: 'invalid_credentials' }, esperado: /E-mail ou senha.*não conferem/ }, { error: { status: 429 }, esperado: /Limite de tentativas/ }, { falha: true, esperado: /Falha de conexão/ }]) {
+        const status = { textContent: '' }, botao = { disabled: false };
+        const form = { elements: { email: { value: 'conta-ficticia@example.invalid' }, password: { value: '' } }, querySelector: () => botao };
+        const login = { style: {}, innerHTML: '' }, painel = { style: {} };
+        const itens = { dashboardLoginScreen: login, loginHomologacao: form, loginHomologacaoStatus: status, dashboardApp: painel };
+        const ctx = { document: { getElementById: id => itens[id] }, sbAuth: { auth: {
+            getSession: async () => ({ data: { session: null } }),
+            signInWithPassword: async () => { if (caso.falha) throw Error('Rede simulada'); return { error: caso.error }; },
+            onAuthStateChange() {}
+        } }, setTimeout() {}, showDbPage() {} };
+        vm.createContext(ctx); vm.runInContext(b.arquivo('/__homol/login.js'), ctx);
+        for (let i = 0; i < 8; i++) await Promise.resolve();
+        assert.match(login.innerHTML, /for="homolSenha"/); assert.match(login.innerHTML, /id="homolSenha"[^>]*type="password"/);
+        assert.match(login.innerHTML, /max-width:420px/);
+        await form.onsubmit({ preventDefault() {} });
+        assert.match(status.textContent, caso.esperado); assert.equal(botao.disabled, false);
+    }
+});

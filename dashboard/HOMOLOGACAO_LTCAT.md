@@ -36,7 +36,7 @@ Falhas HTTP 504 e trocas durante operações pendentes permanecem cobertas por t
 
 ## Evidências desta rodada
 
-- Quatro testes específicos da bancada: recusa de chaves indevidas, substituição sem alterar o fonte, isolamento CSP/lista de arquivos e ordem de carregamento/login real.
+- Cinco testes específicos da bancada: recusa de chaves indevidas, substituição sem alterar o fonte, isolamento CSP/lista de arquivos, ordem de carregamento/login real e mensagens do formulário de acesso.
 - `npm run check:local` com Node 26 aprovado: 48/48 arquivos de teste, lint de 25 módulos sem ocorrências e versão consistente. Os 18 cenários funcionais LTCAT continuam incluídos.
 - Após entrada manual de João, o navegador confirmou Auth real e os registros existentes. Menu, título e cabeçalho Segurança com `grupo-ativo` confirmados no painel completo.
 - Criado documento fictício de integração, editado até versão 2; recarga dos dados e histórico real mostraram versões 1 e 2. Criadas exposição e pendência vinculadas ao novo documento; nenhum resultado de medição ou conclusão foi inventado.
@@ -44,3 +44,13 @@ Falhas HTTP 504 e trocas durante operações pendentes permanecem cobertas por t
 - Ao recarregar a página inteira, a bancada voltou ao login. Persistência de sessão entre recargas completas e abas não está validada neste navegador. Não atribuir a causa ao produto, SDK ou navegador sem diagnóstico. A recarga de dados pelo botão do módulo funcionou. Não ler/copiar tokens ou senhas para contornar a limitação.
 
 Permanecem pendentes: diagnosticar persistência de sessão entre recargas completas/abas na bancada, troca real entre contas autorizadas, revisão final da bancada/ajustes, celular real e preparação de backup/plano de retorno antes da autorização de produção. O fluxo principal integrado de cadastro/edição/histórico/vínculos/conflito foi confirmado com dados fictícios no banco separado. Nenhuma migração, concessão de acesso ou alteração no banco de produção foi executada. Os registros fictícios desta rodada foram preservados na homologação para conferência.
+
+## Ajuste de acesso para uso pelo celular
+
+O formulário da bancada recebeu largura limitada à tela, campos em coluna, rótulos explícitos, fonte de 16 px e controles com altura mínima de 48 px. Mensagens diferenciam credenciais inválidas, excesso de tentativas e falha de conexão, sem exibir dados sensíveis.
+
+No Chromium em iframe de 375 px, o campo de senha apresentou largura de 311 px, limites horizontais de 32 a 343 px, recebeu foco por clique e não estava desabilitado, somente leitura nem coberto por outro elemento. Isso comprova foco e geometria nesse navegador; não comprova teclado virtual do aplicativo Android. A entrada segura browserAuth continuou retornando locator_invalid. Não houve nova tentativa com senha pelo agente.
+
+Os logs do Supabase também registraram credenciais inválidas, enquanto a conta fictícia estava confirmada e sem bloqueio. Não confundir essa resposta do serviço com a dificuldade de digitação relatada. Nenhuma senha foi salva no repositório, nenhum usuário foi redefinido e nenhuma proteção de autenticação foi removida.
+
+A página temporária depende de um processo de desenvolvimento ativo e pode deixar de responder após reinicialização do ambiente. Se a interface remota do ChatGPT impedir digitação, usar o roteiro desta bancada no Orca com um navegador normal para a validação humana; login feito em outro navegador não autentica a sessão remota do agente. Testes de banco isolados já disponíveis continuam sendo evidências complementares, sem substituir essa validação.

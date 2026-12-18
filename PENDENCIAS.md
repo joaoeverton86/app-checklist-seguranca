@@ -23,7 +23,7 @@ Ao abrir um item, registre evidência, impacto, próximo passo e como confirmar 
 
 ## LTCAT etapas 1 e 2 · branch local · v303.43 · 18/12/2026
 
-Fases 1 e 2 na branch `cursor/ltcat-fases-1-2-0307`, PR #59 em rascunho. A migração `20261218_ltcat_etapa2.sql` foi aplicada em 18/12/2026 só em `sst-homologacao-ltcat`. Produção permanece sem essa migração. A conta de homologação que já editava foi promovida a administrador em 18/12/2026. A bancada local conferiu o login em 375 px e 1280 px, sem rolagem horizontal e com campos em 16 px. Falta a entrada manual com a senha da conta fictícia, no computador de João, para recarga, segunda aba, detalhe, histórico e alerta. Celular real continua pendente. Ver [LTCAT_ETAPA2.md](dashboard/LTCAT_ETAPA2.md).
+Fases 1 e 2 na branch `cursor/ltcat-fases-1-2-0307`, PR #59 em rascunho. A migração `20261218_ltcat_etapa2.sql` foi aplicada em 18/12/2026 só em `sst-homologacao-ltcat`. Produção permanece sem essa migração. A conta de homologação que já editava foi promovida a administrador em 18/12/2026. A bancada local conferiu o login em 375 px e 1280 px. Uma transação revertida confirmou as regras de status, conflito, acesso, agente da lista e medição não informada; os 6 registros anteriores permaneceram. Falta a entrada manual com a senha da conta fictícia e o celular real. Ver [LTCAT_ETAPA2.md](dashboard/LTCAT_ETAPA2.md).
 
 ## LTCAT etapa 1 · PR #58 em rascunho · v303.42 · 18/12/2026
 

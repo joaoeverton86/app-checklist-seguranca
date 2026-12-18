@@ -44,7 +44,7 @@ No painel real, uma matrícula salva sem sessão Auth não perde o login do pain
 
 ## Evidências desta rodada
 
-- Quatro testes estruturais da bancada continuam válidos: recusa de chaves indevidas, substituição sem alterar o fonte, isolamento CSP/lista de arquivos e ordem de carregamento/login real. Nesta continuação, a suíte também cobre login, recarga, segunda aba, sair e token vencido. `npm run check:local` com Node 26: 49/49 arquivos.
+- A suíte da bancada cobre recusa de chaves indevidas, substituição sem alterar o fonte, isolamento CSP, ordem de carregamento, mensagens de credencial inválida, limite de tentativas e falha de rede, além de login, recarga, segunda aba, sair e token vencido.
 - `npm run check:local` com Node 26 aprovado: 48/48 arquivos de teste, lint de 25 módulos sem ocorrências e versão consistente. Os 18 cenários funcionais LTCAT continuam incluídos.
 - Após entrada manual de João, o navegador confirmou Auth real e os registros existentes. Menu, título e cabeçalho Segurança com `grupo-ativo` confirmados no painel completo.
 - Criado documento fictício de integração, editado até versão 2; recarga dos dados e histórico real mostraram versões 1 e 2. Criadas exposição e pendência vinculadas ao novo documento; nenhum resultado de medição ou conclusão foi inventado.
@@ -52,3 +52,13 @@ No painel real, uma matrícula salva sem sessão Auth não perde o login do pain
 - A volta ao login depois da recarga foi reproduzida no código: o `init()` do painel ganhava de `exibirHomologacao()` porque `active_session` não era gravada. A correção está coberta por teste de login, recarga, segunda aba, sair e token vencido. Ainda falta repetir esse fluxo no navegador com a conta fictícia.
 
 Em 18/12/2026 a bancada foi aberta nesta máquina de desenvolvimento e a tela de login foi conferida em 375 px e 1280 px: aviso de homologação visível, campos em 16 px e sem rolagem horizontal. No mesmo dia, uma transação revertida no banco de homologação confirmou recusa de aprovação direta, justificativa obrigatória, conflito de versão, recusa sem sessão, recusa de agente livre, medição vazia gravada como não informada e cópia do nome Ruído a partir da lista. Nada desse teste permaneceu. A entrada autenticada no navegador continua dependendo da senha da conta fictícia, digitada por João. A conta única da homologação que já editava passou a administrador. A migração da etapa 2 está aplicada só na homologação. Nenhuma alteração no banco de produção foi executada. Celular real continua pendente.
+
+## Ajuste de acesso para uso pelo celular
+
+O formulário da bancada limita a largura à tela, usa campos em coluna, rótulos explícitos, fonte de 16 px e controles com altura mínima de 48 px. Mensagens diferenciam credenciais inválidas, excesso de tentativas e falha de conexão, sem exibir dados sensíveis. A persistência de sessão entre recarga e segunda aba permanece junto desse formulário.
+
+No Chromium em iframe de 375 px, o campo de senha apresentou largura de 311 px, limites horizontais de 32 a 343 px, recebeu foco por clique e não estava desabilitado, somente leitura nem coberto por outro elemento. Isso comprova foco e geometria nesse navegador; não comprova teclado virtual do aplicativo Android. A entrada segura browserAuth continuou retornando locator_invalid. Não houve nova tentativa com senha pelo agente.
+
+Os logs do Supabase também registraram credenciais inválidas, enquanto a conta fictícia estava confirmada e sem bloqueio. Não confundir essa resposta do serviço com a dificuldade de digitação relatada. Nenhuma senha foi salva no repositório, nenhum usuário foi redefinido e nenhuma proteção de autenticação foi removida.
+
+A página temporária depende de um processo de desenvolvimento ativo e pode deixar de responder após reinicialização do ambiente. O endereço local é http://127.0.0.1:3000/dashboard/ depois de `npm run homologar:ltcat`. Login feito em outro navegador não autentica a sessão desta bancada. Testes de banco isolados continuam sendo evidências complementares, sem substituir essa validação.

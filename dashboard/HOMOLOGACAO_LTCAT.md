@@ -1,0 +1,44 @@
+# Homologação integrada do LTCAT
+
+## Situação em 18/12/2026
+
+Bancada reproduzível criada em `scripts/homologacao-ltcat.cjs`. Carrega o HTML e os scripts locais do painel completo, na ordem original, com SDK Supabase real. A configuração do núcleo é substituída somente na resposta HTTP da bancada, sem editar a versão de produção. Destino fixo: `sst-homologacao-ltcat` (`aopcnutzorzuyenzjbsk`).
+
+A política de conteúdo permite conexões somente com esse Supabase, bloqueando produção, APIs locais, workers e envio de formulários. Arquivos servidos ficam em lista permitida; não expõe `.git`, `.env`, APIs ou a pasta scripts. Recusa chave administrativa e chave legada pertencente a outro projeto. Chaves modernas públicas não identificam o projeto no texto: uma chave incorreta deve falhar no Supabase de homologação, sem redirecionamento para produção.
+
+O preview automático da Vercel continua sem isolamento comprovado; não o usar para cadastros fictícios. Esta bancada não muda configurações remotas nem cria serviço administrativo.
+
+## Preparação pelo agente no Orca
+
+1. Atualizar a branch do PR #58 e conferir que não existem alterações de outro agente na mesma pasta.
+2. Disponibilizar o SDK oficial `@supabase/supabase-js@2.115.0`, arquivo `dist/umd/supabase.js`, em uma pasta de ferramentas fora do repositório. Pode ser instalado em pasta temporária pelo npm; não é necessário alterar as dependências do aplicativo.
+3. Definir no processo de desenvolvimento:
+   - `LTCAT_HOMOLOGACAO_CHAVE_PUBLICA`: chave pública anon/publishable do projeto separado. Nunca usar service_role, sb_secret ou senha.
+   - `LTCAT_HOMOLOGACAO_SDK`: caminho absoluto do arquivo do SDK local.
+   - Opcional: `PORT`, padrão 3000. O host padrão é 127.0.0.1. `LTCAT_HOMOLOGACAO_HOST` só deve mudar em ambiente de desenvolvimento controlado, sem expor o serviço publicamente.
+4. Executar `npm run homologar:ltcat` e abrir `/dashboard/` no endereço local informado.
+5. Confirmar o aviso HOMOLOGAÇÃO LTCAT. Entrar com a conta fictícia já criada no projeto de teste. Não compartilhar a senha em chat, arquivos, commits ou comandos de terminal.
+6. O formulário usa Auth real. Após a sessão ser confirmada, abre o LTCAT pelo roteador efetivo do painel. Não executa o carregamento inicial das outras áreas, pois elas não possuem dados/schema completos na homologação. Bibliotecas externas dos demais módulos não são carregadas nesta bancada; ela não homologa esses módulos.
+
+A rota `/mobile` apresenta um iframe de 375 px para conferência de layout; não substitui celular real.
+
+## Roteiro para finalizar a validação
+
+- Confirmar abertura pelo menu, título e grupo Segurança destacado.
+- Criar documento fictício identificado como teste, editar revisão, recarregar e conferir histórico.
+- Vincular uma exposição e uma pendência ao documento, sem inventar medições ou conclusões.
+- Abrir o mesmo registro em duas abas; salvar na segunda e tentar salvar a versão antiga na primeira. Conferir mensagem específica e ausência de sobrescrita.
+- Conferir recarga/limpeza após troca de identidade com contas de teste autorizadas. Não ampliar permissões sem autorização.
+- Conferir o formulário em 375 px e posteriormente no celular real.
+- Registrar versão, ambiente, ações e resultados no PR, sem senhas, tokens ou dados reais.
+
+Falhas HTTP 504 e trocas durante operações pendentes permanecem cobertas por testes locais simulados; não provocar indisponibilidade no serviço real para reproduzi-las.
+
+## Evidências desta rodada
+
+- Quatro testes específicos da bancada: recusa de chaves indevidas, substituição sem alterar o fonte, isolamento CSP/lista de arquivos e ordem de carregamento/login real.
+- `npm run check:local` com Node 26 aprovado: 48/48 arquivos de teste, lint de 25 módulos sem ocorrências e versão consistente. Os 18 cenários funcionais LTCAT continuam incluídos.
+- Navegador abriu o painel completo com aviso e formulário de homologação. A sessão antiga não estava disponível. A entrada segura automática não aceitou os controles da página; validação autenticada desta bancada aguarda entrada manual do usuário pela própria sessão de navegador compartilhada.
+- Não declarar CRUD real integrado validado nesta rodada antes de concluir o login e verificar os resultados.
+
+Permanecem pendentes: concluir o roteiro autenticado integrado, revisão final da bancada/ajustes, celular real e preparação de backup/plano de retorno antes da autorização de produção. O PR continua em rascunho. Nenhuma migração, concessão de acesso ou alteração no banco foi executada nesta rodada.

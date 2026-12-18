@@ -62,3 +62,7 @@ A bancada local anterior substituiu serviços e bloqueou rede; isso não alterou
 Não existe tela de administração de `ltcat_acessos` nesta etapa. A liberação é manual por administrador autorizado do projeto Supabase, usando o UID da conta Auth e definindo leitura ou edição. Proposta de responsável operacional: João, proprietário do sistema, confirmando cada concessão. Não atribuir a concessão aos próprios usuários do módulo nem criar endpoint administrativo público. Homologação usa somente contas fictícias autorizadas. Registrar ambiente, UID, nível, aprovador e data sem senhas. Produção depende de autorização posterior e verificação das políticas reais.
 
 A revisão do Grok é evidência independente estática e não equivale a garantia de ausência de falhas ou regressões. Permanecem pendentes teste integrado com Auth/API reais isolados, celular real e nova conferência dos ajustes antes de merge.
+
+## Bancada integrada real preparada
+
+Ver [HOMOLOGACAO_LTCAT.md](HOMOLOGACAO_LTCAT.md) e `npm run homologar:ltcat`. Servidor de desenvolvimento com destino fixo na homologação, Auth real e rede restrita por CSP. Não altera o aplicativo publicado. Check local ampliado: 48/48 arquivos. Formulário aberto no navegador; login manual pendente nesta rodada. Preview Vercel não foi reconfigurado.

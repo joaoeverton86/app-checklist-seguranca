@@ -3,6 +3,7 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const raiz = path.resolve(__dirname, '..');
 const testes = [
+    'scripts/tests/homologacao-ltcat.test.cjs',
     'dashboard/tests/ltcat.test.cjs',
     'dashboard/tests/kits_assinatura1_padrao.test.cjs',
     'scripts/tests/planejar-acessos-anexos.test.cjs',

@@ -1,6 +1,6 @@
--- MINUTA DA ETAPA 2. Não aplicada por esta entrega.
--- Rodar somente depois de 20261217_ltcat_etapa1.sql, no projeto separado de homologação,
--- e apenas após revisão e autorização explícita. Não altera segtrab, ghe_catalogo nem tabelas legadas.
+-- ETAPA 2. Aplicada em 18/12/2026 somente em sst-homologacao-ltcat (aopcnutzorzuyenzjbsk),
+-- com autorização explícita do João. segtrab de produção não foi alterado.
+-- Depende de 20261217_ltcat_etapa1.sql. Não altera ghe_catalogo nem tabelas legadas.
 -- Acesso continua fechado: anon sem privilégio; escrita só por funções SECURITY DEFINER.
 -- MATRIZ: Rascunho>Em conferência|Revisão técnica|Arquivado;Em conferência>Rascunho|Revisão técnica|Arquivado;Revisão técnica>Rascunho|Em conferência|Aprovado|Arquivado;Aprovado>Substituído|Arquivado;Arquivado>Rascunho;Substituído>
 BEGIN;

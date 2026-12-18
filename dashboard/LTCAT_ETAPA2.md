@@ -1,6 +1,6 @@
 # LTCAT — etapas 1 e 2, candidata v303.43
 
-Situação em 18/12/2026: implementação local na branch `cursor/ltcat-fases-1-2-0307`, a partir de `feat/ltcat-etapa1`. Sem pull request, sem merge, sem deploy e sem aplicação em banco. A migração abaixo é minuta para revisão.
+Situação em 18/12/2026: branch `cursor/ltcat-fases-1-2-0307`, PR #59 em rascunho sobre `feat/ltcat-etapa1`. Sem merge e sem deploy. A migração da etapa 2 foi aplicada neste dia somente em `sst-homologacao-ltcat` (`aopcnutzorzuyenzjbsk`), depois da autorização do João. `segtrab` não foi alterado.
 
 ## O que a tela passa a fazer
 
@@ -18,7 +18,7 @@ Continua fora desta entrega: laudo assinado, conclusão legal, envio ao eSocial,
 
 Arquivo: `supabase/migrations/20261218_ltcat_etapa2.sql`.
 
-Executar somente depois de `20261217_ltcat_etapa1.sql`, no projeto separado de homologação, e só com autorização explícita do João. Não foi aplicada em `sst-homologacao-ltcat` nem em `segtrab`. Não altera `ghe_catalogo` nem tabelas legadas.
+Foi executada em 18/12/2026 em `sst-homologacao-ltcat`, depois de `20261217_ltcat_etapa1.sql`. Não altera `ghe_catalogo` nem tabelas legadas. Não repetir em `segtrab` sem nova autorização.
 
 A minuta acrescenta papel em `ltcat_acessos`, catálogo `ltcat_agentes`, colunas de vínculo e agente em `ltcat_registros`, tabela `ltcat_medicoes` e colunas de justificativa no histórico. RLS permanece ativo. `anon` não recebe privilégio. Escrita segue só por funções `SECURITY DEFINER` com `search_path` fixo. A gravação continua recusando versão desatualizada (`40001`) sem sobrescrever.
 

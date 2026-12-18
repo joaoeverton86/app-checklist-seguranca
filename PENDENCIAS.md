@@ -23,9 +23,7 @@ Ao abrir um item, registre evidência, impacto, próximo passo e como confirmar 
 
 ## LTCAT etapas 1 e 2 · branch local · v303.43 · 18/12/2026
 
-Fases 1 e 2 implementadas em `cursor/ltcat-fases-1-2-0307`, sem pull request, sem merge, sem deploy e sem SQL aplicado. A minuta está em `supabase/migrations/20261218_ltcat_etapa2.sql`. Ver [LTCAT_ETAPA2.md](dashboard/LTCAT_ETAPA2.md).
-
-Antes de usar a estrutura nova, João precisa revisar a minuta e autorizar a aplicação só em `sst-homologacao-ltcat`. O primeiro administrador continua sendo inserido por SQL de papel privilegiado; a tela passa a cuidar das concessões seguintes. Falta repetir a bancada no navegador (reload e segunda aba) e o layout em celular real.
+Fases 1 e 2 na branch `cursor/ltcat-fases-1-2-0307`, PR #59 em rascunho. A migração `20261218_ltcat_etapa2.sql` foi aplicada em 18/12/2026 só em `sst-homologacao-ltcat`. Produção permanece sem essa migração. A conta de homologação que já editava ficou como editor; a tela de acessos exige um administrador. Falta repetir a bancada no navegador e o layout em celular real. Ver [LTCAT_ETAPA2.md](dashboard/LTCAT_ETAPA2.md).
 
 ## LTCAT etapa 1 · PR #58 em rascunho · v303.42 · 18/12/2026
 

@@ -35,6 +35,8 @@ VALUES ('00000000-0000-0000-0000-000000000000', 'administrador');
 
 Trocar o UUID pelo UID real da conta Auth. O gatilho grava `pode_editar`. Registrar ambiente, UID, papel, quem aprovou e a data, sem senha. As concessões seguintes podem usar a tela. Quem já era editor na etapa 1 permanece editor; quem só lia permanece leitor.
 
+Na homologação, em 18/12/2026, a única conta que já editava foi promovida a administrador, para a tela de acessos aparecer. Nenhuma conta de produção foi alterada. O UID não entra neste documento.
+
 Se a coluna `papel` ou a tabela de agentes ainda não existir, o módulo volta ao cadastro da etapa 1 e avisa que a etapa 2 não está ativa. Não apaga registro antigo.
 
 ## Sessão

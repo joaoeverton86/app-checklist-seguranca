@@ -47,6 +47,19 @@
 - Não faça `git push`, PR, merge, deploy na Vercel nem alteração em Supabase, RLS ou produção sem autorização expressa de João na conversa.
 - `gate-create` registra a parada; não substitui a autorização humana.
 
+### Integração T3 Code e Orca
+
+O T3 Code inicia e supervisiona o trabalho pela CLI do Orca. O coordenador roda dentro do Orca e recebe os eventos nativos. O servidor MCP do T3 Code, cadastrado e autenticado no Orca, permite ao coordenador devolver o resultado à conversa de origem. O teste R19-B7 de 20/12/2026 validou esse fluxo com Codex como coordenador e um único worker Codex em leitura.
+
+1. No T3, obtenha o `currentThreadId` com `t3_thread_list` e confirme a worktree de destino. A branch do Orca pode ser diferente da branch desta conversa. Passe ao coordenador o destino, o escopo autorizado e um marcador único da tarefa.
+2. Confira `orca status --json` e `orca orchestration run-list --environment local --json`. Inicie o coordenador com `orca agent launch`, indicando `--surface chat`, `--agent`, `--worktree` e `--prompt`. O agente precisa ter acesso ao MCP do T3. Nunca use o identificador de outro terminal em `--from`.
+3. Dentro do Orca, o coordenador cria a execução com `orca orchestration run-create --environment local`, inicia o worker com `orca orchestration worker-start --environment local --worktree current` e segue a espera por evento descrita acima. Use `current` somente após confirmar a pasta e a branch.
+4. Ao receber `worker_done` ou `escalation`, o coordenador envia um único recibo à conversa de origem com `t3_thread_send` em modo `auto`. Informe evento, marcador, `runId`, `taskId`, `dispatchId`, status e resultado ou bloqueio. Se a inicialização falhar, informe a etapa e o erro sem declarar conclusão. O recibo MCP e o evento nativo são etapas distintas.
+
+**Verificação em leitura (R19).** Peça ao worker apenas `git branch --show-current` e o marcador. Aguarde o recibo automático. Depois, confira a tarefa com `orca orchestration task-list --environment local --run <runId> --json` e o despacho com `orca orchestration dispatch-show --task <taskId> --json`. Não reutilize IDs de testes anteriores.
+
+**Diagnóstico no Windows (R20).** Se ocorrer `runtime_access_denied` ou `EPERM`, repita as duas consultas do passo 2 no T3, no chat estruturado e no terminal do Orca. Compare os níveis de integridade do processo principal, do daemon e dos agentes. No teste local, as consultas voltaram a funcionar após reiniciar o Orca e o daemon com integridade média. Antes de reiniciar, verifique trabalhos ativos e obtenha autorização de João. Não eleve privilégios como correção automática nem registre tokens ou URLs individuais do MCP.
+
 ## Regras de implementação
 
 - Pedidos exclusivos do painel devem permanecer em `dashboard/`, salvo dependência demonstrada e explicada. Preserve armazenamento offline, sincronização e Service Worker do campo.

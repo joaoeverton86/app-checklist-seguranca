@@ -176,16 +176,19 @@ test('JSON legado com campos descritivos ou booleanos continua aceito e preserva
     const registro = json => exposicaoBase({ dados: { cargos_funcoes_json: json } });
     const legadoDescritivo = '{"descricao":"Frente norte","ativo":true}';
     const legadoMisto = '{"setor":"Britagem","observacao":"texto livre"}';
+    const legadoComBranco = '{"descricao":"Frente norte","obs":"","nota":null}';
 
     assert.equal(core.normalizarCargosFuncoes(legadoDescritivo), null);
     assert.equal(core.normalizarCargosFuncoes(legadoMisto), null);
+    assert.equal(core.normalizarCargosFuncoes(legadoComBranco), null);
     assert.equal(core.validar(registro(legadoDescritivo)).length, 0);
     assert.equal(core.validar(registro(legadoMisto)).length, 0);
+    assert.equal(core.validar(registro(legadoComBranco)).length, 0);
     assert.equal(core.validar(registro('{"agrupamento":{"equipeA":true}}')).length, 0);
     assert.equal(core.validar(registro('{"Soldador":"dois"}')).length, 0);
 
     const previa = core.prepararPreviaImportacao(
-        payloadImportacao({ descricao: 'Frente norte', ativo: true }),
+        payloadImportacao({ descricao: 'Frente norte', ativo: true, obs: '', nota: null }),
         [],
         AGENTES,
         GHES
@@ -243,6 +246,7 @@ test('validar rejeita quantidade inválida em objeto, mapa e alias qtd, preserva
     aceita('{"Soldador":"2"}');
     aceita('{"agrupamento":{"equipeA":true}}');
     aceita('{"descricao":"Frente norte","ativo":true}');
+    aceita('{"descricao":"Frente norte","obs":"","nota":null}');
     aceita('');
 
     assert.equal(rejeita('[{"cargo":"Operador","qtd":-1}]'), true);

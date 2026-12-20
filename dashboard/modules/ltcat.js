@@ -323,7 +323,6 @@
             return false;
         }
         return entradas.some(([, v]) => {
-            if (v === null || v === undefined || v === '') return true;
             if (typeof v === 'number') return Number.isFinite(v);
             return typeof v === 'string' && /^-?\d+([.,]\d+)?$/.test(v.trim());
         });

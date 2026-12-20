@@ -171,7 +171,7 @@
                 const parsed = JSON.parse(d.cargos_funcoes_json);
                 if (!parsed || typeof parsed !== 'object') {
                     erros.push('Cargos e funções deve ser um JSON válido (lista ou objeto) ou ficar em branco.');
-                } else if (Array.isArray(parsed) && parsed.some(x => x && typeof x === 'object' && x.quantidade !== undefined && x.quantidade !== null && (!Number.isInteger(x.quantidade) || x.quantidade < 0))) {
+                } else if (cargosFuncoesTemQuantidadeInvalida(parsed)) {
                     erros.push('A quantidade exposta em cargos e funções deve ser um número inteiro maior ou igual a zero, ou ficar em branco.');
                 }
             } catch (_) {
@@ -295,6 +295,37 @@
             return /^\d+$/.test(t) ? Number(t) : null;
         }
         return null;
+    }
+    function quantidadeInformadaCargo(item) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
+        if (item.quantidade !== undefined) return item.quantidade;
+        if (item.qtd !== undefined) return item.qtd;
+        return undefined;
+    }
+    function cargosFuncoesTemQuantidadeInvalida(parsed) {
+        const invalida = v => v !== undefined && !ehQuantidadeCargoOuVazia(v);
+        if (Array.isArray(parsed)) {
+            return parsed.some(item => invalida(quantidadeInformadaCargo(item)));
+        }
+        if (!parsed || typeof parsed !== 'object') return false;
+        const chaves = Object.keys(parsed);
+        if (!chaves.length) return false;
+        const temChaveCargo = ('cargo' in parsed || 'funcao' in parsed || 'nome' in parsed)
+            && chaves.every(k => ['cargo', 'funcao', 'nome', 'quantidade', 'qtd'].includes(k));
+        if (temChaveCargo) return invalida(quantidadeInformadaCargo(parsed));
+        if (!pareceMapaQuantidades(parsed)) return false;
+        return chaves.some(k => !ehQuantidadeCargoOuVazia(parsed[k]));
+    }
+    function pareceMapaQuantidades(parsed) {
+        const entradas = Object.entries(parsed || {});
+        if (!entradas.length) return false;
+        if (!entradas.every(([k, v]) => texto(k) && (v === null || v === undefined || typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean'))) {
+            return false;
+        }
+        return entradas.some(([, v]) => {
+            if (typeof v === 'number') return Number.isFinite(v);
+            return typeof v === 'string' && /^-?\d+([.,]\d+)?$/.test(v.trim());
+        });
     }
     function normalizarCargosFuncoes(valor) {
         if (valor === null || valor === undefined) return [];
@@ -423,12 +454,12 @@
             : 'Entre com seu e-mail e senha para acessar o LTCAT.';
     }
     window.LtcatCore = Object.freeze({ validar, pendencias, linkSeguro, atrasada, transicao, alertas, diffSnapshot, htmlHistorico, htmlDetalhe, htmlAcessos, vinculos, medicaoRotulo, porGheAgente, mesclarMedicoes, detectarFase2, normalizarCargosFuncoes, serializarCargosFuncoes, podeAdministrar, MATRIZ, PARAMETROS, gerarHash, pilotoG08G27, pilotoComPendencias, prepararPreviaImportacao, htmlDossie, CAMPOS, SECOES, MEDICAO, ROTULOS, CAMPOS_COLUNA_FASE2 });
-    const state = { tipo: 'documento', rows: [], ghes: [], agentes: [], consulta: '', filtro: '', filtroDoc: '', filtroGhe: '', geracao: 0, uid: null, acesso: null, carregado: false, erro: '', aviso: '', etapa2: false, fase2: false };
+    const state = { tipo: 'documento', rows: [], ghes: [], agentes: [], consulta: '', filtro: '', filtroDoc: '', filtroGhe: '', geracao: 0, uid: null, acesso: null, carregado: false, erro: '', aviso: '', etapa2: false, fase2: false, medicoesCarregadas: true };
     let root, dialog, ocupado = false, editor = null, authSubscription = null;
     function limpar() {
         ocupado = false;
         state.consulta = ''; state.filtro = ''; state.filtroDoc = ''; state.filtroGhe = ''; state.tipo = 'documento'; state.erro = ''; state.aviso = '';
-        state.geracao++; state.rows = []; state.ghes = []; state.agentes = []; state.uid = null; state.acesso = null; state.carregado = false; state.etapa2 = false; state.fase2 = false;
+        state.geracao++; state.rows = []; state.ghes = []; state.agentes = []; state.uid = null; state.acesso = null; state.carregado = false; state.etapa2 = false; state.fase2 = false; state.medicoesCarregadas = true;
         if (dialog?.open) dialog.close(); editor = null;
     }
     async function sessao() {
@@ -513,11 +544,15 @@
             }
             if (geracao !== state.geracao) return;
             let medicoes = [];
+            let medicoesCarregadas = true;
             if (etapa2 && rows.some(r => r && r.tipo === 'exposicao')) {
                 try { medicoes = await paginar(c, 'ltcat_medicoes', '*', 'registro_id.asc'); }
                 catch (e) {
                     if (geracao !== state.geracao) return;
                     if (e.ambigua) throw e;
+                    medicoes = [];
+                    medicoesCarregadas = false;
+                    aviso = [aviso, 'Não foi possível carregar as medições técnicas gravadas. Os demais registros foram mantidos. Recarregue o módulo antes de salvar uma exposição já existente: a gravação substituiria o JSON do registro e poderia apagar medições preservadas em dados ou na tabela.'].filter(Boolean).join(' ');
                 }
             }
             if (geracao !== state.geracao) return;
@@ -527,7 +562,7 @@
             if (etapa2 && !fase2) {
                 aviso = [aviso, 'A migração da Fase 2 ainda não está ativa neste banco. Campos estendidos e importação em lote ficam ocultos para evitar erro ao salvar.'].filter(Boolean).join(' ');
             }
-            state.acesso = acesso[0]; state.rows = rows; state.ghes = ghes; state.agentes = agentes; state.etapa2 = etapa2; state.fase2 = fase2; state.aviso = aviso; state.carregado = true;
+            state.acesso = acesso[0]; state.rows = rows; state.ghes = ghes; state.agentes = agentes; state.etapa2 = etapa2; state.fase2 = fase2; state.medicoesCarregadas = medicoesCarregadas; state.aviso = aviso; state.carregado = true;
         } catch (e) { if (geracao === state.geracao) { state.rows = []; state.acesso = null; state.erro = e.message; } }
         finally { if (geracao === state.geracao) { ocupado = false; render(); } }
     }
@@ -736,7 +771,11 @@ ${!state.carregado ? (ocupado ? '<p role="status">Carregando registros...</p>' :
             : '';
         return `<div data-cargos-editor style="margin:14px 0"><div style="font-size:16px;margin-bottom:4px">Cargos e funções expostos</div><p style="margin:4px 0 8px;font-size:14px;color:#475569">Quantidade em branco permanece como não informado (nunca é convertida em zero).</p>${avisoLegado}<input type="hidden" name="cargos_funcoes_json" value="${escapar(valorHidden)}"><div data-cargos-lista>${linhas}</div><button type="button" class="db-filter-btn" data-cargo-adicionar>+ Adicionar cargo/função</button></div>`;
     }
-    function htmlMedicao(dados) {
+    function htmlMedicao(r) {
+        const dados = r && r.dados ? r.dados : {};
+        if (r && r.id && state.medicoesCarregadas === false) {
+            return `<section class="ltcat-secao"><h3>Medição técnica</h3><p role="alert">As medições gravadas não puderam ser carregadas. Recarregue o módulo antes de salvar esta exposição. A gravação agora substituiria o JSON do registro e poderia apagar medições já existentes.</p></section>`;
+        }
         const camposMed = state.fase2 === false ? MEDICAO.filter(([k]) => !SET_FASE2.has(k)) : MEDICAO;
         const blocos = camposMed.map(([k, label, t]) => {
             if (k === 'medicao_parametro') return select('medicao_parametro', label, [['', 'Não informado'], ...PARAMETROS.map(p => [p, p])], dados.medicao_parametro || '');
@@ -771,7 +810,7 @@ ${!state.carregado ? (ocupado ? '<p role="status">Carregando registros...</p>' :
         }).join('');
         const mesmos = state.rows.filter(x => x.tipo === r.tipo && x.id !== r.id).map(x => [x.id, x.titulo]);
         const btnImprimirDoc = r.id && r.tipo === 'documento' ? ` <button type="button" class="db-filter-btn" data-ltcat="imprimir-doc" data-id="${escapar(r.id)}">Imprimir dossiê</button>` : '';
-        return `<form data-ltcat-form>${atalhos ? `<nav class="ltcat-atalhos" aria-label="Campos a conferir"><p>Campos a conferir</p>${atalhos}</nav>` : ''}${htmlDetalhe(r, state.rows)}<fieldset ${pode ? '' : 'disabled'} style="border:0;padding:0;min-width:0"><p>Dados não preenchidos permanecem como não informados. Nenhum enquadramento será calculado.</p><section class="ltcat-secao"><h3>Registro</h3>${campo('titulo', 'Título *', 'text', r.titulo, !texto(r.titulo))}${select('status', 'Situação documental', situacoes.map(s => [s, s]), r.status)}${select('prioridade', 'Prioridade', ['Baixa', 'Média', 'Alta'].map(s => [s, s]), r.prioridade)}${select('ghe_id', 'GHE do catálogo (opcional, somente vínculo)', [['', 'Não vinculado'], ...ghes], r.ghe_id || '')}${r.tipo !== 'documento' ? select('documento_id', 'Documento LTCAT relacionado (opcional)', [['', 'Não vinculado'], ...docs], r.documento_id || '') : ''}${state.etapa2 ? select('substitui_id', 'Substitui o registro (opcional)', [['', 'Não informado'], ...mesmos], r.substitui_id || '') : ''}<p>Justificativa obrigatória ao entrar ou sair de Revisão técnica e ao sair de uma versão aprovada.</p>${campo('justificativa', 'Justificativa da mudança de situação', 'textarea', '')}</section>${secoes}${r.tipo === 'exposicao' && state.etapa2 ? htmlMedicao(r.dados) : ''}${r.tipo === 'pendencia' ? select('conferida', 'Conferência concluída?', [['Não', 'Não'], ['Sim', 'Sim — com critério e evidência']], r.dados.conferida || 'Não') : ''}<section class="ltcat-secao"><h3>Origem e observações</h3>${campo('origem', 'Documento / referência de origem', 'text', r.dados.origem || '', faltam.has('origem'))}${campo('pagina', 'Página de origem (opcional)', 'number', r.dados.pagina || '', faltam.has('pagina'))}${campo('link', 'Link do documento ou evidência (opcional)', 'url', r.dados.link || '', faltam.has('link'))}${campo('observacoes', 'Observações e justificativas', 'textarea', r.dados.observacoes || '')}</section><div role="alert" data-erro style="color:#b91c1c"></div>${pode ? '<button type="submit" class="db-filter-btn">Salvar registro</button>' : ''}</fieldset>${btnImprimirDoc} <button type="button" data-fechar class="db-filter-btn">Fechar / cancelar</button></form>`;
+        return `<form data-ltcat-form>${atalhos ? `<nav class="ltcat-atalhos" aria-label="Campos a conferir"><p>Campos a conferir</p>${atalhos}</nav>` : ''}${htmlDetalhe(r, state.rows)}<fieldset ${pode ? '' : 'disabled'} style="border:0;padding:0;min-width:0"><p>Dados não preenchidos permanecem como não informados. Nenhum enquadramento será calculado.</p><section class="ltcat-secao"><h3>Registro</h3>${campo('titulo', 'Título *', 'text', r.titulo, !texto(r.titulo))}${select('status', 'Situação documental', situacoes.map(s => [s, s]), r.status)}${select('prioridade', 'Prioridade', ['Baixa', 'Média', 'Alta'].map(s => [s, s]), r.prioridade)}${select('ghe_id', 'GHE do catálogo (opcional, somente vínculo)', [['', 'Não vinculado'], ...ghes], r.ghe_id || '')}${r.tipo !== 'documento' ? select('documento_id', 'Documento LTCAT relacionado (opcional)', [['', 'Não vinculado'], ...docs], r.documento_id || '') : ''}${state.etapa2 ? select('substitui_id', 'Substitui o registro (opcional)', [['', 'Não informado'], ...mesmos], r.substitui_id || '') : ''}<p>Justificativa obrigatória ao entrar ou sair de Revisão técnica e ao sair de uma versão aprovada.</p>${campo('justificativa', 'Justificativa da mudança de situação', 'textarea', '')}</section>${secoes}${r.tipo === 'exposicao' && state.etapa2 ? htmlMedicao(r) : ''}${r.tipo === 'pendencia' ? select('conferida', 'Conferência concluída?', [['Não', 'Não'], ['Sim', 'Sim — com critério e evidência']], r.dados.conferida || 'Não') : ''}<section class="ltcat-secao"><h3>Origem e observações</h3>${campo('origem', 'Documento / referência de origem', 'text', r.dados.origem || '', faltam.has('origem'))}${campo('pagina', 'Página de origem (opcional)', 'number', r.dados.pagina || '', faltam.has('pagina'))}${campo('link', 'Link do documento ou evidência (opcional)', 'url', r.dados.link || '', faltam.has('link'))}${campo('observacoes', 'Observações e justificativas', 'textarea', r.dados.observacoes || '')}</section><div role="alert" data-erro style="color:#b91c1c"></div>${pode ? '<button type="submit" class="db-filter-btn">Salvar registro</button>' : ''}</fieldset>${btnImprimirDoc} <button type="button" data-fechar class="db-filter-btn">Fechar / cancelar</button></form>`;
     }
     function hidratarDados(r) {
         if (!r || typeof r !== 'object') return r;
@@ -801,6 +840,12 @@ ${!state.carregado ? (ocupado ? '<p role="status">Carregando registros...</p>' :
         const edit = editor, f = new FormData(e.target), old = edit.row;
         const dados = {};
         const chaves = [...CAMPOS[old.tipo].map(c => c[0]), 'origem', 'pagina', 'link', 'observacoes', ...(old.tipo === 'pendencia' ? ['conferida'] : [])];
+        const bloquearSalvarExposicao = !!(state.etapa2 && old.tipo === 'exposicao' && old.id && state.medicoesCarregadas === false);
+        if (bloquearSalvarExposicao) {
+            const msgBloqueio = dialog.querySelector('[data-erro]');
+            if (msgBloqueio) msgBloqueio.textContent = 'As medições técnicas não foram carregadas. Recarregue o módulo antes de salvar esta exposição, para não apagar valores já gravados.';
+            return;
+        }
         if (state.etapa2 && old.tipo === 'exposicao') chaves.push('medicao_valor', 'medicao_unidade', 'medicao_parametro', 'medicao_tecnica', 'medicao_instrumento', 'medicao_serie', 'medicao_certificado', 'medicao_validade', 'nivel_acao', 'limite_tolerancia');
         const ocultarFase2 = state.fase2 === false && typeof CAMPOS_COLUNA_FASE2 !== 'undefined' ? CAMPOS_COLUNA_FASE2 : null;
         chaves.forEach(k => {

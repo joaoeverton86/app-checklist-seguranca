@@ -9,6 +9,7 @@ const testes = [
     'dashboard/tests/ltcat_admin_lock.test.cjs',
     'dashboard/tests/ltcat_fase2.test.cjs',
     'dashboard/tests/ltcat_melhorias_v303_45.test.cjs',
+    'dashboard/tests/ltcat_bugbot_pr61.test.cjs',
     'dashboard/tests/kits_assinatura1_padrao.test.cjs',
     'scripts/tests/planejar-acessos-anexos.test.cjs',
     'api/tests/cronograma-pastas.test.cjs',

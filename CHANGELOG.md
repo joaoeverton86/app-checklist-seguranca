@@ -6,6 +6,10 @@ Recorte inicial das mudanças integradas à branch principal. As datas são de i
 
 | Versão | Data | Entrega |
 | --- | --- | --- |
+| v303.45 | 20/12/2026 | [#61](https://github.com/joaoeverton86/app-checklist-seguranca/pull/61) · Melhorias pós-Fase 2 no LTCAT: leitura de `ltcat_medicoes`, detecção de Fase 2, editor visual de cargos, `pendencias[]` no importador, dossiê A4 enriquecido, resumo qualitativo e filtros por documento/GHE. |
+| v303.44 | 20/12/2026 | [#60](https://github.com/joaoeverton86/app-checklist-seguranca/pull/60) · LTCAT Fase 2: novos campos, importador dry-run, piloto G08/G27 e impressão de dossiê. |
+| v303.43 | 18/12/2026 | [#59](https://github.com/joaoeverton86/app-checklist-seguranca/pull/59) · LTCAT etapas 1 e 2: detalhe, histórico legível, alertas, medição estruturada e tela de acessos. |
+| v303.42 | 18/12/2026 | [#58](https://github.com/joaoeverton86/app-checklist-seguranca/pull/58) · LTCAT etapa 1: cadastro, histórico, controle otimista e RPCs isoladas. |
 | v303.38 | 17/12/2026 | [#56](https://github.com/joaoeverton86/app-checklist-seguranca/pull/56) · Prova A4 com identificação repetida, mais espaço e assinaturas. Correção da simulação de datas dos extintores. Implantação confirmada pela Vercel. |
 | v303.37 | 17/12/2026 | [#54](https://github.com/joaoeverton86/app-checklist-seguranca/pull/54) · Provas de eficácia e gabarito nos kits de NR-35. |
 | v303.36 | 10/12/2026 | [#53](https://github.com/joaoeverton86/app-checklist-seguranca/pull/53) · Ajustes de efetivo, indicador de cobertura, gráfico semestral e datas. |

@@ -2,13 +2,13 @@
 
 [Início](README.md) · [Pendências](PENDENCIAS.md) · [Roadmap](ROADMAP.md) · [Histórico](CHANGELOG.md) · [Arquitetura](ARQUITETURA.md)
 
-## Última entrega integrada em 20/12/2026
+## Última entrega em revisão em 20/12/2026
 
-**Painel v303.45** · [PR #61](https://github.com/joaoeverton86/app-checklist-seguranca/pull/61) · branch `feat/ltcat-melhorias-v303-45`
+**Painel v303.46** · branch `cursor/ltcat-bugbot-pr61-c0a6` · correções dos alertas do [PR #61](https://github.com/joaoeverton86/app-checklist-seguranca/pull/61)
 
-- Módulo LTCAT atualizado com leitura/hidratação real de `ltcat_medicoes`, detecção segura da Fase 2 (`state.fase2` com degradação em bancos apenas Etapa 2), editor visual de Cargos e Funções Expostos (distinguindo `0` de `não informado`), importador com suporte a `pendencias[]`, dossiê A4 enriquecido por documento/filtro, resumo `porGheAgente` ajustado para qualitativas e filtros por Documento/GHE + busca ampliada.
-- A verificação local dessa entrega aprovou 115 arquivos de sintaxe, 52 arquivos de teste (60/60 nos testes do LTCAT), 25 módulos no lint e versionamento (`v303.45` / `modules/ltcat.js?v=1.6`), além de revisão independente aprovada.
-- Os testes isolados usam mocks e não equivalem a sessão autenticada em produção nem substituem conferência visual no navegador/celular real (`375 px`). As migrações SQL do LTCAT continuam pendentes de homologação/aplicação coordenada antes do uso operacional em produção.
+- Falha ao ler `ltcat_medicoes` deixa de ser silenciosa: o módulo avisa, oculta a edição das medições da exposição já gravada e omite essas chaves no salvamento, para a RPC não apagar valores existentes.
+- A validação de `cargos_funcoes_json` aceita quantidade em texto numérico inteiro (`"0"`, `"2"`) e rejeita negativo, decimal ou texto não numérico também em objeto, mapa e alias `qtd`, preservando `0`, vazio/`null` e JSON legado incompatível.
+- A verificação local aprovou 116 arquivos de sintaxe, 53 arquivos de teste, 25 módulos no lint e versionamento (`v303.46` / `modules/ltcat.js?v=1.7`). Os testes usam mocks e não equivalem a sessão autenticada nem a conferência visual no navegador. Sem alteração de schema SQL.
 
 ## Antes de continuar
 

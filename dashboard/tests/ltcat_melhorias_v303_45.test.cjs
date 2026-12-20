@@ -347,7 +347,7 @@ test('Item 1: mesclarMedicoes hidrata exposições distinguindo zero numérico d
     assert.equal(rows[4].dados.medicao_valor, '81.2');
 });
 
-test('Item 1: carregar() só consulta ltcat_medicoes quando etapa2=true e há exposição; degrada sem quebrar se falhar', async () => {
+test('Item 1: carregar() só consulta ltcat_medicoes quando etapa2=true e há exposição; falha de leitura avisa e preserva r.dados', async () => {
     // Caso A: apenas documentos -> NÃO consulta ltcat_medicoes
     const aSemExp = criarAmbiente({
         fetch: async url => ({
@@ -386,7 +386,7 @@ test('Item 1: carregar() só consulta ltcat_medicoes quando etapa2=true e há ex
     assert.equal(expCarregada.dados.medicao_valor, '91.5');
     assert.equal(expCarregada.dados.medicao_certificado, 'RBC-77');
 
-    // Caso C: falha 404/42P01 em ltcat_medicoes degrada suavemente preservando r.dados
+    // Caso C: falha 404/42P01 em ltcat_medicoes avisa, preserva r.dados e marca medições como não carregadas
     const aDegradado = criarAmbiente({
         fetch: async url => {
             if (url.includes('ltcat_medicoes')) return { ok: false, status: 404, json: async () => ({ code: '42P01' }) };
@@ -403,6 +403,8 @@ test('Item 1: carregar() só consulta ltcat_medicoes quando etapa2=true e há ex
     });
     await aDegradado.sandbox.renderLtcatPanel();
     assert.equal(aDegradado.state().erro, '');
+    assert.equal(aDegradado.state().medicoesCarregadas, false);
+    assert.match(aDegradado.state().aviso, /Não foi possível carregar as medições técnicas/);
     assert.equal(aDegradado.state().rows[0].dados.medicao_valor, '79.0');
 });
 

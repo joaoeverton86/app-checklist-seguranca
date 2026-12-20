@@ -6,7 +6,7 @@ Recorte inicial das mudanças integradas à branch principal. As datas são de i
 
 | Versão | Data | Entrega |
 | --- | --- | --- |
-| v303.46 | 20/12/2026 | [#62](https://github.com/joaoeverton86/app-checklist-seguranca/pull/62) · Correções do LTCAT após o PR #61: falha ao ler `ltcat_medicoes` passa a avisar e impede apagar medições no salvamento; validação de quantidade de cargos aceita texto numérico e cobre objeto, mapa e alias `qtd`. |
+| v303.47 | 20/12/2026 | [#62](https://github.com/joaoeverton86/app-checklist-seguranca/pull/62) · Correções do LTCAT após o PR #61: falha ao ler `ltcat_medicoes` avisa e bloqueia salvar exposição existente; validação de quantidade aceita texto numérico e cobre objeto, mapa e `qtd`, preservando JSON legado. |
 | v303.45 | 20/12/2026 | [#61](https://github.com/joaoeverton86/app-checklist-seguranca/pull/61) · Melhorias pós-Fase 2 no LTCAT: leitura de `ltcat_medicoes`, detecção de Fase 2, editor visual de cargos, `pendencias[]` no importador, dossiê A4 enriquecido, resumo qualitativo e filtros por documento/GHE. |
 | v303.44 | 20/12/2026 | [#60](https://github.com/joaoeverton86/app-checklist-seguranca/pull/60) · LTCAT Fase 2: novos campos, importador dry-run, piloto G08/G27 e impressão de dossiê. |
 | v303.43 | 18/12/2026 | [#59](https://github.com/joaoeverton86/app-checklist-seguranca/pull/59) · LTCAT etapas 1 e 2: detalhe, histórico legível, alertas, medição estruturada e tela de acessos. |

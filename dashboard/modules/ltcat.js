@@ -313,13 +313,20 @@
         const temChaveCargo = ('cargo' in parsed || 'funcao' in parsed || 'nome' in parsed)
             && chaves.every(k => ['cargo', 'funcao', 'nome', 'quantidade', 'qtd'].includes(k));
         if (temChaveCargo) return invalida(quantidadeInformadaCargo(parsed));
-        if (chaves.every(k => {
-            const v = parsed[k];
-            return !!texto(k) && (v === null || v === undefined || typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean');
-        })) {
-            return chaves.some(k => !ehQuantidadeCargoOuVazia(parsed[k]));
+        if (!pareceMapaQuantidades(parsed)) return false;
+        return chaves.some(k => !ehQuantidadeCargoOuVazia(parsed[k]));
+    }
+    function pareceMapaQuantidades(parsed) {
+        const entradas = Object.entries(parsed || {});
+        if (!entradas.length) return false;
+        if (!entradas.every(([k, v]) => texto(k) && (v === null || v === undefined || typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean'))) {
+            return false;
         }
-        return false;
+        return entradas.some(([, v]) => {
+            if (v === null || v === undefined || v === '') return true;
+            if (typeof v === 'number') return Number.isFinite(v);
+            return typeof v === 'string' && /^-?\d+([.,]\d+)?$/.test(v.trim());
+        });
     }
     function normalizarCargosFuncoes(valor) {
         if (valor === null || valor === undefined) return [];
@@ -546,7 +553,7 @@
                     if (e.ambigua) throw e;
                     medicoes = [];
                     medicoesCarregadas = false;
-                    aviso = [aviso, 'Não foi possível carregar as medições técnicas gravadas. Os demais registros foram mantidos. Recarregue o módulo antes de alterar medições: salvar uma exposição agora preserva as medições já existentes no banco e não envia esses campos.'].filter(Boolean).join(' ');
+                    aviso = [aviso, 'Não foi possível carregar as medições técnicas gravadas. Os demais registros foram mantidos. Recarregue o módulo antes de salvar uma exposição já existente: a gravação substituiria o JSON do registro e poderia apagar medições preservadas em dados ou na tabela.'].filter(Boolean).join(' ');
                 }
             }
             if (geracao !== state.geracao) return;
@@ -768,7 +775,7 @@ ${!state.carregado ? (ocupado ? '<p role="status">Carregando registros...</p>' :
     function htmlMedicao(r) {
         const dados = r && r.dados ? r.dados : {};
         if (r && r.id && state.medicoesCarregadas === false) {
-            return `<section class="ltcat-secao"><h3>Medição técnica</h3><p role="alert">As medições gravadas não puderam ser carregadas. Recarregue o módulo antes de alterá-las. Salvar este registro agora preserva as medições já existentes no banco e não envia esses campos.</p></section>`;
+            return `<section class="ltcat-secao"><h3>Medição técnica</h3><p role="alert">As medições gravadas não puderam ser carregadas. Recarregue o módulo antes de salvar esta exposição. A gravação agora substituiria o JSON do registro e poderia apagar medições já existentes.</p></section>`;
         }
         const camposMed = state.fase2 === false ? MEDICAO.filter(([k]) => !SET_FASE2.has(k)) : MEDICAO;
         const blocos = camposMed.map(([k, label, t]) => {
@@ -834,8 +841,13 @@ ${!state.carregado ? (ocupado ? '<p role="status">Carregando registros...</p>' :
         const edit = editor, f = new FormData(e.target), old = edit.row;
         const dados = {};
         const chaves = [...CAMPOS[old.tipo].map(c => c[0]), 'origem', 'pagina', 'link', 'observacoes', ...(old.tipo === 'pendencia' ? ['conferida'] : [])];
-        const preservarMedicoes = !!(state.etapa2 && old.tipo === 'exposicao' && old.id && state.medicoesCarregadas === false);
-        if (state.etapa2 && old.tipo === 'exposicao' && !preservarMedicoes) chaves.push('medicao_valor', 'medicao_unidade', 'medicao_parametro', 'medicao_tecnica', 'medicao_instrumento', 'medicao_serie', 'medicao_certificado', 'medicao_validade', 'nivel_acao', 'limite_tolerancia');
+        const bloquearSalvarExposicao = !!(state.etapa2 && old.tipo === 'exposicao' && old.id && state.medicoesCarregadas === false);
+        if (bloquearSalvarExposicao) {
+            const msgBloqueio = dialog.querySelector('[data-erro]');
+            if (msgBloqueio) msgBloqueio.textContent = 'As medições técnicas não foram carregadas. Recarregue o módulo antes de salvar esta exposição, para não apagar valores já gravados.';
+            return;
+        }
+        if (state.etapa2 && old.tipo === 'exposicao') chaves.push('medicao_valor', 'medicao_unidade', 'medicao_parametro', 'medicao_tecnica', 'medicao_instrumento', 'medicao_serie', 'medicao_certificado', 'medicao_validade', 'nivel_acao', 'limite_tolerancia');
         const ocultarFase2 = state.fase2 === false && typeof CAMPOS_COLUNA_FASE2 !== 'undefined' ? CAMPOS_COLUNA_FASE2 : null;
         chaves.forEach(k => {
             if (ocultarFase2 && ocultarFase2.includes(k)) return;

@@ -108,7 +108,7 @@ function payloadImportacao(cargos) {
     };
 }
 
-test('falha ao ler ltcat_medicoes avisa o usuário e salvar exposição existente omite chaves de medição', async () => {
+test('falha ao ler ltcat_medicoes avisa o usuário e bloqueia salvar exposição existente', async () => {
     const payloads = [];
     const exp = {
         id: 'e-med',
@@ -118,7 +118,7 @@ test('falha ao ler ltcat_medicoes avisa o usuário e salvar exposição existent
         prioridade: 'Média',
         versao: 3,
         agente_id: 'fisico-ruido',
-        dados: {}
+        dados: { local: 'Britagem', medicao_valor: '87.4', medicao_unidade: 'dB(A)', nivel_acao: '80 dB(A)' }
     };
     const a = ambiente({
         formValues: {
@@ -166,12 +166,31 @@ test('falha ao ler ltcat_medicoes avisa o usuário e salvar exposição existent
     assert.doesNotMatch(a.dialog.innerHTML, /name="medicao_valor"/);
 
     await a.form.onsubmit({ preventDefault() {}, target: a.form });
-    assert.equal(payloads.length, 1);
-    const dados = payloads[0].p_registro.dados;
-    assert.equal(dados.local, 'Britagem');
-    for (const chave of ['medicao_valor', 'medicao_unidade', 'medicao_parametro', 'medicao_tecnica', 'medicao_instrumento', 'medicao_serie', 'medicao_certificado', 'medicao_validade', 'nivel_acao', 'limite_tolerancia']) {
-        assert.equal(Object.prototype.hasOwnProperty.call(dados, chave), false, 'não deve enviar ' + chave);
-    }
+    assert.equal(payloads.length, 0);
+    assert.match(a.erroEl.textContent, /medições técnicas não foram carregadas/i);
+    assert.equal(a.state().rows.find(r => r.id === 'e-med').dados.medicao_valor, '87.4');
+});
+
+test('JSON legado com campos descritivos ou booleanos continua aceito e preservado', () => {
+    const { core } = ambiente();
+    const registro = json => exposicaoBase({ dados: { cargos_funcoes_json: json } });
+    const legadoDescritivo = '{"descricao":"Frente norte","ativo":true}';
+    const legadoMisto = '{"setor":"Britagem","observacao":"texto livre"}';
+
+    assert.equal(core.normalizarCargosFuncoes(legadoDescritivo), null);
+    assert.equal(core.normalizarCargosFuncoes(legadoMisto), null);
+    assert.equal(core.validar(registro(legadoDescritivo)).length, 0);
+    assert.equal(core.validar(registro(legadoMisto)).length, 0);
+    assert.equal(core.validar(registro('{"agrupamento":{"equipeA":true}}')).length, 0);
+    assert.equal(core.validar(registro('{"Soldador":"dois"}')).length, 0);
+
+    const previa = core.prepararPreviaImportacao(
+        payloadImportacao({ descricao: 'Frente norte', ativo: true }),
+        [],
+        AGENTES,
+        GHES
+    );
+    assert.equal(previa.ok, true, previa.erros.join(' | '));
 });
 
 test('validar e a prévia de importação aceitam quantidade em string numérica inteira', () => {
@@ -223,6 +242,7 @@ test('validar rejeita quantidade inválida em objeto, mapa e alias qtd, preserva
     aceita('{"Soldador":4,"Vigia":0,"Auxiliar":null}');
     aceita('{"Soldador":"2"}');
     aceita('{"agrupamento":{"equipeA":true}}');
+    aceita('{"descricao":"Frente norte","ativo":true}');
     aceita('');
 
     assert.equal(rejeita('[{"cargo":"Operador","qtd":-1}]'), true);
@@ -232,7 +252,8 @@ test('validar rejeita quantidade inválida em objeto, mapa e alias qtd, preserva
     assert.equal(rejeita('{"nome":"Vigia","qtd":2.5}'), true);
     assert.equal(rejeita('{"Soldador":-1}'), true);
     assert.equal(rejeita('{"Soldador":1.5}'), true);
-    assert.equal(rejeita('{"Soldador":"dois"}'), true);
+    assert.equal(rejeita('{"Soldador":4,"Ajudante":"dois"}'), true);
+    assert.equal(rejeita('{"Soldador":"-1"}'), true);
 
     const previaMapa = core.prepararPreviaImportacao(
         payloadImportacao({ Soldador: -1 }),

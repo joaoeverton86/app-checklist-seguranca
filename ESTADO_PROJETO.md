@@ -4,11 +4,11 @@
 
 ## Última entrega em revisão em 20/12/2026
 
-**Painel v303.46** · [PR #62](https://github.com/joaoeverton86/app-checklist-seguranca/pull/62) · branch `cursor/ltcat-bugbot-pr61-c0a6` · correções dos alertas do [PR #61](https://github.com/joaoeverton86/app-checklist-seguranca/pull/61)
+**Painel v303.47** · [PR #62](https://github.com/joaoeverton86/app-checklist-seguranca/pull/62) · branch `cursor/ltcat-bugbot-pr61-c0a6` · correções dos alertas do [PR #61](https://github.com/joaoeverton86/app-checklist-seguranca/pull/61)
 
-- Falha ao ler `ltcat_medicoes` deixa de ser silenciosa: o módulo avisa, oculta a edição das medições da exposição já gravada e omite essas chaves no salvamento, para a RPC não apagar valores existentes.
-- A validação de `cargos_funcoes_json` aceita quantidade em texto numérico inteiro (`"0"`, `"2"`) e rejeita negativo, decimal ou texto não numérico também em objeto, mapa e alias `qtd`, preservando `0`, vazio/`null` e JSON legado incompatível.
-- A verificação local aprovou 116 arquivos de sintaxe, 53 arquivos de teste, 25 módulos no lint e versionamento (`v303.46` / `modules/ltcat.js?v=1.7`). Os testes usam mocks e não equivalem a sessão autenticada nem a conferência visual no navegador. Sem alteração de schema SQL.
+- Falha ao ler `ltcat_medicoes` deixa de ser silenciosa: o módulo avisa e bloqueia o salvamento de exposição já existente, porque a RPC substitui `ltcat_registros.dados` por inteiro e omitir chaves apagaria medições gravadas no JSON.
+- A validação de `cargos_funcoes_json` aceita quantidade em texto numérico inteiro (`"0"`, `"2"`) e rejeita negativo, decimal ou texto não numérico também em objeto, mapa e alias `qtd`, preservando `0`, vazio/`null` e JSON legado incompatível com campos descritivos ou booleanos.
+- A verificação local aprovou 116 arquivos de sintaxe, 53 arquivos de teste, 25 módulos no lint e versionamento (`v303.47` / `modules/ltcat.js?v=1.8`). Os testes usam mocks e não equivalem a sessão autenticada nem a conferência visual no navegador. Sem alteração de schema SQL.
 
 ## Antes de continuar
 

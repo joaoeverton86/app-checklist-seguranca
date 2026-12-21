@@ -230,3 +230,37 @@ test('emissão e revisão da lista mestra continuam apontando para as tabelas or
     assert.match(source, /function registrarEmissaoDocumento\(documentoId, referencia\)/);
     assert.match(source, /supabaseUpsert\('documentos_emissoes'/);
 });
+
+test('filtro de área volta para Todas quando a área selecionada deixa de existir', async () => {
+    const { ctx, els } = fixture(amostra);
+    ctx.filtrarAreaListaMestraDocumentos('Social');
+    assert.match(els.documentosLista.innerHTML, /Avaliação psicossocial/);
+    ctx.abrirFormDocumento('DOC_PSI');
+    els.docForm_nome.value = 'Avaliação psicossocial';
+    els.docForm_codigo.value = 'AVAL.PSI.001';
+    els.docForm_status.value = 'vigente';
+    els.docForm_area.value = 'Seguranca';
+    els.docForm_formulario.value = 'AVAL.PSI';
+    els.docForm_numero.value = '1';
+    await ctx.salvarDocumento();
+    assert.equal(ctx.documentosFiltroArea, '');
+    assert.match(els.documentosFiltroAreaChips.innerHTML, /Todas/);
+    assert.doesNotMatch(els.documentosFiltroAreaChips.innerHTML, /Social/);
+    assert.match(els.documentosLista.innerHTML, /APR modelo/);
+    assert.match(els.documentosLista.innerHTML, /Avaliação psicossocial/);
+});
+
+test('sair de Documentos fecha o modal e libera a rolagem da página', () => {
+    const { ctx, els } = fixture(amostra);
+    const paginas = [];
+    ctx.showDbPage = pageId => { paginas.push(pageId); };
+    ctx.instalarFechamentoEditorDocumentosNaNavegacao();
+    ctx.abrirFormDocumento('DOC_APR');
+    assert.equal(els.documentoFormOverlay.style.display, 'flex');
+    assert.equal(ctx.document.body.classList.contains('db-doc-modal-aberto'), true);
+    ctx.showDbPage('checklists');
+    assert.deepEqual(paginas, ['checklists']);
+    assert.equal(els.documentoFormOverlay.style.display, 'none');
+    assert.equal(els.documentoFormCard.style.display, 'none');
+    assert.equal(ctx.document.body.classList.contains('db-doc-modal-aberto'), false);
+});

@@ -153,7 +153,7 @@ function showDocumentosSubtab(tab) {
         if (btn) btn.classList.toggle('active', t === tab);
     });
     if (tab === 'lista') { fecharFormDocumento(); renderFiltrosListaMestraDocumentos(); renderListaMestraDocumentos(); }
-    if (tab === 'emissoes') { popularFiltroDocumentosEmissoes(); renderRegistroEmissoes(); }
+    if (tab === 'emissoes') { fecharFormDocumento(); popularFiltroDocumentosEmissoes(); renderRegistroEmissoes(); }
 }
 
 function renderFiltrosListaMestraDocumentos() {
@@ -165,6 +165,7 @@ function renderFiltrosListaMestraDocumentos() {
         .sort((a, b) => rotuloAreaDocumento(a).localeCompare(rotuloAreaDocumento(b), 'pt-BR'));
     const formularios = [...new Set(allDocumentosControle.map(d => textoCampoDocumento(d.formulario)).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' }));
+    if (documentosFiltroArea && !areas.includes(documentosFiltroArea)) documentosFiltroArea = '';
 
     if (chips) {
         const botoes = [['', 'Todas']].concat(areas.map(a => [a, rotuloAreaDocumento(a)]));
@@ -483,6 +484,20 @@ function renderRegistroEmissoes() {
         </div>`;
     }).join('');
 }
+
+function instalarFechamentoEditorDocumentosNaNavegacao() {
+    if (typeof showDbPage !== 'function' || showDbPage._fechaEditorDocumentos) return;
+    const original = showDbPage;
+    function showDbPageComEditorDocumentos(pageId) {
+        if (pageId !== 'documentos') fecharFormDocumento();
+        return original.apply(this, arguments);
+    }
+    showDbPageComEditorDocumentos._fechaEditorDocumentos = true;
+    showDbPage = showDbPageComEditorDocumentos;
+    if (typeof window !== 'undefined') window.showDbPage = showDbPageComEditorDocumentos;
+}
+
+instalarFechamentoEditorDocumentosNaNavegacao();
 
 // ---- Helpers reutilizados pelos geradores (gerarRegistroTreinamento, gerarCertificadoIndividual,
 // gerarKitIntegracao, abrirFichaEpiColaborador, gerarAtaCipa) ----

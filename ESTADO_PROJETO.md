@@ -2,13 +2,13 @@
 
 [Início](README.md) · [Pendências](PENDENCIAS.md) · [Roadmap](ROADMAP.md) · [Histórico](CHANGELOG.md) · [Arquitetura](ARQUITETURA.md)
 
-## Última entrega em revisão em 20/12/2026
+## Última entrega em revisão em 21/12/2026
 
-**Painel v303.48** · [PR #62](https://github.com/joaoeverton86/app-checklist-seguranca/pull/62) · branch `cursor/ltcat-bugbot-pr61-c0a6` · correções dos alertas do [PR #61](https://github.com/joaoeverton86/app-checklist-seguranca/pull/61)
+**Painel v303.49** · branch `cursor/documentos-tabela-filtros-611d` · lista mestra de Documentos em tabela, com filtros e edição em modal
 
-- Falha ao ler `ltcat_medicoes` deixa de ser silenciosa: o módulo avisa e bloqueia o salvamento de exposição já existente, porque a RPC substitui `ltcat_registros.dados` por inteiro e omitir chaves apagaria medições gravadas no JSON.
-- A validação de `cargos_funcoes_json` aceita quantidade em texto numérico inteiro (`"0"`, `"2"`) e rejeita negativo, decimal ou texto não numérico também em objeto, mapa e alias `qtd`, preservando `0`, vazio/`null` e JSON legado incompatível com campos descritivos, booleanos ou em branco.
-- A verificação local aprovou 116 arquivos de sintaxe, 53 arquivos de teste, 25 módulos no lint e versionamento (`v303.48` / `modules/ltcat.js?v=1.9`). Os testes usam mocks e não equivalem a sessão autenticada nem a conferência visual no navegador. Sem alteração de schema SQL.
+- A tela de Documentos passa a listar a lista mestra em tabela com nome, código, área/setor, formulário, número, status, revisão e ações. Busca livre, chips de área, filtro de formulário e ordenação ajudam a achar o documento sem percorrer a lista antiga.
+- Editar abre um modal na hora, com código, área, formulário, número e os demais campos já existentes, além da matriz de revisões. O salvamento continua em `documentos_controle`. Emissões e revisões (`documentos_emissoes`, `documentos_revisoes`) e os geradores que leem `codigoRevisaoDocumento()` permanecem iguais. Sem migration: as colunas `area`, `formulario` e `numero` já existem em produção; ambiente antigo sem essas colunas omite os campos no payload.
+- A verificação local aprovou 117 arquivos de sintaxe, 54 arquivos de teste, 25 módulos no lint e versionamento (`v303.49` / `modules/documentos_brigada.js?v=295.4` / `dashboard.css?v=296.4`). Homologação local simulada conferiu tabela, filtros, modal, salvamento de `FOR.APR` e a aba de emissões. Isso não equivale a sessão autenticada em produção. Sem alteração de schema SQL.
 
 ## Antes de continuar
 

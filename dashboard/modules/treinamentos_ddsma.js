@@ -92,6 +92,7 @@ var cronogramaOrigemId = null;
 var registroLoteFiltroAno = String(hojeCronograma.getFullYear());
 var registroLoteFiltroMes = String(hojeCronograma.getMonth());
 var registroLoteFiltroTema = '';
+var registroLoteFiltroStatus = 'planejado';
 // Frentes marcadas pro filtro/prévia/geração da impressão em lote - checkbox múltiplo, não
 // select único, pra cobrir "3 frentes específicas de 12" (não só "todas" ou "só uma").
 // Inicializado com TODAS as frentes ativas marcadas na primeira vez que a tela carrega
@@ -7386,17 +7387,30 @@ function limparFiltroRegistroLote() {
     renderRegistroLotePreview();
 }
 
+function setRegistroLoteFiltroStatus(status) {
+    registroLoteFiltroStatus = status === 'todos' ? 'todos' : 'planejado';
+    const btnPlanejado = document.getElementById('btnFiltroRegLotePlanejado');
+    const btnTodos = document.getElementById('btnFiltroRegLoteTodos');
+    if (btnPlanejado) btnPlanejado.className = registroLoteFiltroStatus === 'planejado' ? 'db-apply-btn' : 'db-clear-btn';
+    if (btnTodos) btnTodos.className = registroLoteFiltroStatus === 'todos' ? 'db-apply-btn' : 'db-clear-btn';
+    registroLoteSelecionados = null;
+    renderRegistroLotePreview();
+}
+
 // Itens do cronograma dentro do filtro atual (ano/mês/tema/frentes) - reaproveitado tanto
 // pra prévia quanto pra geração de verdade, pra nunca divergir.
 // Itens do cronograma dentro do filtro atual (ano/mês/tema) - as frentes selecionadas
 // definem para quais equipes as listas de presença serão geradas (combinando cada tema com cada frente).
-function itensLoteCronogramaFiltrados() {
-    let itens = allTreinamentosCronograma.filter(c => c.status !== 'lancado');
+function itensLoteCronogramaFiltrados(ignorarFiltroStatus = false) {
+    let itens = allTreinamentosCronograma.filter(c => c.status !== 'cancelado');
+    if (!ignorarFiltroStatus && registroLoteFiltroStatus !== 'todos') {
+        itens = itens.filter(c => c.status !== 'lancado');
+    }
     if (registroLoteFiltroAno) {
         itens = itens.filter(c => c.data_prevista && parseLocalDate(c.data_prevista).getFullYear() === parseInt(registroLoteFiltroAno, 10));
-        if (registroLoteFiltroMes !== '') {
-            itens = itens.filter(c => parseLocalDate(c.data_prevista).getMonth() === parseInt(registroLoteFiltroMes, 10));
-        }
+    }
+    if (registroLoteFiltroMes !== '') {
+        itens = itens.filter(c => c.data_prevista && parseLocalDate(c.data_prevista).getMonth() === parseInt(registroLoteFiltroMes, 10));
     }
     if (registroLoteFiltroTema) {
         itens = itens.filter(c => c.treinamento_cod === registroLoteFiltroTema);
@@ -7410,22 +7424,27 @@ function itensLoteCronogramaFiltrados() {
 // específico (relatado como confuso pelo usuário).
 function renderRegistroLotePreview() {
     const container = document.getElementById('registroLotePreview');
-    const resumoEl = document.getElementById('registroLoteResumo');
     if (!container) return;
     const catalogoPorId = new Map(allTreinamentosCatalogo.map(c => [c.id, c]));
 
     // Select de tema populado com os temas do filtro de ano/mês atual (sem aplicar o
     // próprio filtro de tema, senão a lista de opções colapsaria pra 1 assim que
     // escolhida).
-    let itensParaTemas = allTreinamentosCronograma.filter(c => c.status !== 'lancado');
+    let itensParaTemas = allTreinamentosCronograma.filter(c => c.status !== 'cancelado');
+    if (registroLoteFiltroStatus !== 'todos') {
+        itensParaTemas = itensParaTemas.filter(c => c.status !== 'lancado');
+    }
     if (registroLoteFiltroAno) {
         itensParaTemas = itensParaTemas.filter(c => c.data_prevista && parseLocalDate(c.data_prevista).getFullYear() === parseInt(registroLoteFiltroAno, 10));
-        if (registroLoteFiltroMes !== '') {
-            itensParaTemas = itensParaTemas.filter(c => parseLocalDate(c.data_prevista).getMonth() === parseInt(registroLoteFiltroMes, 10));
-        }
+    }
+    if (registroLoteFiltroMes !== '') {
+        itensParaTemas = itensParaTemas.filter(c => c.data_prevista && parseLocalDate(c.data_prevista).getMonth() === parseInt(registroLoteFiltroMes, 10));
     }
     const temasDisponiveis = new Map();
     itensParaTemas.forEach(c => { if (!temasDisponiveis.has(c.treinamento_cod)) temasDisponiveis.set(c.treinamento_cod, catalogoPorId.get(c.treinamento_cod)?.nome || c.treinamento_cod); });
+    if (registroLoteFiltroTema && !temasDisponiveis.has(registroLoteFiltroTema)) {
+        registroLoteFiltroTema = '';
+    }
     const temaSel = document.getElementById('registroLoteFiltroTema');
     if (temaSel) {
         temaSel.innerHTML = '<option value="">Todos os temas...</option>' +
@@ -7439,8 +7458,16 @@ function renderRegistroLotePreview() {
     }
 
     if (itens.length === 0) {
-        container.innerHTML = '<div class="db-list-empty">Nenhum item planejado nesse filtro.</div>';
-        if (resumoEl) resumoEl.textContent = '';
+        atualizarResumoLoteCronograma();
+        const qtdLancadosNoPeriodo = itensLoteCronogramaFiltrados(true).filter(c => c.status === 'lancado').length;
+        if (qtdLancadosNoPeriodo > 0) {
+            container.innerHTML = `<div class="db-list-empty" style="display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px;">
+                <span>Nenhum item planejado nesse filtro. Há <strong>${qtdLancadosNoPeriodo}</strong> item(ns) já lançado(s) nesse período.</span>
+                <button type="button" class="db-clear-btn" style="padding:5px 12px; font-size:12px;" onclick="setRegistroLoteFiltroStatus('todos')">📋 Mostrar todos do mês (inclui já lançados)</button>
+            </div>`;
+        } else {
+            container.innerHTML = '<div class="db-list-empty">Nenhum item encontrado nesse filtro.</div>';
+        }
         return;
     }
 
@@ -7449,10 +7476,14 @@ function renderRegistroLotePreview() {
     container.innerHTML = itens.map(c => {
         const cat = catalogoPorId.get(c.treinamento_cod);
         const marcado = registroLoteSelecionados.has(c.id);
+        const isLancado = c.status === 'lancado';
+        const badgeStatus = isLancado
+            ? '<span style="display:inline-block; padding:1px 6px; border-radius:999px; font-size:10.5px; font-weight:600; background:#dcfce7; color:#166534; margin-left:6px;">✅ Lançado</span>'
+            : '<span style="display:inline-block; padding:1px 6px; border-radius:999px; font-size:10.5px; font-weight:600; background:#fef3c7; color:#92400e; margin-left:6px;">🕓 Planejado</span>';
         return `<div class="db-list-item" style="display:flex; align-items:center; gap:8px;">
             <input type="checkbox" ${marcado ? 'checked' : ''} onchange="toggleRegistroLoteSelecionado('${escapeHTML(c.id)}', this.checked)" style="width:16px; height:16px; flex-shrink:0; cursor:pointer;">
             <div>
-                <div class="db-list-item-title">${formatSimpleDate(c.data_prevista)} — ${escapeHTML(cat ? cat.nome : c.treinamento_cod)}</div>
+                <div class="db-list-item-title">${formatSimpleDate(c.data_prevista)} — ${escapeHTML(cat ? cat.nome : c.treinamento_cod)}${badgeStatus}</div>
                 <div class="db-list-item-sub">${c.responsavel ? 'Setor: ' + escapeHTML(c.responsavel) : 'SESMT'}</div>
             </div>
         </div>`;
@@ -14772,6 +14803,7 @@ var excluirRegraTrein = excluirRegraRecomendacao;
         if (typeof onRegistroLoteFiltroChange === 'function') window.onRegistroLoteFiltroChange = onRegistroLoteFiltroChange;
         if (typeof limparFiltroRegistroLote === 'function') window.limparFiltroRegistroLote = limparFiltroRegistroLote;
         if (typeof itensLoteCronogramaFiltrados === 'function') window.itensLoteCronogramaFiltrados = itensLoteCronogramaFiltrados;
+        if (typeof setRegistroLoteFiltroStatus === 'function') window.setRegistroLoteFiltroStatus = setRegistroLoteFiltroStatus;
         if (typeof renderRegistroLotePreview === 'function') window.renderRegistroLotePreview = renderRegistroLotePreview;
         if (typeof toggleRegistroLoteSelecionado === 'function') window.toggleRegistroLoteSelecionado = toggleRegistroLoteSelecionado;
         if (typeof marcarTodosLoteCronograma === 'function') window.marcarTodosLoteCronograma = marcarTodosLoteCronograma;

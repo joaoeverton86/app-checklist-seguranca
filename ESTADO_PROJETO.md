@@ -7,7 +7,7 @@
 **Painel v303.55** · estoque de EPI sem saldo negativo e pedidos de compra separados entre EPI e Fardamento
 
 - Entrega no painel bloqueia quantidade maior que o saldo, saldo zero ou item sem linha em `epi_estoque`, com mensagem do saldo disponível. Exclusão de entrega operacional estorna o saldo. Correção direta de estoque recusa valor negativo. A tela e os relatórios passam a exibir saldo nunca abaixo de zero.
-- App de campo valida o saldo antes de gravar a entrega, desconta `epi_estoque` e estorna na exclusão. O cache do aplicativo de campo sobe para `cache-v233`.
+- App de campo valida o saldo antes de gravar a entrega, desconta `epi_estoque` e estorna na exclusão. O cache do aplicativo de campo sobe para `cache-v234`.
 - Catálogo ganha classificação de compra EPI × Fardamento, com filtro e ajuste no cadastro. Fardamento de eletricista (RF / anti-chamas / NR-10) permanece EPI. Uniforme operacional/ADM comum é Fardamento.
 - Sugestão de compras, impressão e requisições separam Pedido de EPI e Pedido de Fardamento. A tela de compras identifica o tipo e impede misturar os dois no mesmo pedido. As 56 requisições existentes continuam legíveis; a RM 026 histórica mista aparece como mista, sem reescrita automática.
 - Migration `supabase/migrations/20261222_epi_estoque_nao_negativo_categoria_compra.sql` está só no repositório, para revisão. Não foi aplicada em produção.

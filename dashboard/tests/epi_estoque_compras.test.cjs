@@ -258,12 +258,27 @@ test('recupera claim de estoque pelo saldo pretendido e preserva delta pendente'
     assert.equal(campo.deltaPendenteEstoqueCampo({ pendingDelta: -3, pendingDeltaEmEnvio: -1 }), -4);
     assert.equal(campo.claimPendenteDaOperacaoCampo(
         { claimIdDoEnvio: 'EPISTK_OLD' },
-        { claimIdDoEnvio: 'EPISTK_OLD', pendingDeltaEmEnvio: -1 }
+        { claimIdDoEnvio: 'EPISTK_OLD', pendingDeltaEmEnvio: -1 },
+        -1
     ), false);
     assert.equal(campo.claimPendenteDaOperacaoCampo(
         { claimIdDoEnvio: 'EPISTK_OLD' },
-        { claimIdDoEnvio: 'EPISTK_NEW', pendingDeltaEmEnvio: -2 }
+        { claimIdDoEnvio: 'EPISTK_NEW', pendingDeltaEmEnvio: -1 },
+        -2
+    ), false);
+    assert.equal(campo.claimPendenteDaOperacaoCampo(
+        { claimIdDoEnvio: 'EPISTK_OLD' },
+        { claimIdDoEnvio: 'EPISTK_NEW', pendingDeltaEmEnvio: -2 },
+        -2
     ), true);
+
+    const compensado = campo.limparClaimEstoqueCampo({
+        pendingDelta: 0,
+        pendingDeltaEmEnvio: 2,
+        deltaCompensacaoPendente: -2
+    });
+    assert.equal(compensado.pendingDelta, -2);
+    assert.equal(compensado.deltaCompensacaoPendente, 0);
 });
 
 test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => {
@@ -289,6 +304,7 @@ test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => 
     assert.match(appCampo, /saldoReenvio/);
     assert.match(appCampo, /compensarDeltaEstoqueEpiCampo/);
     assert.match(appCampo, /claimPendenteDaOperacaoCampo/);
+    assert.match(appCampo, /deltaCompensacaoPendente/);
     assert.match(appCampo, /Number\.isFinite\(saldoConfirmado\)/);
     assert.match(migration, /aplicar_delta_estoque_epi/);
     assert.match(migration, /epi_estoque_claims/);

@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.51';
+var VERSAO_PAINEL = 'v303.55';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -35011,6 +35011,229 @@ var epiFiltroAno = '';
 var epiFiltroMes = '';
 
 var EPI_TIPO_LABELS = { maos: 'Mãos', pes: 'Pés', cabeca: 'Cabeça', olhos: 'Olhos', rosto: 'Rosto', respiratorio: 'Respiratório', corpo: 'Corpo', altura: 'Altura', audicao: 'Audição', outro: 'Outro' };
+var epiCatalogoFiltroCategoria = '';
+
+function normalizarTextoClassificacaoCompra(valor) {
+    return String(valor || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function saldoBrutoEpi(catalogoId, estoqueLista) {
+    const lista = estoqueLista || (typeof allEpiEstoque !== 'undefined' ? allEpiEstoque : []);
+    const es = (lista || []).find(x => x && x.epi_catalogo_id === catalogoId);
+    if (!es) return 0;
+    const n = Number(es.quantidade_atual);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function saldoDisponivelEpi(catalogoId, estoqueLista) {
+    const n = saldoBrutoEpi(catalogoId, estoqueLista);
+    return n < 0 ? 0 : n;
+}
+
+function normalizarSaldoEstoqueEpi(valor) {
+    const n = Number(valor);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return n;
+}
+
+function idsEntregasComEstoqueBaixado() {
+    try {
+        if (typeof localStorage === 'undefined') return new Set();
+        return new Set(JSON.parse(localStorage.getItem('epi_entregas_estoque_baixado') || '[]'));
+    } catch (_) {
+        return new Set();
+    }
+}
+
+function marcarEntregaEstoqueBaixado(id) {
+    if (!id) return;
+    try {
+        if (typeof localStorage === 'undefined') return;
+        const ids = idsEntregasComEstoqueBaixado();
+        ids.add(String(id));
+        localStorage.setItem('epi_entregas_estoque_baixado', JSON.stringify([...ids]));
+    } catch (_) { /* fallback local indisponível */ }
+}
+
+function validarEntregaContraEstoque(catalogoId, quantidade, saldoInformado) {
+    const qtd = Number(quantidade);
+    const saldo = saldoInformado == null ? saldoDisponivelEpi(catalogoId) : normalizarSaldoEstoqueEpi(saldoInformado);
+    if (!Number.isFinite(qtd) || qtd <= 0) {
+        return { ok: false, saldo, mensagem: 'Informe uma quantidade válida maior que zero.' };
+    }
+    if (saldo <= 0) {
+        return { ok: false, saldo: 0, mensagem: 'Não é possível lançar a entrega: o saldo disponível atual é 0. Registre uma entrada de estoque antes de distribuir este item.' };
+    }
+    if (qtd > saldo) {
+        return { ok: false, saldo, mensagem: `Não é possível lançar a entrega: a quantidade solicitada (${qtd}) é maior que o saldo disponível atual (${saldo}).` };
+    }
+    return { ok: true, saldo, mensagem: '' };
+}
+
+var MARCA_ESTOQUE_BAIXADO = '[estoque_baixado]';
+
+function observacoesSemMarcaEstoque(texto) {
+    return String(texto || '').replace(/\s*\[estoque_baixado\]\s*/g, ' ').trim();
+}
+
+function observacoesComMarcaEstoque(texto) {
+    const limpo = observacoesSemMarcaEstoque(texto);
+    return limpo ? `${limpo} ${MARCA_ESTOQUE_BAIXADO}` : MARCA_ESTOQUE_BAIXADO;
+}
+
+function entregaDeveMovimentarEstoque(entrega) {
+    if (!entrega) return false;
+    if (String(entrega.origem || 'APP') === 'IMPORT_HISTORICO') return false;
+    if (entrega.estoque_baixado === true || entrega.estoqueBaixado === true) return true;
+    if (String(entrega.observacoes || '').includes(MARCA_ESTOQUE_BAIXADO)) return true;
+    if (entrega.id && idsEntregasComEstoqueBaixado().has(String(entrega.id))) return true;
+    return false;
+}
+
+function calcularEstornoExclusaoEntrega(entrega, saldoAtual) {
+    const n = Number(saldoAtual);
+    const saldo = Number.isFinite(n) ? n : 0;
+    if (!entregaDeveMovimentarEstoque(entrega)) {
+        return { movimenta: false, novoSaldo: saldo, quantidadeEstornada: 0 };
+    }
+    const qtd = Number(entrega?.quantidade) || 1;
+    return { movimenta: true, novoSaldo: saldo + qtd, quantidadeEstornada: qtd };
+}
+
+function classificarCategoriaCompraEpi(itemOuDescricao, marca) {
+    let descricao = '';
+    let marcaTxt = '';
+    let categoriaSalva = '';
+    let ehItemCatalogo = false;
+    if (itemOuDescricao && typeof itemOuDescricao === 'object') {
+        categoriaSalva = String(itemOuDescricao.categoria_compra || itemOuDescricao.categoriaCompra || '').toUpperCase();
+        descricao = itemOuDescricao.descricao || '';
+        marcaTxt = itemOuDescricao.marca || marca || '';
+        ehItemCatalogo = !!(itemOuDescricao.id || itemOuDescricao.tipo_protecao || itemOuDescricao.tipoProtecao || itemOuDescricao.ca);
+    } else {
+        descricao = itemOuDescricao || '';
+        marcaTxt = marca || '';
+    }
+    if (categoriaSalva === 'EPI' || categoriaSalva === 'FARDAMENTO') return categoriaSalva;
+
+    const d = normalizarTextoClassificacaoCompra(descricao);
+    const m = normalizarTextoClassificacaoCompra(marcaTxt);
+    const texto = `${d} ${m}`.trim();
+
+    const ehEletricistaOuRf = /SUPER FARDAS|MUNDI WORK|SUPER MALHAS/.test(texto)
+        || /\bRF\b/.test(d)
+        || /ANTI-?CHAMAS/.test(d)
+        || /NR-?10/.test(d)
+        || /ELETRICISTA/.test(d);
+    if (ehEletricistaOuRf) return 'EPI';
+
+    if (/AVENTAL|MACACAO|TYVEK|APICULTOR|CAPA DE CHUVA|MOTOSSERR/.test(d)) return 'EPI';
+
+    const ehFardamentoComum = /MALHA & CIA|AM FARDAMENTO/.test(texto)
+        || /FARDAMENTO OPERACIONAL/.test(d)
+        || /CAMISA ADM|CAMISA \(ADM|CAMISA - ADM|CAMISA -\s*\(\s*ADM/.test(d)
+        || /(CAMISA|CALCA).*(OPERACIONAL|\bADM\b)/.test(d)
+        || /CONJUNTO.*FARDAMENTO/.test(d);
+    if (ehFardamentoComum) return 'FARDAMENTO';
+
+    if (ehItemCatalogo) return 'EPI';
+    if (/LUVA|BOTA|BOTINA|CAPACETE|OCULOS|MASCARA|RESPIRADOR|PERNEIRA|TALABARTE|CINTO|PROTETOR|TOCA ARABE|CARNEIRA|CREME PROTETOR/.test(d)) {
+        return 'EPI';
+    }
+    return 'GERAL';
+}
+
+function classificarItemPedidoCompra(item, catalogoLista) {
+    if (!item) return 'GERAL';
+    if (item.categoria_compra === 'EPI' || item.categoria_compra === 'FARDAMENTO') return item.categoria_compra;
+    const catalogo = catalogoLista || (typeof allEpiCatalogo !== 'undefined' ? allEpiCatalogo : []);
+    const codigo = String(item.codigo || item.catalogoId || item.epi_catalogo_id || '').trim();
+    if (codigo && Array.isArray(catalogo)) {
+        const cat = catalogo.find(c => c && String(c.id) === codigo);
+        if (cat) return classificarCategoriaCompraEpi(cat);
+    }
+    const desc = item.descricao || '';
+    if (codigo && Array.isArray(catalogo)) {
+        const porDesc = catalogo.find(c => c && normalizarTextoClassificacaoCompra(c.descricao) === normalizarTextoClassificacaoCompra(desc));
+        if (porDesc) return classificarCategoriaCompraEpi(porDesc);
+    }
+    return classificarCategoriaCompraEpi(item);
+}
+
+function separarItensPedidoPorCategoria(itens, catalogoLista) {
+    const epi = [];
+    const fardamento = [];
+    const geral = [];
+    (itens || []).forEach(item => {
+        const cat = classificarItemPedidoCompra(item, catalogoLista);
+        if (cat === 'FARDAMENTO') fardamento.push(item);
+        else if (cat === 'EPI') epi.push(item);
+        else geral.push(item);
+    });
+    return { epi, fardamento, geral };
+}
+
+function validarPedidoSemMisturaEpiFardamento(itens, catalogoLista) {
+    const sep = separarItensPedidoPorCategoria(itens, catalogoLista);
+    if (sep.epi.length > 0 && sep.fardamento.length > 0) {
+        return {
+            ok: false,
+            tipo: 'MISTO',
+            mensagem: 'O setor de compras exige pedidos separados: EPI (incluindo fardamento de eletricista / RF / NR-10) e Fardamento comum não podem sair na mesma requisição. Separe os itens em dois pedidos.'
+        };
+    }
+    let tipo = 'GERAL';
+    if (sep.epi.length > 0 && sep.fardamento.length === 0 && sep.geral.length === 0) tipo = 'EPI';
+    else if (sep.fardamento.length > 0 && sep.epi.length === 0 && sep.geral.length === 0) tipo = 'FARDAMENTO';
+    else if (sep.epi.length > 0 && sep.fardamento.length === 0) tipo = 'EPI';
+    else if (sep.fardamento.length > 0 && sep.epi.length === 0) tipo = 'FARDAMENTO';
+    return { ok: true, tipo, mensagem: '', separado: sep };
+}
+
+function identificarTipoPedidoCompra(requisicao, catalogoLista) {
+    const salvo = String(requisicao?.tipo_pedido || requisicao?.tipoPedido || '').toUpperCase();
+    if (salvo === 'EPI' || salvo === 'FARDAMENTO' || salvo === 'GERAL' || salvo === 'OUTROS') {
+        return salvo === 'OUTROS' ? 'GERAL' : salvo;
+    }
+    const itens = Array.isArray(requisicao?.itens) ? requisicao.itens : [];
+    const validacao = validarPedidoSemMisturaEpiFardamento(itens, catalogoLista);
+    if (!validacao.ok) return 'MISTO';
+    return validacao.tipo || 'GERAL';
+}
+
+function rotuloTipoPedidoCompra(tipo) {
+    if (tipo === 'EPI') return 'EPI';
+    if (tipo === 'FARDAMENTO') return 'Fardamento';
+    if (tipo === 'MISTO') return 'Misto (histórico)';
+    return 'Geral / Outros';
+}
+
+async function gravarSaldoEstoqueEpi(catalogoId, novoSaldo, opcoes) {
+    const saldo = Number(novoSaldo);
+    if (!Number.isFinite(saldo)) {
+        throw new Error('Saldo de estoque inválido.');
+    }
+    const restauracao = !!(opcoes && opcoes.restauracao);
+    if (!restauracao && saldo < 0 && saldoBrutoEpi(catalogoId) >= 0) {
+        throw new Error('O saldo de estoque não pode ficar negativo.');
+    }
+    const existente = allEpiEstoque.find(es => es.epi_catalogo_id === catalogoId);
+    const row = {
+        epi_catalogo_id: catalogoId,
+        quantidade_atual: saldo,
+        quantidade_minima: existente?.quantidade_minima || 0
+    };
+    await supabaseUpsertEstoque([row]);
+    const idx = allEpiEstoque.findIndex(es => es.epi_catalogo_id === catalogoId);
+    if (idx >= 0) allEpiEstoque[idx] = { ...allEpiEstoque[idx], ...row };
+    else allEpiEstoque.push(row);
+    return row;
+}
 
 // Status do CA (Certificado de Aprovação) de um item do catálogo - mesma janela de 30
 // dias e mesmos buckets já usados pra vencimento de ASO (calcularStatusAsoColaborador) e
@@ -35043,8 +35266,11 @@ async function loadEpiData() {
             supabaseFetchCacheado('epi_estoque', '?select=*'),
             supabaseFetchCacheado('epi_entregas', '?select=*')
         ]);
-        allEpiCatalogo = catalogo;
-        allEpiEstoque = estoque;
+        allEpiCatalogo = (catalogo || []).map(c => ({
+            ...c,
+            categoria_compra: c.categoria_compra || classificarCategoriaCompraEpi(c)
+        }));
+        allEpiEstoque = estoque || [];
         allEpiEntregas = entregas;
         try {
             allEpiEntradas = await supabaseFetchCacheado('epi_entradas', '?select=*&order=data_entrada.desc');
@@ -36824,13 +37050,18 @@ async function salvarEpiEntrada() {
         return;
     }
     if (isNaN(valor) || valor < 0) {
-        statusEl.textContent = '❌ Informe uma quantidade válida.';
+        statusEl.textContent = '❌ Informe uma quantidade válida. O saldo não pode ser negativo.';
         statusEl.style.color = 'var(--danger)';
         return;
     }
 
     const existente = allEpiEstoque.find(es => es.epi_catalogo_id === catalogoId);
-    const novoSaldo = editCatalogoId ? valor : ((existente?.quantidade_atual || 0) + valor);
+    const novoSaldo = editCatalogoId ? valor : (saldoBrutoEpi(catalogoId) + valor);
+    if (novoSaldo < 0) {
+        statusEl.textContent = '❌ O saldo de estoque não pode ficar negativo.';
+        statusEl.style.color = 'var(--danger)';
+        return;
+    }
     const row = {
         epi_catalogo_id: catalogoId,
         quantidade_atual: novoSaldo,
@@ -37249,7 +37480,7 @@ function abrirFormEpiEntrega(id) {
         document.getElementById('epiEntregaForm_tipo').value = e.tipo_entrega || 'inicial';
         document.getElementById('epiEntregaForm_motivo').value = e.motivo_reposicao || '';
         document.getElementById('epiEntregaForm_entreguePor').value = e.entregue_por || '';
-        document.getElementById('epiEntregaForm_obs').value = e.observacoes || '';
+        document.getElementById('epiEntregaForm_obs').value = observacoesSemMarcaEstoque(e.observacoes);
         btnExcluir.style.display = 'inline-block';
     } else {
         title.textContent = '📝 Nova Entrega';
@@ -37300,6 +37531,29 @@ async function salvarEpiEntrega() {
     const form = document.getElementById('epiEntregaFormCard');
     const editId = form.dataset.editId;
     const id = editId || ('EPI_' + Date.now());
+    const entregaAnterior = editId ? allEpiEntregas.find(e => e.id === editId) : null;
+
+    const movimentaEstoque = !editId || entregaDeveMovimentarEstoque(entregaAnterior);
+    if (movimentaEstoque) {
+        let saldoParaValidar = saldoDisponivelEpi(catalogoId);
+        if (editId && entregaAnterior && entregaAnterior.epi_catalogo_id === catalogoId && entregaDeveMovimentarEstoque(entregaAnterior)) {
+            saldoParaValidar += Number(entregaAnterior.quantidade) || 1;
+        }
+        const validacao = validarEntregaContraEstoque(catalogoId, qtd, saldoParaValidar);
+        if (!validacao.ok) {
+            statusEl.textContent = '❌ ' + validacao.mensagem;
+            statusEl.style.color = 'var(--danger)';
+            return;
+        }
+        if (editId && entregaAnterior && entregaAnterior.epi_catalogo_id !== catalogoId && entregaDeveMovimentarEstoque(entregaAnterior)) {
+            const validacaoNovoItem = validarEntregaContraEstoque(catalogoId, qtd);
+            if (!validacaoNovoItem.ok) {
+                statusEl.textContent = '❌ ' + validacaoNovoItem.mensagem;
+                statusEl.style.color = 'var(--danger)';
+                return;
+            }
+        }
+    }
 
     const row = {
         id,
@@ -37313,39 +37567,64 @@ async function salvarEpiEntrega() {
         tipo_entrega: document.getElementById('epiEntregaForm_tipo').value || null,
         motivo_reposicao: document.getElementById('epiEntregaForm_motivo').value || null,
         entregue_por: document.getElementById('epiEntregaForm_entreguePor').value.trim() || null,
-        observacoes: document.getElementById('epiEntregaForm_obs').value.trim() || null,
-        origem: 'APP'
+        observacoes: movimentaEstoque
+            ? observacoesComMarcaEstoque(document.getElementById('epiEntregaForm_obs').value)
+            : (observacoesSemMarcaEstoque(document.getElementById('epiEntregaForm_obs').value) || null),
+        origem: entregaAnterior?.origem || 'APP',
+        estoque_baixado: movimentaEstoque ? true : !!(entregaAnterior && (entregaAnterior.estoque_baixado || entregaAnterior.estoqueBaixado))
     };
 
+    const saldosAntes = new Map();
+    const guardarSaldo = (cid) => {
+        if (cid && !saldosAntes.has(cid)) saldosAntes.set(cid, saldoBrutoEpi(cid));
+    };
     statusEl.textContent = 'Salvando...';
     statusEl.style.color = 'var(--text-light)';
     try {
-        await supabaseUpsert('epi_entregas', [row]);
+        if (!editId) {
+            guardarSaldo(catalogoId);
+            await gravarSaldoEstoqueEpi(catalogoId, saldoBrutoEpi(catalogoId) - qtd);
+        } else if (entregaAnterior && entregaDeveMovimentarEstoque(entregaAnterior)) {
+            const qtdAnterior = Number(entregaAnterior.quantidade) || 1;
+            if (entregaAnterior.epi_catalogo_id === catalogoId) {
+                const delta = qtdAnterior - qtd;
+                if (delta !== 0) {
+                    guardarSaldo(catalogoId);
+                    await gravarSaldoEstoqueEpi(catalogoId, saldoBrutoEpi(catalogoId) + delta);
+                }
+            } else {
+                guardarSaldo(entregaAnterior.epi_catalogo_id);
+                guardarSaldo(catalogoId);
+                await gravarSaldoEstoqueEpi(entregaAnterior.epi_catalogo_id, saldoBrutoEpi(entregaAnterior.epi_catalogo_id) + qtdAnterior);
+                await gravarSaldoEstoqueEpi(catalogoId, saldoBrutoEpi(catalogoId) - qtd);
+            }
+        }
+
+        try {
+            await supabaseUpsert('epi_entregas', [row]);
+        } catch (errCol) {
+            if (!/estoque_baixado/i.test(String(errCol.message || ''))) throw errCol;
+            const rowSemFlag = { ...row };
+            delete rowSemFlag.estoque_baixado;
+            await supabaseUpsert('epi_entregas', [rowSemFlag]);
+        }
+        if (movimentaEstoque) marcarEntregaEstoqueBaixado(id);
         const idx = allEpiEntregas.findIndex(e => e.id === id);
         if (idx >= 0) allEpiEntregas[idx] = { ...allEpiEntregas[idx], ...row };
         else allEpiEntregas.push(row);
 
-        // Só desconta do saldo quando o item já tem controle de estoque ativo (uma linha
-        // em epi_estoque criada por uma Entrada anterior) - itens nunca estocados não
-        // ganham uma linha "negativa" implícita só por causa de uma entrega, e o saldo
-        // pode ficar negativo sem travar o lançamento (o técnico tem o item na mão de
-        // qualquer forma; negativo aqui só sinaliza que o estoque está desatualizado).
-        if (!editId) {
-            const estoqueExistente = allEpiEstoque.find(es => es.epi_catalogo_id === catalogoId);
-            if (estoqueExistente) {
-                const novoSaldo = { ...estoqueExistente, quantidade_atual: (estoqueExistente.quantidade_atual || 0) - qtd };
-                await supabaseUpsertEstoque([novoSaldo]);
-                const esIdx = allEpiEstoque.findIndex(es => es.epi_catalogo_id === catalogoId);
-                allEpiEstoque[esIdx] = novoSaldo;
-            }
-        }
-
         renderEpiEntregasResumo();
         filterEpiEntregasLista(document.getElementById('epiEntregasSearchInput')?.value || '');
+        if (typeof renderEpiEstoquePanel === 'function') renderEpiEstoquePanel();
         statusEl.textContent = '✅ Salvo com sucesso.';
         statusEl.style.color = 'var(--success)';
         setTimeout(() => fecharFormEpiEntrega(), 900);
     } catch (err) {
+        for (const [cid, saldo] of saldosAntes.entries()) {
+            try { await gravarSaldoEstoqueEpi(cid, saldo, { restauracao: true }); } catch (errRollback) {
+                console.error('Falha ao desfazer alteração de estoque:', errRollback);
+            }
+        }
         console.error('Erro ao salvar entrega de EPI:', err);
         statusEl.textContent = '❌ Falha ao salvar: ' + err.message;
         statusEl.style.color = 'var(--danger)';
@@ -37360,14 +37639,31 @@ async function excluirEpiEntregaAtual() {
     if (!confirm('Excluir esta entrega? Essa ação não pode ser desfeita.')) return;
 
     const statusEl = document.getElementById('epiEntregaFormStatus');
+    const entrega = allEpiEntregas.find(e => e.id === id);
     statusEl.textContent = 'Excluindo...';
     statusEl.style.color = 'var(--text-light)';
     try {
-        await supabaseDelete('epi_entregas', id);
+        let saldoAntesEstorno = null;
+        if (entrega && entregaDeveMovimentarEstoque(entrega) && entrega.epi_catalogo_id) {
+            saldoAntesEstorno = saldoBrutoEpi(entrega.epi_catalogo_id);
+            const estorno = calcularEstornoExclusaoEntrega(entrega, saldoAntesEstorno);
+            if (estorno.movimenta) {
+                await gravarSaldoEstoqueEpi(entrega.epi_catalogo_id, estorno.novoSaldo);
+            }
+        }
+        try {
+            await supabaseDelete('epi_entregas', id);
+        } catch (errDel) {
+            if (saldoAntesEstorno != null && entrega?.epi_catalogo_id) {
+                await gravarSaldoEstoqueEpi(entrega.epi_catalogo_id, saldoAntesEstorno, { restauracao: true });
+            }
+            throw errDel;
+        }
         allEpiEntregas = allEpiEntregas.filter(e => e.id !== id);
         renderEpiEntregasResumo();
         filterEpiEntregasLista(document.getElementById('epiEntregasSearchInput')?.value || '');
-        statusEl.textContent = '✅ Excluído com sucesso.';
+        if (typeof renderEpiEstoquePanel === 'function') renderEpiEstoquePanel();
+        statusEl.textContent = '✅ Excluído com sucesso. A quantidade foi estornada ao estoque quando a entrega havia baixado saldo.';
         statusEl.style.color = 'var(--success)';
         setTimeout(() => fecharFormEpiEntrega(), 900);
     } catch (err) {
@@ -42727,6 +43023,13 @@ async function salvarRequisicaoCompra() {
     const itensValidos = comprasItensForm.filter(i => (i.descricao || '').trim());
     if (itensValidos.length === 0) { statusEl.textContent = '❌ Adicione ao menos um item com descrição.'; statusEl.style.color = 'var(--danger)'; return; }
 
+    const validacaoPedido = validarPedidoSemMisturaEpiFardamento(itensValidos, allEpiCatalogo);
+    if (!validacaoPedido.ok) {
+        statusEl.textContent = '❌ ' + validacaoPedido.mensagem;
+        statusEl.style.color = 'var(--danger)';
+        return;
+    }
+
     const existente = editandoId ? allComprasRequisicoes.find(c => c.id === editandoId) : null;
     const row = {
         id: numero,
@@ -42746,13 +43049,21 @@ async function salvarRequisicaoCompra() {
         status: existente?.status || 'pendente',
         data_recebimento: existente?.data_recebimento || null,
         observacoes: existente?.observacoes || null,
-        arquivo_origem: existente?.arquivo_origem || null
+        arquivo_origem: existente?.arquivo_origem || null,
+        tipo_pedido: validacaoPedido.tipo || 'GERAL'
     };
 
     statusEl.textContent = 'Salvando...';
     statusEl.style.color = 'var(--text-light)';
     try {
-        await supabaseUpsert('compras_requisicoes', [row]);
+        try {
+            await supabaseUpsert('compras_requisicoes', [row]);
+        } catch (errCol) {
+            if (!/tipo_pedido/i.test(String(errCol.message || ''))) throw errCol;
+            const rowSemTipo = { ...row };
+            delete rowSemTipo.tipo_pedido;
+            await supabaseUpsert('compras_requisicoes', [rowSemTipo]);
+        }
         const idx = allComprasRequisicoes.findIndex(c => c.id === row.id);
         if (idx >= 0) allComprasRequisicoes[idx] = row; else allComprasRequisicoes.push(row);
         statusEl.textContent = '✅ Requisição salva.';

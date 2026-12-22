@@ -1027,7 +1027,7 @@ function coletarDadosSecao1RelSms(mes, ano, consolidado = null) {
         if (diff < 0) caVencidosQtd++;
         else if (diff <= 30) caVencendoQtd++;
     });
-    const estoqueBaixoQtd = (allEpiEstoque || []).filter(es => Number(es.quantidade_atual || 0) < Number(es.quantidade_minima || 0)).length;
+    const estoqueBaixoQtd = (allEpiEstoque || []).filter(es => Math.max(0, Number(es.quantidade_atual || 0)) < Number(es.quantidade_minima || 0)).length;
 
     const epiKpis = [
         { key: 'entregas', label: 'Entregas no Período', value: entregasPeriodo.length },

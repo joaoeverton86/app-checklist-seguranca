@@ -4,7 +4,7 @@
 
 ## Estoque de EPI e pedidos separados · aberta em 22/12/2026
 
-**Evidência disponível.** A migration `20261222_epi_estoque_nao_negativo_categoria_compra.sql` está no repositório e ainda não foi aplicada em produção. O painel e o app de campo já classificam e travam pelo frontend, mesmo sem a coluna nova.
+**Evidência disponível.** A migration `20261222_epi_estoque_nao_negativo_categoria_compra.sql` está no repositório e ainda não foi aplicada em produção. O painel e o app de campo já classificam e travam pelo frontend, mesmo sem a coluna nova. A confirmação idempotente de claim (`epi_estoque_claims` / `aplicar_delta_estoque_epi`) também depende dessa migration; até lá o campo usa o saldo-base e o saldo pretendido e não reabre claim ambíguo.
 
 **Como concluir.** Revisar a migration, aplicar só com autorização de João e conferir em sessão autenticada: entrega com saldo insuficiente, exclusão com estorno, filtro EPI/Fardamento no catálogo e geração de pedidos separados.
 

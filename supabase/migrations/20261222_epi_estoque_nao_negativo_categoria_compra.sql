@@ -110,3 +110,79 @@ BEGIN
             CHECK (tipo_pedido IS NULL OR tipo_pedido IN ('EPI', 'FARDAMENTO', 'GERAL', 'OUTROS'));
     END IF;
 END $$;
+
+-- 7. Claim idempotente da baixa de estoque no app de campo.
+--    Sem este registro, uma interrupção depois da escrita e antes da confirmação
+--    local não consegue distinguir reenvio de alteração concorrente.
+CREATE TABLE IF NOT EXISTS public.epi_estoque_claims (
+    claim_id TEXT PRIMARY KEY,
+    epi_catalogo_id TEXT NOT NULL REFERENCES public.epi_catalogo(id) ON DELETE CASCADE,
+    delta NUMERIC NOT NULL,
+    saldo_resultante NUMERIC,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.epi_estoque_claims ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Acesso total aos claims de estoque de EPI" ON public.epi_estoque_claims;
+CREATE POLICY "Acesso total aos claims de estoque de EPI"
+    ON public.epi_estoque_claims FOR ALL USING (true) WITH CHECK (true);
+GRANT ALL ON public.epi_estoque_claims TO anon;
+
+CREATE OR REPLACE FUNCTION public.aplicar_delta_estoque_epi(
+    p_epi_catalogo_id TEXT,
+    p_delta NUMERIC,
+    p_claim_id TEXT,
+    p_quantidade_minima NUMERIC DEFAULT 0
+) RETURNS TABLE (quantidade_atual NUMERIC, aplicado BOOLEAN)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_atual NUMERIC;
+    v_novo NUMERIC;
+BEGIN
+    IF p_claim_id IS NULL OR btrim(p_claim_id) = '' THEN
+        RAISE EXCEPTION 'claim_id obrigatorio';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM public.epi_estoque_claims c WHERE c.claim_id = p_claim_id
+    ) THEN
+        SELECT e.quantidade_atual INTO v_atual
+        FROM public.epi_estoque e
+        WHERE e.epi_catalogo_id = p_epi_catalogo_id;
+        quantidade_atual := COALESCE(v_atual, 0);
+        aplicado := FALSE;
+        RETURN NEXT;
+        RETURN;
+    END IF;
+
+    INSERT INTO public.epi_estoque (epi_catalogo_id, quantidade_atual, quantidade_minima)
+    VALUES (p_epi_catalogo_id, 0, COALESCE(p_quantidade_minima, 0))
+    ON CONFLICT (epi_catalogo_id) DO NOTHING;
+
+    SELECT e.quantidade_atual INTO v_atual
+    FROM public.epi_estoque e
+    WHERE e.epi_catalogo_id = p_epi_catalogo_id
+    FOR UPDATE;
+
+    v_novo := COALESCE(v_atual, 0) + COALESCE(p_delta, 0);
+    IF v_novo < 0 THEN
+        RAISE EXCEPTION 'O saldo de estoque não pode ficar negativo.';
+    END IF;
+
+    UPDATE public.epi_estoque
+    SET quantidade_atual = v_novo,
+        quantidade_minima = COALESCE(p_quantidade_minima, quantidade_minima),
+        updated_at = NOW()
+    WHERE epi_catalogo_id = p_epi_catalogo_id;
+
+    INSERT INTO public.epi_estoque_claims (claim_id, epi_catalogo_id, delta, saldo_resultante)
+    VALUES (p_claim_id, p_epi_catalogo_id, COALESCE(p_delta, 0), v_novo);
+
+    quantidade_atual := v_novo;
+    aplicado := TRUE;
+    RETURN NEXT;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.aplicar_delta_estoque_epi(TEXT, NUMERIC, TEXT, NUMERIC) TO anon;

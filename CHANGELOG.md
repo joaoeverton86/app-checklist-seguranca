@@ -6,7 +6,7 @@ Recorte inicial das mudanças integradas à branch principal. As datas são de i
 
 | Versão | Data | Entrega |
 | --- | --- | --- |
-| v303.55 | 22/12/2026 | Terceira revisão: recuperação de claim pelo saldo pretendido, preservação de delta pendente na baixa online e estorno legado só com marca de baixa efetiva. |
+| v303.55 | 22/12/2026 | Terceira revisão: recuperação de claim pelo saldo pretendido, preservação de delta pendente na baixa online e estorno legado só com marca de baixa efetiva. Quarta revisão no app de campo (`cache-v230`): claim não confirmado deixa de ser reaberto no modo offline, falha de envio não reaplica delta já gravado e a migration passa a registrar claim idempotente. |
 | v303.54 | 22/12/2026 | Segunda revisão: estorno legado do painel, marca de baixa visível em outro aparelho, sincronização de estoque do campo sem reaplicar delta e rollback capaz de restaurar saldo negativo legado. |
 | v303.53 | 22/12/2026 | Ajuste após revisão: estorno só para entrega que baixou estoque, rollback se a gravação ou a exclusão falhar, e baixa relativa no app de campo para não sobrescrever saldo mais novo. |
 | v303.52 | 22/12/2026 | Estoque de EPI deixa de aceitar saldo negativo na entrega, na correção e na exclusão (com estorno). Pedidos de compra separam EPI e Fardamento; fardamento de eletricista RF/NR-10 conta como EPI. Migration de estoque e classificação fica no repositório, sem aplicação em produção. |

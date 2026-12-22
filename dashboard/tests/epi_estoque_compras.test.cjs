@@ -54,8 +54,30 @@ const campo = extrairFuncoes(appCampo, [
     'validarEntregaContraEstoqueCampo',
     'entregaCampoDeveMovimentarEstoque',
     'deltaPendenteEstoqueCampo',
+    'limparClaimEstoqueCampo',
+    'reabrirClaimEstoqueCampo',
     'resolverClaimEstoqueCampo'
 ]);
+
+test('claim do servidor prevalece sobre o saldo remoto', () => {
+    const aplicado = campo.resolverClaimEstoqueCampo({
+        pendingDelta: 0,
+        pendingDeltaEmEnvio: -2,
+        saldoBaseDoEnvio: 10,
+        saldoPretendidoDoEnvio: 8
+    }, 12, true);
+    assert.equal(aplicado.pendingDelta, 0);
+    assert.equal(aplicado.pendingDeltaEmEnvio, 0);
+
+    const naoAplicado = campo.resolverClaimEstoqueCampo({
+        pendingDelta: 0,
+        pendingDeltaEmEnvio: -2,
+        saldoBaseDoEnvio: 10,
+        saldoPretendidoDoEnvio: 8
+    }, 8, false);
+    assert.equal(naoAplicado.pendingDelta, -2);
+    assert.equal(naoAplicado.pendingDeltaEmEnvio, 0);
+});
 
 test('bloqueia entrega com saldo insuficiente, zero ou item sem linha de estoque', () => {
     helpers.allEpiEstoque = [
@@ -202,6 +224,7 @@ test('recupera claim de estoque pelo saldo pretendido e preserva delta pendente'
     const claimAntesDoEnvio = campo.resolverClaimEstoqueCampo({
         pendingDelta: 0,
         pendingDeltaEmEnvio: -2,
+        saldoBaseDoEnvio: 10,
         saldoPretendidoDoEnvio: 8,
         ultimoSaldoEnviado: 10
     }, 10);
@@ -212,11 +235,21 @@ test('recupera claim de estoque pelo saldo pretendido e preserva delta pendente'
     const claimJaAplicado = campo.resolverClaimEstoqueCampo({
         pendingDelta: 0,
         pendingDeltaEmEnvio: -2,
+        saldoBaseDoEnvio: 10,
         saldoPretendidoDoEnvio: 8,
         ultimoSaldoEnviado: 10
     }, 8);
     assert.equal(claimJaAplicado.pendingDelta, 0);
     assert.equal(claimJaAplicado.pendingDeltaEmEnvio, 0);
+
+    const claimAmbiguo = campo.resolverClaimEstoqueCampo({
+        pendingDelta: 0,
+        pendingDeltaEmEnvio: -2,
+        saldoBaseDoEnvio: 10,
+        saldoPretendidoDoEnvio: 8
+    }, 12);
+    assert.equal(claimAmbiguo.pendingDelta, 0);
+    assert.equal(claimAmbiguo.pendingDeltaEmEnvio, -2);
 
     assert.equal(campo.deltaPendenteEstoqueCampo({ pendingDelta: -3, pendingDeltaEmEnvio: -1 }), -4);
 });
@@ -237,7 +270,10 @@ test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => 
     assert.doesNotMatch(migration, /id LIKE 'EPI_%'/);
     assert.match(appCampo, /pendingDeltaEmEnvio/);
     assert.match(appCampo, /saldoPretendidoDoEnvio/);
-    assert.match(appCampo, /pendenteRestante/);
+    assert.match(appCampo, /claimIdDoEnvio/);
+    assert.match(appCampo, /aplicar_delta_estoque_epi/);
+    assert.match(migration, /aplicar_delta_estoque_epi/);
+    assert.match(migration, /epi_estoque_claims/);
     assert.match(modulo, /restauracao: true/);
     assert.match(html, /epiCatForm_categoriaCompra/);
     assert.match(html, /compraForm_tipoPedido/);

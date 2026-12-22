@@ -7,12 +7,12 @@
 **Painel v303.55** · estoque de EPI sem saldo negativo e pedidos de compra separados entre EPI e Fardamento
 
 - Entrega no painel bloqueia quantidade maior que o saldo, saldo zero ou item sem linha em `epi_estoque`, com mensagem do saldo disponível. Exclusão de entrega operacional estorna o saldo. Correção direta de estoque recusa valor negativo. A tela e os relatórios passam a exibir saldo nunca abaixo de zero.
-- App de campo valida o saldo antes de gravar a entrega, desconta `epi_estoque` e estorna na exclusão. O cache do aplicativo de campo sobe para `cache-v229`.
+- App de campo valida o saldo antes de gravar a entrega, desconta `epi_estoque` e estorna na exclusão. O cache do aplicativo de campo sobe para `cache-v230`.
 - Catálogo ganha classificação de compra EPI × Fardamento, com filtro e ajuste no cadastro. Fardamento de eletricista (RF / anti-chamas / NR-10) permanece EPI. Uniforme operacional/ADM comum é Fardamento.
 - Sugestão de compras, impressão e requisições separam Pedido de EPI e Pedido de Fardamento. A tela de compras identifica o tipo e impede misturar os dois no mesmo pedido. As 56 requisições existentes continuam legíveis; a RM 026 histórica mista aparece como mista, sem reescrita automática.
 - Migration `supabase/migrations/20261222_epi_estoque_nao_negativo_categoria_compra.sql` está só no repositório, para revisão. Não foi aplicada em produção.
 - Cache-busters desta entrega: `dashboard.js?v=303.55`, `modules/epi_estoque.js?v=303.11`, `modules/ambiental_compras_hht.js?v=303.9`, `modules/relatorio_sms_nc.js?v=303.7`.
-- Revisão do Bugbot: estorno só ocorre se a entrega tiver baixado estoque, inclusive nas entregas antigas do painel sem marca de baixa; gravação e exclusão desfazem o estoque se a outra ponta falhar; o app de campo aplica delta relativo, recupera claim pelo saldo pretendido e não descarta delta pendente se a sincronização falhar.
+- Revisão do Bugbot: estorno só ocorre se a entrega tiver baixado estoque, inclusive nas entregas antigas do painel sem marca de baixa; gravação e exclusão desfazem o estoque se a outra ponta falhar; o app de campo preserva claim não confirmado, não reaplica delta ambíguo e, depois da migration, confirma a baixa por `claim_id` idempotente.
 - Testes isolados cobrem bloqueio de entrega, estorno, classificação e separação de pedidos. Isso não equivale a sessão autenticada nem a aplicação da migration em produção.
 
 ## Entrega anterior em revisão em 22/12/2026

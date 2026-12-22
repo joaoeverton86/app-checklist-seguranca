@@ -2,13 +2,16 @@
 
 [Início](README.md) · [Pendências](PENDENCIAS.md) · [Roadmap](ROADMAP.md) · [Histórico](CHANGELOG.md) · [Arquitetura](ARQUITETURA.md)
 
-## Última entrega integrada em 20/12/2026
+## Última entrega em revisão em 22/12/2026
 
-**Painel v303.45** · [PR #61](https://github.com/joaoeverton86/app-checklist-seguranca/pull/61) · branch `feat/ltcat-melhorias-v303-45`
+**Painel v303.51** · recuperação dos PRs [#62](https://github.com/joaoeverton86/app-checklist-seguranca/pull/62) e [#64](https://github.com/joaoeverton86/app-checklist-seguranca/pull/64) sobre a `main` que já traz o filtro de Treinamentos (`55795da8`)
 
-- Módulo LTCAT atualizado com leitura/hidratação real de `ltcat_medicoes`, detecção segura da Fase 2 (`state.fase2` com degradação em bancos apenas Etapa 2), editor visual de Cargos e Funções Expostos (distinguindo `0` de `não informado`), importador com suporte a `pendencias[]`, dossiê A4 enriquecido por documento/filtro, resumo `porGheAgente` ajustado para qualitativas e filtros por Documento/GHE + busca ampliada.
-- A verificação local dessa entrega aprovou 115 arquivos de sintaxe, 52 arquivos de teste (60/60 nos testes do LTCAT), 25 módulos no lint e versionamento (`v303.45` / `modules/ltcat.js?v=1.6`), além de revisão independente aprovada.
-- Os testes isolados usam mocks e não equivalem a sessão autenticada em produção nem substituem conferência visual no navegador/celular real (`375 px`). As migrações SQL do LTCAT continuam pendentes de homologação/aplicação coordenada antes do uso operacional em produção.
+- O force-push de 20/12/2026 (`55795da8`, filtro `planejado/todos` no lote do cronograma) tirou da `main` o LTCAT do PR #62 e o módulo de Documentos do PR #64. Esta entrega reúne as três frentes sem descartar nenhuma.
+- LTCAT (PR #62): falha ao ler `ltcat_medicoes` avisa e bloqueia salvar exposição existente; validação de quantidade aceita texto numérico e cobre objeto, mapa e `qtd`; JSON legado, inclusive com campo em branco, deixa de ser tratado como mapa de quantidades.
+- Documentos (PR #64): lista mestra em tabela com nome, código, área/setor, formulário, número, status, revisão e ações. Busca livre, chips de área, filtro de formulário e ordenação. Editar abre modal com os campos já existentes e a matriz de revisões. O salvamento continua em `documentos_controle`. Emissões e revisões e os geradores que leem `codigoRevisaoDocumento()` permanecem iguais. O filtro de área volta para Todas quando a área some após um salvamento; sair de Documentos fecha o modal e libera a rolagem da página. Sem migration.
+- Treinamentos: o lote do cronograma continua com o filtro `planejado/todos`, o aviso de itens já lançados e os badges de status.
+- Cache-busters desta reunião: `dashboard.js?v=303.51`, `modules/ltcat.js?v=1.9`, `modules/documentos_brigada.js?v=295.5`, `modules/treinamentos_ddsma.js?v=303.20`, `dashboard.css?v=296.4`.
+- A verificação local desta reunião aprovou 117 arquivos de sintaxe, 54 arquivos de teste, 25 módulos no lint (0 ocorrências) e versionamento (`v303.51` / `modules/ltcat.js?v=1.9` / `modules/documentos_brigada.js?v=295.5` / `modules/treinamentos_ddsma.js?v=303.20` / `dashboard.css?v=296.4`). Os testes isolados usam mocks e não equivalem a sessão autenticada em produção nem substituem conferência visual no navegador. Sem alteração de schema SQL.
 
 ## Antes de continuar
 

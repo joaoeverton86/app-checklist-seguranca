@@ -13,8 +13,118 @@ var allDocumentosControle = [];
 var allDocumentosRevisoes = [];
 var allDocumentosEmissoes = [];
 var documentosControleLoaded = false;
+var documentosFiltroArea = '';
+var documentosFiltroFormulario = '';
+var documentosFiltroBusca = '';
+var documentosOrdenacao = 'formulario_numero';
+var documentosEditorEscapeLigado = false;
 
 var DOC_STATUS_LABELS = { vigente: '✅ Vigente', em_elaboracao: '🛠️ Em Elaboração', obsoleto: '🚫 Obsoleto' };
+var DOC_AREA_LABELS = { Seguranca: 'Segurança', Saude: 'Saúde', Social: 'Social' };
+
+function documentosControleTemClassificacao(docs) {
+    const lista = Array.isArray(docs) ? docs : allDocumentosControle;
+    if (!lista.length) return true;
+    return lista.some(d => d && (Object.prototype.hasOwnProperty.call(d, 'area')
+        || Object.prototype.hasOwnProperty.call(d, 'formulario')
+        || Object.prototype.hasOwnProperty.call(d, 'numero')));
+}
+
+function rotuloAreaDocumento(area) {
+    const chave = String(area || '').trim();
+    if (!chave) return '—';
+    return DOC_AREA_LABELS[chave] || chave;
+}
+
+function textoCampoDocumento(valor) {
+    if (valor === 0) return '0';
+    if (valor == null) return '';
+    return String(valor).trim();
+}
+
+function numeroDocumentoNormalizado(valor) {
+    if (valor === 0 || valor === '0') return 0;
+    if (valor == null || valor === '') return null;
+    const n = Number(valor);
+    return Number.isInteger(n) ? n : null;
+}
+
+function parseNumeroDocumentoFormulario(valor) {
+    const texto = String(valor ?? '').trim();
+    if (!texto) return { ok: true, valor: null };
+    if (!/^\d+$/.test(texto)) return { ok: false, valor: null };
+    return { ok: true, valor: parseInt(texto, 10) };
+}
+
+function documentosListaFiltradaOrdenada() {
+    const busca = String(documentosFiltroBusca || '').trim().toLowerCase();
+    const area = String(documentosFiltroArea || '').trim();
+    const formulario = String(documentosFiltroFormulario || '').trim();
+    let linhas = allDocumentosControle.slice();
+    if (area) linhas = linhas.filter(d => textoCampoDocumento(d.area) === area);
+    if (formulario) linhas = linhas.filter(d => textoCampoDocumento(d.formulario) === formulario);
+    if (busca) {
+        linhas = linhas.filter(d => {
+            const numero = numeroDocumentoNormalizado(d.numero);
+            const campos = [
+                d.nome, d.codigo, d.formulario, d.area, rotuloAreaDocumento(d.area),
+                numero == null ? '' : String(numero), d.modulo_relacionado, d.status
+            ];
+            return campos.some(c => String(c || '').toLowerCase().includes(busca));
+        });
+    }
+    const ordem = documentosOrdenacao || 'formulario_numero';
+    linhas.sort((a, b) => compararDocumentosListaMestra(a, b, ordem));
+    return linhas;
+}
+
+function compararDocumentosListaMestra(a, b, ordem) {
+    const texto = (x, y) => String(x || '').localeCompare(String(y || ''), 'pt-BR', { numeric: true, sensitivity: 'base' });
+    const numero = (x, y) => {
+        const na = numeroDocumentoNormalizado(x.numero);
+        const nb = numeroDocumentoNormalizado(y.numero);
+        if (na == null && nb == null) return 0;
+        if (na == null) return 1;
+        if (nb == null) return -1;
+        return na - nb;
+    };
+    if (ordem === 'codigo') return texto(a.codigo, b.codigo) || texto(a.nome, b.nome);
+    if (ordem === 'area') return texto(rotuloAreaDocumento(a.area), rotuloAreaDocumento(b.area)) || texto(a.formulario, b.formulario) || numero(a, b) || texto(a.nome, b.nome);
+    if (ordem === 'numero') return numero(a, b) || texto(a.formulario, b.formulario) || texto(a.nome, b.nome);
+    if (ordem === 'nome') return texto(a.nome, b.nome) || texto(a.codigo, b.codigo);
+    return texto(a.formulario, b.formulario) || numero(a, b) || texto(a.codigo, b.codigo) || texto(a.nome, b.nome);
+}
+
+function montarPayloadDocumentoControle(existente, campos) {
+    const row = {
+        ...existente,
+        nome: campos.nome,
+        codigo: campos.codigo || null,
+        status: campos.status,
+        modulo_relacionado: campos.modulo_relacionado || null,
+        elaborado_por: campos.elaborado_por || null,
+        aprovado_por: campos.aprovado_por || null,
+        observacoes: campos.observacoes || null
+    };
+    if (documentosControleTemClassificacao([existente].concat(allDocumentosControle))) {
+        row.area = campos.area || null;
+        row.formulario = campos.formulario || null;
+        row.numero = campos.numero;
+    } else {
+        delete row.area;
+        delete row.formulario;
+        delete row.numero;
+    }
+    return row;
+}
+
+function ligarEscapeEditorDocumento() {
+    if (documentosEditorEscapeLigado || typeof document.addEventListener !== 'function') return;
+    documentosEditorEscapeLigado = true;
+    document.addEventListener('keydown', ev => {
+        if (ev.key === 'Escape') fecharFormDocumento();
+    });
+}
 
 async function loadDocumentosControleData() {
     try {
@@ -26,6 +136,7 @@ async function loadDocumentosControleData() {
         allDocumentosControle = docs;
         allDocumentosRevisoes = revisoes;
         allDocumentosEmissoes = emissoes;
+        renderFiltrosListaMestraDocumentos();
         renderListaMestraDocumentos();
         popularFiltroDocumentosEmissoes();
         renderRegistroEmissoes();
@@ -41,29 +152,134 @@ function showDocumentosSubtab(tab) {
         if (content) content.style.display = (t === tab) ? 'block' : 'none';
         if (btn) btn.classList.toggle('active', t === tab);
     });
-    if (tab === 'lista') { fecharFormDocumento(); renderListaMestraDocumentos(); }
-    if (tab === 'emissoes') { popularFiltroDocumentosEmissoes(); renderRegistroEmissoes(); }
+    if (tab === 'lista') { fecharFormDocumento(); renderFiltrosListaMestraDocumentos(); renderListaMestraDocumentos(); }
+    if (tab === 'emissoes') { fecharFormDocumento(); popularFiltroDocumentosEmissoes(); renderRegistroEmissoes(); }
+}
+
+function renderFiltrosListaMestraDocumentos() {
+    const chips = document.getElementById('documentosFiltroAreaChips');
+    const selForm = document.getElementById('documentosFiltroFormulario');
+    const selOrdem = document.getElementById('documentosOrdenacao');
+    const buscaEl = document.getElementById('documentosFiltroBusca');
+    const areas = [...new Set(allDocumentosControle.map(d => textoCampoDocumento(d.area)).filter(Boolean))]
+        .sort((a, b) => rotuloAreaDocumento(a).localeCompare(rotuloAreaDocumento(b), 'pt-BR'));
+    const formularios = [...new Set(allDocumentosControle.map(d => textoCampoDocumento(d.formulario)).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' }));
+    if (documentosFiltroArea && !areas.includes(documentosFiltroArea)) documentosFiltroArea = '';
+
+    if (chips) {
+        const botoes = [['', 'Todas']].concat(areas.map(a => [a, rotuloAreaDocumento(a)]));
+        chips.innerHTML = botoes.map(([valor, rotulo]) => {
+            const ativo = documentosFiltroArea === valor ? ' active' : '';
+            return `<button type="button" class="db-filter-btn db-doc-chip${ativo}" data-area="${escapeHTML(valor)}" onclick="filtrarAreaListaMestraDocumentos(this.dataset.area)">${escapeHTML(rotulo)}</button>`;
+        }).join('');
+    }
+    if (selForm) {
+        const atual = documentosFiltroFormulario;
+        selForm.innerHTML = '<option value="">Todos os formulários</option>' +
+            formularios.map(f => `<option value="${escapeHTML(f)}">${escapeHTML(f)}</option>`).join('');
+        selForm.value = formularios.includes(atual) ? atual : '';
+        documentosFiltroFormulario = selForm.value;
+    }
+    if (selOrdem) selOrdem.value = documentosOrdenacao || 'formulario_numero';
+    if (buscaEl && buscaEl.value !== documentosFiltroBusca) buscaEl.value = documentosFiltroBusca;
+}
+
+function filtrarAreaListaMestraDocumentos(area) {
+    documentosFiltroArea = String(area || '');
+    renderFiltrosListaMestraDocumentos();
+    renderListaMestraDocumentos();
+}
+
+function filtrarListaMestraDocumentos() {
+    const buscaEl = document.getElementById('documentosFiltroBusca');
+    const selForm = document.getElementById('documentosFiltroFormulario');
+    const selOrdem = document.getElementById('documentosOrdenacao');
+    documentosFiltroBusca = buscaEl ? buscaEl.value : documentosFiltroBusca;
+    documentosFiltroFormulario = selForm ? selForm.value : documentosFiltroFormulario;
+    documentosOrdenacao = selOrdem ? selOrdem.value : documentosOrdenacao;
+    renderListaMestraDocumentos();
 }
 
 function renderListaMestraDocumentos() {
     const container = document.getElementById('documentosLista');
     if (!container) return;
-    const linhas = allDocumentosControle.slice().sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
-    if (linhas.length === 0) {
+    const temClassificacao = documentosControleTemClassificacao();
+    const linhas = documentosListaFiltradaOrdenada();
+    const contagem = document.getElementById('documentosListaContagem');
+    if (contagem) {
+        const total = allDocumentosControle.length;
+        contagem.textContent = linhas.length === total
+            ? `${total} documento${total === 1 ? '' : 's'}`
+            : `${linhas.length} de ${total} documentos`;
+    }
+    if (allDocumentosControle.length === 0) {
         container.innerHTML = '<div class="db-list-empty">Nenhum documento cadastrado.</div>';
         return;
     }
-    container.innerHTML = linhas.map(d => `<div class="db-list-item" style="cursor:pointer;" onclick="abrirFormDocumento('${escapeHTML(d.id)}')">
-        <div class="db-list-item-title">${escapeHTML(d.nome)}${d.codigo ? ' — ' + escapeHTML(d.codigo) + (d.revisao_atual ? ' ' + escapeHTML(d.revisao_atual) : '') : ' — (sem código definido)'}</div>
-        <div class="db-list-item-sub">${DOC_STATUS_LABELS[d.status] || d.status || ''}${d.modulo_relacionado ? ' — ' + escapeHTML(d.modulo_relacionado) : ''}</div>
-    </div>`).join('');
+    if (linhas.length === 0) {
+        container.innerHTML = '<div class="db-list-empty">Nenhum documento encontrado com os filtros atuais.</div>';
+        return;
+    }
+    const colunasClassificacao = temClassificacao
+        ? '<th>Área / Setor</th><th>Formulário</th><th>Número</th>'
+        : '';
+    container.innerHTML = `<div class="db-doc-tabela-wrap">
+        <table class="db-table db-doc-tabela">
+            <thead>
+                <tr>
+                    <th>Documento / Nome</th>
+                    <th>Código</th>
+                    ${colunasClassificacao}
+                    <th>Status</th>
+                    <th>Revisão</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${linhas.map(d => {
+                    const idAttr = escapeHTML(d.id);
+                    const numero = numeroDocumentoNormalizado(d.numero);
+                    const celulasClassificacao = temClassificacao
+                        ? `<td data-label="Área / Setor">${escapeHTML(rotuloAreaDocumento(d.area))}</td>
+                           <td data-label="Formulário">${escapeHTML(textoCampoDocumento(d.formulario) || '—')}</td>
+                           <td data-label="Número">${numero == null ? '—' : escapeHTML(String(numero))}</td>`
+                        : '';
+                    return `<tr>
+                        <td data-label="Documento / Nome">
+                            <div class="db-doc-nome">${escapeHTML(d.nome || '—')}</div>
+                            ${d.modulo_relacionado ? `<div class="db-doc-modulo">${escapeHTML(d.modulo_relacionado)}</div>` : ''}
+                        </td>
+                        <td data-label="Código">${d.codigo ? escapeHTML(d.codigo) : '—'}</td>
+                        ${celulasClassificacao}
+                        <td data-label="Status">${escapeHTML(DOC_STATUS_LABELS[d.status] || d.status || '—')}</td>
+                        <td data-label="Revisão">${escapeHTML(d.revisao_atual || '—')}</td>
+                        <td data-label="Ações" class="db-doc-acoes">
+                            <button type="button" class="db-apply-btn db-doc-btn" data-id="${idAttr}" onclick="abrirFormDocumento(this.dataset.id)">Editar</button>
+                            <button type="button" class="db-clear-btn db-doc-btn" data-id="${idAttr}" onclick="abrirEmissoesDocumento(this.dataset.id)">Emissões</button>
+                        </td>
+                    </tr>`;
+                }).join('')}
+            </tbody>
+        </table>
+    </div>`;
+}
+
+function abrirEmissoesDocumento(id) {
+    showDocumentosSubtab('emissoes');
+    const sel = document.getElementById('emissoesFiltroDocumento');
+    if (sel) sel.value = id;
+    renderRegistroEmissoes();
 }
 
 function abrirFormDocumento(id) {
     const d = allDocumentosControle.find(x => x.id === id);
     if (!d) return;
     const form = document.getElementById('documentoFormCard');
-    document.getElementById('documentoFormStatus').textContent = '';
+    const overlay = document.getElementById('documentoFormOverlay');
+    const statusEl = document.getElementById('documentoFormStatus');
+    if (!form) return;
+    if (statusEl) statusEl.textContent = '';
     form.dataset.id = id;
 
     document.getElementById('documentoFormTitle').textContent = `📄 ${d.nome}`;
@@ -76,19 +292,44 @@ function abrirFormDocumento(id) {
     document.getElementById('docForm_observacoes').value = d.observacoes || '';
     document.getElementById('docForm_revisaoAtualLabel').textContent = d.revisao_atual || '—';
 
+    const blocoClassificacao = document.getElementById('docForm_classificacao');
+    const temClassificacao = documentosControleTemClassificacao();
+    if (blocoClassificacao) blocoClassificacao.style.display = temClassificacao ? 'contents' : 'none';
+    const areaEl = document.getElementById('docForm_area');
+    const formEl = document.getElementById('docForm_formulario');
+    const numEl = document.getElementById('docForm_numero');
+    if (areaEl) areaEl.value = d.area || '';
+    if (formEl) formEl.value = d.formulario || '';
+    if (numEl) numEl.value = numeroDocumentoNormalizado(d.numero) == null ? '' : String(numeroDocumentoNormalizado(d.numero));
+
     document.getElementById('revForm_revisao').value = '';
     document.getElementById('revForm_data').value = new Date().toISOString().slice(0, 10);
     document.getElementById('revForm_descricao').value = '';
     document.getElementById('revForm_responsavel').value = '';
 
     renderHistoricoRevisoes(id);
+    ligarEscapeEditorDocumento();
     form.style.display = 'block';
-    form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (overlay) {
+        overlay.style.display = 'flex';
+        overlay.classList.add('is-open');
+        document.body.classList.add('db-doc-modal-aberto');
+    } else {
+        form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    const nomeEl = document.getElementById('docForm_nome');
+    if (nomeEl && typeof nomeEl.focus === 'function') nomeEl.focus();
 }
 
 function fecharFormDocumento() {
     const form = document.getElementById('documentoFormCard');
+    const overlay = document.getElementById('documentoFormOverlay');
     if (form) form.style.display = 'none';
+    if (overlay) {
+        overlay.style.display = 'none';
+        overlay.classList.remove('is-open');
+    }
+    if (document.body && document.body.classList) document.body.classList.remove('db-doc-modal-aberto');
 }
 
 function renderHistoricoRevisoes(documentoId) {
@@ -119,23 +360,34 @@ async function salvarDocumento() {
         statusEl.style.color = 'var(--danger)';
         return;
     }
-    const row = {
-        ...existente,
+    const numeroParse = parseNumeroDocumentoFormulario(document.getElementById('docForm_numero')?.value);
+    if (documentosControleTemClassificacao() && !numeroParse.ok) {
+        statusEl.textContent = '❌ Informe o número apenas com dígitos, ou deixe em branco.';
+        statusEl.style.color = 'var(--danger)';
+        return;
+    }
+    const row = montarPayloadDocumentoControle(existente, {
         nome,
         codigo: document.getElementById('docForm_codigo').value.trim() || null,
         status: document.getElementById('docForm_status').value,
         modulo_relacionado: document.getElementById('docForm_modulo').value.trim() || null,
         elaborado_por: document.getElementById('docForm_elaboradoPor').value.trim() || null,
         aprovado_por: document.getElementById('docForm_aprovadoPor').value.trim() || null,
-        observacoes: document.getElementById('docForm_observacoes').value.trim() || null
-    };
+        observacoes: document.getElementById('docForm_observacoes').value.trim() || null,
+        area: document.getElementById('docForm_area')?.value.trim() || null,
+        formulario: document.getElementById('docForm_formulario')?.value.trim() || null,
+        numero: numeroParse.valor
+    });
     statusEl.textContent = 'Salvando...';
     statusEl.style.color = 'var(--text-light)';
     try {
         await supabaseUpsert('documentos_controle', [row]);
         const idx = allDocumentosControle.findIndex(d => d.id === id);
         if (idx >= 0) allDocumentosControle[idx] = row;
+        renderFiltrosListaMestraDocumentos();
         renderListaMestraDocumentos();
+        popularFiltroDocumentosEmissoes();
+        document.getElementById('documentoFormTitle').textContent = `📄 ${nome}`;
         statusEl.textContent = '✅ Salvo com sucesso.';
         statusEl.style.color = 'var(--success)';
     } catch (err) {
@@ -205,8 +457,8 @@ function popularFiltroDocumentosEmissoes() {
     if (!sel) return;
     const valorAtual = sel.value;
     sel.innerHTML = '<option value="">Todos os documentos</option>' +
-        allDocumentosControle.slice().sort((a, b) => (a.nome || '').localeCompare(b.nome || ''))
-            .map(d => `<option value="${escapeHTML(d.id)}">${escapeHTML(d.nome)}</option>`).join('');
+        allDocumentosControle.slice().sort((a, b) => compararDocumentosListaMestra(a, b, 'formulario_numero'))
+            .map(d => `<option value="${escapeHTML(d.id)}">${escapeHTML(d.codigo ? d.codigo + ' — ' : '')}${escapeHTML(d.nome)}</option>`).join('');
     if (valorAtual) sel.value = valorAtual;
 }
 
@@ -232,6 +484,20 @@ function renderRegistroEmissoes() {
         </div>`;
     }).join('');
 }
+
+function instalarFechamentoEditorDocumentosNaNavegacao() {
+    if (typeof showDbPage !== 'function' || showDbPage._fechaEditorDocumentos) return;
+    const original = showDbPage;
+    function showDbPageComEditorDocumentos(pageId) {
+        if (pageId !== 'documentos') fecharFormDocumento();
+        return original.apply(this, arguments);
+    }
+    showDbPageComEditorDocumentos._fechaEditorDocumentos = true;
+    showDbPage = showDbPageComEditorDocumentos;
+    if (typeof window !== 'undefined') window.showDbPage = showDbPageComEditorDocumentos;
+}
+
+instalarFechamentoEditorDocumentosNaNavegacao();
 
 // ---- Helpers reutilizados pelos geradores (gerarRegistroTreinamento, gerarCertificadoIndividual,
 // gerarKitIntegracao, abrirFichaEpiColaborador, gerarAtaCipa) ----

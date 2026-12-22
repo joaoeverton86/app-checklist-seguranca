@@ -95,7 +95,7 @@ assert.match(css, /\.db-filter-buttons\s*\{[^}]*flex-wrap:\s*wrap/);
 
 assert.ok(html.includes('dashboard.js?v=' + fs.readFileSync(require('node:path').join(__dirname, '../dashboard.js'), 'utf8').match(/var VERSAO_PAINEL = 'v([0-9.]+)'/)[1]), 'Cache-buster do núcleo deve acompanhar o marcador do painel');
 assert.ok(html.includes('modules/treinamentos_ddsma.js?v=303.20'), 'Cache-buster de treinamentos_ddsma.js deve ser 303.20');
-assert.ok(html.includes('dashboard.css?v=296.3'), 'Cache-buster de dashboard.css deve ser 296.3');
+assert.ok(html.includes('dashboard.css?v=296.4'), 'Cache-buster de dashboard.css deve ser 296.4');
 
 const copias = [
     ['treinamentos_ddsma.js', modulo],

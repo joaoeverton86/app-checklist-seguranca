@@ -5481,3 +5481,195 @@ body.dark-mode .db-bloco-cor-ambar,
 body.dark-mode .db-bloco-cor-ciano,
 [data-theme="dark"] .db-bloco-cor-ciano { --db-nota-bg: rgba(6, 182, 212, 0.16); --db-nota-borda: rgba(103, 232, 249, 0.4); --db-nota-texto: #a5f3fc; }
 
+/* Lista mestra de documentos: tabela, filtros e editor em modal */
+.db-doc-cabecalho {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+.db-doc-contagem {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-light);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 10px;
+    white-space: nowrap;
+}
+.db-doc-filtros {
+    display: grid;
+    grid-template-columns: minmax(220px, 2fr) minmax(160px, 1fr) minmax(160px, 1fr);
+    gap: 10px;
+    margin-bottom: 12px;
+}
+.db-doc-label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--text-light);
+    font-weight: 600;
+    font-size: 12px;
+}
+.db-doc-filtros input,
+.db-doc-filtros select,
+.db-doc-form-grid input,
+.db-doc-form-grid select,
+.db-doc-revisao-grid input {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-sizing: border-box;
+    background: var(--card);
+    color: var(--text);
+    font-size: 12.5px;
+}
+.db-doc-areas {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+.db-doc-areas .db-doc-label { margin-bottom: 0; }
+.db-doc-chip.active {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+}
+.db-doc-tabela-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+.db-doc-tabela {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    min-width: 860px;
+}
+.db-doc-tabela th,
+.db-doc-tabela td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+}
+.db-doc-tabela th {
+    background: var(--bg);
+    color: var(--text-light);
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+.db-doc-tabela tbody tr:hover { background: rgba(79, 70, 229, 0.04); }
+.db-doc-nome { font-weight: 700; }
+.db-doc-modulo { color: var(--text-light); font-size: 11.5px; margin-top: 2px; }
+.db-doc-acoes,
+.db-doc-tabela td[data-label="Status"],
+.db-doc-tabela td[data-label="Número"],
+.db-doc-tabela td[data-label="Revisão"] { white-space: nowrap; }
+.db-doc-btn { padding: 6px 10px; font-size: 12px; margin-right: 6px; }
+.db-doc-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10040;
+    background: rgba(15, 23, 42, 0.48);
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 24px 16px;
+    overflow-y: auto;
+}
+.db-doc-overlay.is-open { display: flex; }
+.db-doc-modal {
+    width: min(920px, 100%);
+    margin: 0;
+    border: 2px solid var(--primary);
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+}
+.db-doc-modal-topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+.db-doc-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    font-size: 12.5px;
+}
+.db-doc-span-2 { grid-column: span 2; }
+#docForm_classificacao { display: contents; }
+.db-doc-modal-acoes {
+    margin-top: 16px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.db-doc-revisoes {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--border);
+}
+.db-doc-historico {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+.db-doc-revisao-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 2fr 1.5fr auto;
+    gap: 8px;
+    align-items: start;
+}
+body.db-doc-modal-aberto { overflow: hidden; }
+
+@media (max-width: 800px) {
+    .db-doc-filtros { grid-template-columns: 1fr; }
+    .db-doc-span-2 { grid-column: span 1; }
+    .db-doc-revisao-grid { grid-template-columns: 1fr; }
+    .db-doc-tabela { min-width: 0; }
+    .db-doc-tabela thead { display: none; }
+    .db-doc-tabela,
+    .db-doc-tabela tbody,
+    .db-doc-tabela tr,
+    .db-doc-tabela td { display: block; width: 100%; }
+    .db-doc-tabela tr {
+        border-bottom: 1px solid var(--border);
+        padding: 8px 0;
+    }
+    .db-doc-tabela td {
+        border-bottom: none;
+        padding: 4px 12px;
+    }
+    .db-doc-tabela td::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 10.5px;
+        font-weight: 700;
+        color: var(--text-light);
+        text-transform: uppercase;
+        margin-bottom: 2px;
+    }
+}
+
+body.dark-mode .db-doc-overlay,
+[data-theme="dark"] .db-doc-overlay {
+    background: rgba(2, 6, 23, 0.72);
+}
+body.dark-mode .db-doc-tabela tbody tr:hover,
+[data-theme="dark"] .db-doc-tabela tbody tr:hover {
+    background: rgba(129, 140, 248, 0.08);
+}
+

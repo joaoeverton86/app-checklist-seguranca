@@ -9,7 +9,19 @@
         ],
         colaboradores_checklist: [{ id: 'FIX001', matricula: 'FIX001', nome: 'Pessoa Própria Fictícia', nivel_acesso: 'Tecnico', ativo: true }],
         ghe_catalogo: [{ id: 'GHE-FICTICIO', nome: 'GHE Fictício — somente teste', setor: 'Setor fictício', riscos: [], cargos: [], conclusoes: {} }],
-        treinamentos_catalogo: [{ id: 'CURSO-FICTICIO', nome: 'Curso Fictício — sem valor operacional', meses_validade: null, carga_horaria: 1 }]
+        treinamentos_catalogo: [{ id: 'CURSO-FICTICIO', nome: 'Curso Fictício — sem valor operacional', meses_validade: null, carga_horaria: 1 }],
+        documentos_controle: [
+            { id: 'DOC_FIX_APR', nome: 'APR fictícia de homologação', codigo: 'APR.001', area: 'Seguranca', formulario: 'APR', numero: 1, status: 'vigente', revisao_atual: 'R00', modulo_relacionado: 'APR', gerador_vinculado: 'apr' },
+            { id: 'DOC_FIX_FOR', nome: 'Checklist SMS fictício', codigo: 'FOR.016.SMS', area: 'Seguranca', formulario: 'FOR.SMS', numero: 16, status: 'vigente', revisao_atual: 'R01', modulo_relacionado: 'SMS' },
+            { id: 'DOC_FIX_ASO', nome: 'ASO fictício de homologação', codigo: 'ASO.001', area: 'Saude', formulario: 'ASO', numero: 1, status: 'vigente', revisao_atual: 'R00', modulo_relacionado: 'Saúde' },
+            { id: 'DOC_FIX_PSI', nome: 'Avaliação psicossocial fictícia', codigo: 'AVAL.PSI.001', area: 'Social', formulario: 'AVAL.PSI', numero: 1, status: 'em_elaboracao', revisao_atual: 'R00', modulo_relacionado: 'Psicossocial' }
+        ],
+        documentos_revisoes: [
+            { id: 'REV_FIX_APR', documento_id: 'DOC_FIX_APR', revisao: 'R00', data: '2026-01-10', descricao_alteracao: 'Emissão inicial fictícia', responsavel: 'Homologação' }
+        ],
+        documentos_emissoes: [
+            { id: 'EMI_FIX_APR', documento_id: 'DOC_FIX_APR', revisao_no_momento: 'R00', referencia: 'APR fictícia 001', gerado_em: '2026-01-11T12:00:00.000Z' }
+        ]
     };
     const salvo = localStorage.getItem('__homologacao_banco');
     const banco = salvo ? JSON.parse(salvo) : seed;

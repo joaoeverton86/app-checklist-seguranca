@@ -100,9 +100,13 @@ function criarSandbox(opcoes = {}) {
             return Response.json({ ok: true, itens: [] });
         },
         sessaoDashboardAtual: () => ('sessaoPainel' in opcoes ? opcoes.sessaoPainel : { email: 'joao@empresa.com.br', nome: 'João', auth_user_id: 'UID-1' }),
+        CHAVE_SESSAO_PAINEL: 'dashboard_session',
+        gravarSessaoDashboard: (session) => estado.storageGravados.set('dashboard_session', JSON.stringify(session)),
+        limparSessaoDashboard: () => estado.storageRemovidos.push('dashboard_session'),
         localStorage: {
             removeItem: (k) => estado.storageRemovidos.push(k),
-            setItem: (k, v) => estado.storageGravados.set(k, v)
+            setItem: (k, v) => estado.storageGravados.set(k, v),
+            getItem: (k) => estado.storageGravados.has(k) ? estado.storageGravados.get(k) : null
         },
         supabaseFetch: async (tabela, query) => {
             if (typeof opcoes.onSupabaseFetch === 'function') return opcoes.onSupabaseFetch(tabela, query, estado);
@@ -279,7 +283,7 @@ test('fetchApiAnexos recusa operação quando o painel está sem sessão ou sem 
     }
 });
 
-test('realizarLoginPainelExterno não restaura active_session se logout ocorrer durante consulta de perfil', async () => {
+test('realizarLoginPainelExterno não restaura dashboard_session se logout ocorrer durante consulta de perfil', async () => {
     let resolverPerfil;
     const { ctx, estado } = criarSandbox({
         onSupabaseFetch: () => new Promise((resolve) => {
@@ -302,7 +306,8 @@ test('realizarLoginPainelExterno não restaura active_session se logout ocorrer 
     resolverPerfil();
     await promLogin;
 
-    assert.equal(estado.storageGravados.has('active_session'), false, 'Não deve gravar active_session após logout durante consulta de perfil');
+    assert.equal(estado.storageGravados.has('dashboard_session'), false, 'Não deve gravar dashboard_session após logout durante consulta de perfil');
+    assert.equal(estado.storageGravados.has('active_session'), false, 'Não deve gravar a sessão do app de campo');
     assert.equal(estado.initChamado, 0, 'Não deve chamar init após logout durante login externo');
 });
 
@@ -395,7 +400,7 @@ test('abrirLoginComEmailParaAnexos limpa sessão, abre formulário por e-mail e 
     const { ctx, estado } = criarSandbox();
     await ctx.abrirLoginComEmailParaAnexos();
     assert.equal(estado.signOutChamadas, 1);
-    assert.deepEqual(estado.storageRemovidos, ['active_session']);
+    assert.deepEqual(estado.storageRemovidos, ['dashboard_session']);
     assert.equal(estado.visibilidadeChamada, 1);
     assert.equal(estado.elementos.dbLoginPainelExternoForm.style.display, 'flex');
     assert.equal(estado.elementos.dbLoginExternoEmail.value, 'joao@empresa.com.br');

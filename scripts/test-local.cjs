@@ -41,6 +41,7 @@ const testes = [
     'dashboard/tests/kits_admissionais.test.cjs',
     'dashboard/tests/kits_provas_nr35.test.cjs',
     'dashboard/tests/login_painel_identidade_cnh.test.cjs',
+    'dashboard/tests/fase_a_auth_painel.test.cjs',
     'dashboard/tests/matriz_condutores_aprovada.test.cjs',
     'dashboard/tests/preview_isolado.test.cjs',
     'dashboard/tests/status_colaborador_atomico.test.cjs',

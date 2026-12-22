@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.56';
+var VERSAO_PAINEL = 'v303.58';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -23,13 +23,41 @@ var SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSI
 // sessão). As chamadas de dados continuam nos helpers supabaseFetch/Upsert/Insert/Delete
 // abaixo, sem reescrever cada chamador - eles só passam a mandar o token de sessão real
 // (via authTokenDashboard()) em vez da anon key fixa, quando existir uma sessão Auth.
-var sbAuth = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+function urlContemRecuperacaoSenhaAuth() {
+    try {
+        const href = String((typeof window !== 'undefined' && window.location && window.location.href) || '');
+        return /(?:^|[?#&])type=recovery(?:&|$)/.test(href);
+    } catch (_) {
+        return false;
+    }
+}
+
+// Captura o retorno do link antes do cliente Auth consumir o hash da URL.
+var recuperacaoSenhaAuthPainelPendente = urlContemRecuperacaoSenhaAuth();
+var recuperacaoSenhaAuthPainelAtiva = recuperacaoSenhaAuthPainelPendente;
+var observacaoAuthPainelIniciada = false;
+
+var sbAuth = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+});
+
+// Inscreve cedo: o evento PASSWORD_RECOVERY pode ocorrer antes do DOMContentLoaded.
+try {
+    sbAuth.auth.onAuthStateChange(function (evento) {
+        if (evento !== 'PASSWORD_RECOVERY') return;
+        recuperacaoSenhaAuthPainelAtiva = true;
+        recuperacaoSenhaAuthPainelPendente = true;
+        if (typeof aplicarPausaRecuperacaoSenhaAuth === 'function') aplicarPausaRecuperacaoSenhaAuth();
+    });
+    observacaoAuthPainelIniciada = true;
+} catch (_) { /* cliente Auth indisponível nesta carga */ }
 
 // Devolve o access_token da sessão Supabase Auth real, se existir, senão a anon key de
 // sempre (mesmo comportamento de hoje pras tabelas que ainda não têm RLS restrita). Não
 // falha nunca - qualquer erro ao consultar a sessão cai de volta pra anon key.
 async function authTokenDashboard() {
     try {
+        if (recuperacaoSenhaAuthPainelAtiva) return SUPABASE_KEY;
         const { data } = await sbAuth.auth.getSession();
         return data?.session?.access_token || SUPABASE_KEY;
     } catch (e) {
@@ -374,31 +402,30 @@ async function forcarAtualizacaoGeralDadosPainel() {
 window.forcarAtualizacaoGeralDadosPainel = forcarAtualizacaoGeralDadosPainel;
 
 // ============================================
-// LOGIN DO PAINEL (Fase 2 do roteiro de login/auditoria - ver
-// scratch/roteiro_apr_login_auditoria.txt) - mesma matrícula/senha e o mesmo RPC
-// verificar_login() que o app de celular já usa e já testa em campo (bcrypt no banco,
-// nunca no cliente). A sessão fica salva em localStorage na chave 'active_session' - a
-// MESMA chave que o app de celular usa - e como os dois ficam no mesmo domínio (mesma
-// origem), quem já está logado no app de celular neste navegador entra direto no painel
-// também, sem precisar logar de novo.
-//
-// IMPORTANTE - isso resolve só a "porta da frente" (agora precisa de credencial de
-// verdade pra ENXERGAR a tela do painel). NÃO é ainda a proteção de dados no banco: a
-// política de acesso (RLS) de cada tabela continua aberta pra qualquer um com a chave
-// pública do Supabase (a mesma chave que está neste próprio arquivo), inclusive por fora
-// do painel. Essa parte é a Fase 3 do roteiro, um projeto maior à parte.
+// LOGIN DO PAINEL — Fase A de convivência curta
+// A sessão visual do painel fica em 'dashboard_session', separada da chave
+// 'active_session' do app de campo. Login no celular não abre mais o painel.
+// A matrícula/senha legado (RPC verificar_login) permanece só como ponte
+// temporária até a pessoa ativar a senha do Supabase Auth.
+// A proteção de dados no banco (RLS) continua para as fases seguintes.
 // ============================================
 
-// Lê a sessão ativa (mesmo formato que o app de celular grava: matricula/role/nome/
-// loginTime) - null se não tiver ninguém logado ou se o conteúdo salvo estiver corrompido.
-// Lê a sessão ativa - null se não tiver ninguém logado ou se o conteúdo salvo estiver
-// corrompido. Dois formatos possíveis: (1) colaborador interno (mesmo de sempre, vindo do
-// app de celular também: matricula/role/nome/loginTime) e (2) usuário só-painel convidado
-// (RBAC piloto, 2026-09-14 - ver claude/bloco-notas-melhorias.md), sem matrícula nenhuma,
-// identificado por session.tipo === 'painel_externo' e uma lista session.modulos.
+var CHAVE_SESSAO_PAINEL = 'dashboard_session';
+
+function gravarSessaoDashboard(session) {
+    localStorage.setItem(CHAVE_SESSAO_PAINEL, JSON.stringify(session));
+}
+
+function limparSessaoDashboard() {
+    localStorage.removeItem(CHAVE_SESSAO_PAINEL);
+}
+
+// Lê a sessão do painel. Não consulta 'active_session' do app de campo.
+// Formatos: (1) colaborador interno (matricula/role/nome/loginTime) e
+// (2) usuário só-painel convidado (tipo === 'painel_externo').
 function sessaoDashboardAtual() {
     try {
-        const raw = localStorage.getItem('active_session');
+        const raw = localStorage.getItem(CHAVE_SESSAO_PAINEL);
         if (!raw) return null;
         const session = JSON.parse(raw);
         if (!session || !session.nome) return null;
@@ -443,67 +470,56 @@ function aplicarVisibilidadeLoginDashboard() {
         if (typeof atualizarCentralAlertasUsuario === 'function') {
             atualizarCentralAlertasUsuario();
         }
+        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
+            atualizarAvisoConvivenciaAuthPainel();
+        }
     } else {
         carregarCredenciaisSalvasLoginDashboard();
+        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
+            atualizarAvisoConvivenciaAuthPainel();
+        }
     }
 }
 
-// Carrega login e senha salvos no localStorage para agilizar a entrada
+// Remove senha eventualmente gravada por versões anteriores. A opção
+// "Lembrar login" passa a guardar só matrícula/e-mail.
+function limparSenhaSalvaLoginDashboard() {
+    try {
+        const raw = localStorage.getItem('db_saved_login_cred');
+        if (!raw) return;
+        const cred = JSON.parse(raw);
+        if (!cred || typeof cred !== 'object') {
+            localStorage.removeItem('db_saved_login_cred');
+            return;
+        }
+        if (Object.prototype.hasOwnProperty.call(cred, 'senha')) {
+            const matricula = cred.matricula ? String(cred.matricula) : '';
+            if (matricula) localStorage.setItem('db_saved_login_cred', JSON.stringify({ matricula: matricula }));
+            else localStorage.removeItem('db_saved_login_cred');
+        }
+    } catch (e) {
+        try { localStorage.removeItem('db_saved_login_cred'); } catch (_) { /* ignora storage indisponível */ }
+    }
+}
+
+// Carrega só a matrícula/e-mail salvos. Nunca preenche senha.
 function carregarCredenciaisSalvasLoginDashboard() {
+    limparSenhaSalvaLoginDashboard();
     try {
         const raw = localStorage.getItem('db_saved_login_cred');
         const matInput = document.getElementById('dbLoginMatricula');
         const senhaInput = document.getElementById('dbLoginSenha');
         const lembrarCb = document.getElementById('dbLoginLembrar');
         if (lembrarCb) lembrarCb.checked = true;
+        if (senhaInput) senhaInput.value = '';
         if (!raw) return;
         const cred = JSON.parse(raw);
         if (cred && cred.matricula && matInput && !matInput.value) {
             matInput.value = cred.matricula;
         }
-        if (cred && cred.senha && senhaInput && !senhaInput.value) {
-            senhaInput.value = cred.senha;
-        }
     } catch (e) {
         console.warn('Erro ao carregar credenciais salvas:', e);
     }
-}
-
-// Preenche os campos com os dados da conta teste para o usuário testar com 1 clique
-function preencherContaTesteNosCampos() {
-    const matInput = document.getElementById('dbLoginMatricula');
-    const senhaInput = document.getElementById('dbLoginSenha');
-    const lembrarCb = document.getElementById('dbLoginLembrar');
-    if (matInput) matInput.value = 'TESTE';
-    if (senhaInput) senhaInput.value = '123456';
-    if (lembrarCb) lembrarCb.checked = true;
-}
-
-// Realiza o login direto com Conta Teste (Acesso Rápido) sem depender de rede/RPC
-function entrarComContaTeste() {
-    const session = {
-        matricula: 'TESTE',
-        role: 'Admin',
-        nome: 'Usuário Teste (Acesso Rápido)',
-        email: 'teste@coppisf.com.br',
-        funcao: 'Engenheiro de Segurança (Administrador)',
-        perfil_id: null,
-        ver_todos: true,
-        modulos_edicao: null, // Acesso total irrestrito a todos os módulos
-        loginTime: Date.now()
-    };
-    try {
-        localStorage.setItem('active_session', JSON.stringify(session));
-        localStorage.setItem('db_saved_login_cred', JSON.stringify({ matricula: 'TESTE', senha: '123' }));
-    } catch (e) {
-        console.warn('Erro ao salvar sessão de teste:', e);
-    }
-    const matInput = document.getElementById('dbLoginMatricula');
-    const senhaInput = document.getElementById('dbLoginSenha');
-    if (matInput) matInput.value = 'TESTE';
-    if (senhaInput) senhaInput.value = '123456';
-    aplicarVisibilidadeLoginDashboard();
-    init();
 }
 
 // Módulos usam as mesmas chaves de showDbPage()/DB_PAGE_TITLES - mantenha igual se
@@ -697,15 +713,6 @@ async function realizarLoginDashboard() {
         return;
     }
 
-    // Acesso Rápido / Conta Teste autorizada
-    if (loginVal.toUpperCase() === 'TESTE') {
-        if (lembrarCb && lembrarCb.checked) {
-            localStorage.setItem('db_saved_login_cred', JSON.stringify({ matricula: 'TESTE', senha: senha || '123456' }));
-        }
-        entrarComContaTeste();
-        return;
-    }
-
     if (btn) { btn.disabled = true; btn.textContent = 'Verificando...'; }
     try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verificar_login`, {
@@ -728,7 +735,7 @@ async function realizarLoginDashboard() {
 
         // Salvar ou remover credenciais salvas conforme preferência do usuário
         if (lembrarCb && lembrarCb.checked) {
-            localStorage.setItem('db_saved_login_cred', JSON.stringify({ matricula: loginVal, senha: senha }));
+            localStorage.setItem('db_saved_login_cred', JSON.stringify({ matricula: loginVal }));
         } else if (lembrarCb && !lembrarCb.checked) {
             localStorage.removeItem('db_saved_login_cred');
         }
@@ -767,9 +774,10 @@ async function realizarLoginDashboard() {
             perfil_id: isSaude ? 'modulo_saude' : (perfilPainel?.perfil_id || null),
             ver_todos: isSaude ? true : (perfilData ? !!perfilData.ver_todos : true),
             modulos_edicao: isSaude ? ['saude'] : (perfilData?.modulos_edicao || null),
-            loginTime: Date.now()
+            loginTime: Date.now(),
+            auth_pendente: true
         };
-        localStorage.setItem('active_session', JSON.stringify(session));
+        gravarSessaoDashboard(session);
 
         // Fase 3 (ver scratch/roteiro_apr_login_auditoria.txt) — sincroniza sessão Supabase Auth
         // de forma aguardada (com limite de 8s para não travar o login), coordenada por geração
@@ -784,14 +792,28 @@ async function realizarLoginDashboard() {
                 .then(resAuth => {
                     if (geracaoAuthPainel === minhaGeracao && resAuth.ok && resAuth.uid) {
                         try {
-                            const atual = JSON.parse(localStorage.getItem('active_session') || 'null');
+                            const atual = JSON.parse(localStorage.getItem(CHAVE_SESSAO_PAINEL) || 'null');
                             if (atual && String(atual.matricula || '') === String(session.matricula || '')) {
                                 atual.auth_user_id = resAuth.uid;
-                                localStorage.setItem('active_session', JSON.stringify(atual));
+                                atual.auth_pendente = false;
+                                gravarSessaoDashboard(atual);
                             }
                         } catch (_) { /* ignora erro de armazenamento */ }
+                        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
+                            atualizarAvisoConvivenciaAuthPainel();
+                        }
                     } else if (geracaoAuthPainel === minhaGeracao && !resAuth.ok && !resAuth.cancelada) {
                         ultimoErroSincronizacaoAuthPainel = resAuth.motivo || 'Sessão Auth não confirmada.';
+                        try {
+                            const atual = JSON.parse(localStorage.getItem(CHAVE_SESSAO_PAINEL) || 'null');
+                            if (atual && String(atual.matricula || '') === String(session.matricula || '')) {
+                                atual.auth_pendente = true;
+                                gravarSessaoDashboard(atual);
+                            }
+                        } catch (_) { /* ignora erro de armazenamento */ }
+                        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
+                            atualizarAvisoConvivenciaAuthPainel();
+                        }
                     }
                     return resAuth;
                 })
@@ -898,7 +920,7 @@ async function abrirLoginComEmailParaAnexos() {
     limparSessoesApiAnexos();
     promessaSincronizacaoAuthPainel = null;
     ultimoErroSincronizacaoAuthPainel = null;
-    localStorage.removeItem('active_session');
+    limparSessaoDashboard();
     await enfileirarOperacaoAuthPainel(async () => {
         try { await sbAuth.auth.signOut(); } catch (_) { /* ignora se já desconectado */ }
     });
@@ -914,10 +936,6 @@ async function abrirLoginComEmailParaAnexos() {
         if (typeof senhaInput.focus === 'function') senhaInput.focus();
     }
 }
-
-// Expõe globalmente para botões do DOM
-window.entrarComContaTeste = entrarComContaTeste;
-window.preencherContaTesteNosCampos = preencherContaTesteNosCampos;
 
 // Login separado pra quem foi CONVIDADO como visualizador do painel (painel_usuarios)
 async function realizarLoginPainelExterno() {
@@ -987,7 +1005,8 @@ async function realizarLoginPainelExterno() {
             loginTime: Date.now()
         };
         if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
-        localStorage.setItem('active_session', JSON.stringify(session));
+        session.auth_pendente = false;
+        gravarSessaoDashboard(session);
         if (typeof ultimoErroSincronizacaoAuthPainel !== 'undefined') ultimoErroSincronizacaoAuthPainel = null;
         if (typeof promessaSincronizacaoAuthPainel !== 'undefined') promessaSincronizacaoAuthPainel = null;
 
@@ -1137,7 +1156,7 @@ async function realizarLogoutDashboard() {
     limparSessoesApiAnexos();
     if (typeof promessaSincronizacaoAuthPainel !== 'undefined') promessaSincronizacaoAuthPainel = null;
     if (typeof ultimoErroSincronizacaoAuthPainel !== 'undefined') ultimoErroSincronizacaoAuthPainel = null;
-    localStorage.removeItem('active_session');
+    limparSessaoDashboard();
     const fazerSignOut = async () => {
         try { await sbAuth.auth.signOut(); } catch (e) { /* sem sessão Auth pra encerrar, ou já expirada - tudo bem */ }
     };
@@ -1149,6 +1168,207 @@ async function realizarLogoutDashboard() {
     pararAutoRefresh();
     aplicarVisibilidadeLoginDashboard();
 }
+
+function urlRetornoRecuperacaoSenhaAuth() {
+    try {
+        if (typeof window !== 'undefined' && window.location && window.location.origin && window.location.pathname) {
+            return window.location.origin + window.location.pathname;
+        }
+    } catch (_) { /* usa o endereço oficial abaixo */ }
+    return 'https://app-checklist-seguranca.vercel.app/dashboard/';
+}
+
+function hashIndicaRecuperacaoSenhaAuth() {
+    try {
+        const hash = String((typeof window !== 'undefined' && window.location && window.location.hash) || '');
+        const search = String((typeof window !== 'undefined' && window.location && window.location.search) || '');
+        return /(?:^|[?#&])type=recovery(?:&|$)/.test(hash) || /(?:^|[?#&])type=recovery(?:&|$)/.test(search);
+    } catch (_) {
+        return false;
+    }
+}
+
+async function sessaoAuthPainelConfirmada() {
+    try {
+        const { data } = await sbAuth.auth.getSession();
+        return !!(data && data.session && data.session.access_token && data.session.user && data.session.user.id);
+    } catch (_) {
+        return false;
+    }
+}
+
+async function atualizarAvisoConvivenciaAuthPainel() {
+    const aviso = document.getElementById('avisoConvivenciaAuthPainel');
+    if (!aviso) return;
+    const session = sessaoDashboardAtual();
+    if (!session) {
+        aviso.style.display = 'none';
+        return;
+    }
+    const authOk = await sessaoAuthPainelConfirmada();
+    if (authOk && session.auth_user_id) {
+        aviso.style.display = 'none';
+        return;
+    }
+    const email = String(session.email || '').trim();
+    aviso.style.display = 'block';
+    aviso.innerHTML = '<strong>Sessão do Supabase Auth ainda não está ativa.</strong> '
+        + 'Você entrou pela matrícula durante a transição. O painel continua disponível, mas anexos, Drive e o próximo fechamento de segurança pedem a senha Auth. '
+        + (email
+            ? 'Use <em>Definir ou recuperar senha Auth</em> com o e-mail cadastrado, ou entre de novo pela opção <em>Acessar com e-mail</em>.'
+            : 'Peça ao administrador para vincular um e-mail a este cadastro antes de ativar a senha Auth.')
+        + '<div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">'
+        + '<button type="button" class="db-apply-btn" style="padding:6px 10px; font-size:12px;" onclick="abrirModalRecuperacaoSenhaAuth()">Definir ou recuperar senha Auth</button>'
+        + '<button type="button" class="db-clear-btn" style="padding:6px 10px; font-size:12px;" onclick="abrirLoginComEmailParaAnexos()">Acessar com e-mail</button>'
+        + '</div>';
+}
+
+function abrirModalRecuperacaoSenhaAuth() {
+    const modal = document.getElementById('modalRecuperacaoSenhaAuth');
+    const status = document.getElementById('recuperacaoSenhaAuthStatus');
+    const emailInput = document.getElementById('recuperacaoSenhaAuthEmail');
+    if (status) { status.style.display = 'none'; status.textContent = ''; }
+    if (emailInput && !emailInput.value) {
+        const sessao = typeof sessaoDashboardAtual === 'function' ? sessaoDashboardAtual() : null;
+        const loginMat = document.getElementById('dbLoginMatricula');
+        const loginExt = document.getElementById('dbLoginExternoEmail');
+        const sugerido = (sessao && sessao.email) || (loginExt && loginExt.value) || ((loginMat && String(loginMat.value || '').includes('@')) ? loginMat.value : '');
+        if (sugerido) emailInput.value = String(sugerido).trim();
+    }
+    if (modal) modal.style.display = 'flex';
+}
+
+function fecharModalRecuperacaoSenhaAuth() {
+    const modal = document.getElementById('modalRecuperacaoSenhaAuth');
+    if (modal) modal.style.display = 'none';
+}
+
+async function solicitarRecuperacaoSenhaAuthPainel() {
+    const emailInput = document.getElementById('recuperacaoSenhaAuthEmail');
+    const status = document.getElementById('recuperacaoSenhaAuthStatus');
+    const btn = document.getElementById('btnEnviarRecuperacaoSenhaAuth');
+    const email = String(emailInput && emailInput.value || '').trim().toLowerCase();
+    if (status) status.style.display = 'block';
+    if (!email || !email.includes('@')) {
+        if (status) {
+            status.style.color = 'var(--danger)';
+            status.textContent = 'Informe o e-mail da conta para receber o link de definição ou redefinição de senha.';
+        }
+        return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+    try {
+        const { error } = await sbAuth.auth.resetPasswordForEmail(email, { redirectTo: urlRetornoRecuperacaoSenhaAuth() });
+        if (error) throw error;
+        if (status) {
+            status.style.color = 'var(--success, #16a34a)';
+            status.textContent = 'Se existir uma conta Auth com este e-mail, você receberá um link para definir ou redefinir a senha. Confira também a caixa de spam. Se o e-mail ainda não estiver confirmado, peça ao administrador para confirmar o cadastro.';
+        }
+    } catch (e) {
+        if (status) {
+            status.style.color = 'var(--danger)';
+            status.textContent = 'Não foi possível enviar o link agora. Tente novamente em instantes ou fale com o administrador.';
+        }
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Enviar link de senha Auth'; }
+    }
+}
+
+function abrirModalDefinirSenhaAuth() {
+    recuperacaoSenhaAuthPainelAtiva = true;
+    recuperacaoSenhaAuthPainelPendente = true;
+    const modal = document.getElementById('modalDefinirSenhaAuth');
+    const status = document.getElementById('definirSenhaAuthStatus');
+    if (status) { status.style.display = 'none'; status.textContent = ''; }
+    if (modal) modal.style.display = 'flex';
+}
+
+function aplicarPausaRecuperacaoSenhaAuth() {
+    recuperacaoSenhaAuthPainelAtiva = true;
+    recuperacaoSenhaAuthPainelPendente = true;
+    try { limparSessaoDashboard(); } catch (_) { /* storage indisponível */ }
+    try { if (typeof pararAutoRefresh === 'function') pararAutoRefresh(); } catch (_) { /* ainda não iniciado */ }
+    try { if (typeof limparSessoesApiAnexos === 'function') limparSessoesApiAnexos(); } catch (_) { /* anexos ainda não usados */ }
+    if (typeof aplicarVisibilidadeLoginDashboard === 'function') aplicarVisibilidadeLoginDashboard();
+    abrirModalDefinirSenhaAuth();
+}
+
+function fecharModalDefinirSenhaAuth() {
+    const modal = document.getElementById('modalDefinirSenhaAuth');
+    if (modal) modal.style.display = 'none';
+}
+
+async function salvarNovaSenhaAuthPainel() {
+    const senha = String(document.getElementById('definirSenhaAuthNova')?.value || '');
+    const confirma = String(document.getElementById('definirSenhaAuthConfirma')?.value || '');
+    const status = document.getElementById('definirSenhaAuthStatus');
+    const btn = document.getElementById('btnSalvarNovaSenhaAuth');
+    if (status) status.style.display = 'block';
+    if (senha.length < 6) {
+        if (status) { status.style.color = 'var(--danger)'; status.textContent = 'A senha Auth deve ter pelo menos 6 caracteres.'; }
+        return;
+    }
+    if (senha !== confirma) {
+        if (status) { status.style.color = 'var(--danger)'; status.textContent = 'As senhas não conferem.'; }
+        return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+    try {
+        const { error } = await sbAuth.auth.updateUser({ password: senha });
+        if (error) throw error;
+        recuperacaoSenhaAuthPainelAtiva = false;
+        recuperacaoSenhaAuthPainelPendente = false;
+        fecharModalDefinirSenhaAuth();
+        try {
+            if (typeof history !== 'undefined' && history.replaceState && window.location) {
+                history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+        } catch (_) { /* ignora limpeza de hash */ }
+        const loginExt = document.getElementById('dbLoginExternoEmail');
+        const { data } = await sbAuth.auth.getUser();
+        if (loginExt && data && data.user && data.user.email) loginExt.value = data.user.email;
+        if (typeof alternarFormLoginPainelExterno === 'function') {
+            const form = document.getElementById('dbLoginPainelExternoForm');
+            if (form && (form.style.display === 'none' || !form.style.display)) alternarFormLoginPainelExterno();
+        }
+        const errorDiv = document.getElementById('dbLoginError');
+        if (errorDiv) {
+            errorDiv.style.display = 'block';
+            errorDiv.style.color = 'var(--success, #16a34a)';
+            errorDiv.textContent = 'Senha Auth definida. Entre com o e-mail e a nova senha.';
+        }
+        try { await sbAuth.auth.signOut(); } catch (_) { /* a pessoa entra de novo com a senha nova */ }
+        limparSessaoDashboard();
+        aplicarVisibilidadeLoginDashboard();
+    } catch (e) {
+        if (status) {
+            status.style.color = 'var(--danger)';
+            status.textContent = 'Não foi possível salvar a nova senha. Abra novamente o link do e-mail e tente outra vez.';
+        }
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Salvar senha Auth'; }
+    }
+}
+
+function iniciarObservacaoRecuperacaoAuthPainel() {
+    if (recuperacaoSenhaAuthPainelPendente || hashIndicaRecuperacaoSenhaAuth() || recuperacaoSenhaAuthPainelAtiva) {
+        aplicarPausaRecuperacaoSenhaAuth();
+    }
+    if (observacaoAuthPainelIniciada) return;
+    observacaoAuthPainelIniciada = true;
+    try {
+        sbAuth.auth.onAuthStateChange(function (evento) {
+            if (evento === 'PASSWORD_RECOVERY') aplicarPausaRecuperacaoSenhaAuth();
+        });
+    } catch (_) { /* cliente Auth indisponível nesta carga */ }
+}
+
+window.abrirModalRecuperacaoSenhaAuth = abrirModalRecuperacaoSenhaAuth;
+window.fecharModalRecuperacaoSenhaAuth = fecharModalRecuperacaoSenhaAuth;
+window.solicitarRecuperacaoSenhaAuthPainel = solicitarRecuperacaoSenhaAuthPainel;
+window.abrirModalDefinirSenhaAuth = abrirModalDefinirSenhaAuth;
+window.fecharModalDefinirSenhaAuth = fecharModalDefinirSenhaAuth;
+window.salvarNovaSenhaAuthPainel = salvarNovaSenhaAuthPainel;
 
 // Grava uma linha no audit_log (mesma tabela que o app de celular já usa e já tem tela de
 // consulta pra ela) - reaproveita a estrutura pronta em vez de criar uma tabela nova só
@@ -38904,8 +39124,7 @@ async function salvarNovaSenhaColaborador() {
         return;
     }
 
-    const sessionStr = localStorage.getItem('active_session');
-    const session = sessionStr ? JSON.parse(sessionStr) : null;
+    const session = (typeof sessaoDashboardAtual === 'function') ? sessaoDashboardAtual() : null;
     const adminMatricula = (session && session.matricula) || '76';
 
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Salvando...'; }
@@ -39034,8 +39253,7 @@ async function salvarEdicaoColaborador() {
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
 
         if (nivelMudou) {
-            const sessionStr = localStorage.getItem('active_session');
-            const session = sessionStr ? JSON.parse(sessionStr) : null;
+            const session = (typeof sessaoDashboardAtual === 'function') ? sessaoDashboardAtual() : null;
             const adminMatricula = (session && session.matricula) || '76';
 
             const rpcRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verificar_login`, {
@@ -48799,9 +49017,16 @@ inicializarModoEscuro();
 function init() {
     renderizarVersaoDashboard();
     inicializarModoEscuro();
-    // Sem sessão ativa (ninguém logado neste navegador, nem pelo painel nem pelo app de
-    // celular) - mostra só a tela de login e para por aqui. init() é chamado de novo
-    // pelo próprio realizarLoginDashboard() assim que o login for bem-sucedido.
+    limparSenhaSalvaLoginDashboard();
+    iniciarObservacaoRecuperacaoAuthPainel();
+    // Link de recuperação: pausa o painel, esconde a sessão visual anterior e
+    // pede a nova senha Auth. Não carrega dados com a identidade recuperada.
+    if (recuperacaoSenhaAuthPainelAtiva) {
+        aplicarPausaRecuperacaoSenhaAuth();
+        return;
+    }
+    // Sem sessão própria do painel, mostra só o login. A sessão do app de campo
+    // (active_session) não abre mais o painel. init() é chamado de novo após o login.
     if (!sessaoDashboardAtual()) {
         aplicarVisibilidadeLoginDashboard();
         return;

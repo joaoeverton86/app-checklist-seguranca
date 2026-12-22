@@ -1666,7 +1666,8 @@
         }
         window.addEventListener('storage', function (ev) {
             if (!ev) return;
-            if (ev.key === 'active_session') {
+            var chaveSessao = window.BlocoAnotacoesAmbiente ? 'active_session' : 'dashboard_session';
+            if (ev.key === chaveSessao) {
                 void aposTrocaUsuario();
                 return;
             }

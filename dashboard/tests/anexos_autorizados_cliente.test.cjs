@@ -9,7 +9,7 @@ function ambiente() {
         sessoesApiAnexos:new Map(),sessaoApiAnexosUid:null,versaoSessaoApiAnexos:0,
         sbAuth:{auth:{getUser:async()=>{if(s.authErro)throw Error('Auth indisponível');return{data:{user:s.auth?{id:s.uid}:null},error:s.auth?null:{name:'AuthSessionMissingError'}};},
             getSession:async()=>({data:{session:s.auth?{access_token:'token-'+s.uid,user:{id:s.uid}}:null}}),signOut:async()=>{s.auth=false;}}},
-        confirm:()=>{s.prompts++;return s.confirmar;},localStorage:{removeItem(){}},pararAutoRefresh(){},aplicarVisibilidadeLoginDashboard(){},
+        confirm:()=>{s.prompts++;return s.confirmar;},localStorage:{removeItem(){}},limparSessaoDashboard(){},pararAutoRefresh(){},aplicarVisibilidadeLoginDashboard(){},
         getDriveRootFolder:()=> 'Checklists SST',formatarPastaMesChecklist:()=> '11 - NOVEMBRO',
         getDriveScriptUrl:()=>{s.appsScript++;return 'https://apps-script.fixture.invalid';},fileToBase64:async()=> 'AQ==',
         fetch:async(url,op)=>{

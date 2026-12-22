@@ -447,7 +447,7 @@
         const linhas = (Array.isArray(lista) ? lista : []).map(item => `<li>${escapar(item.usuario_id)} · ${escapar(item.papel)} <button type="button" data-revogar="${escapar(item.usuario_id)}">Revogar</button></li>`).join('');
         return `<p>O primeiro administrador entra pelo procedimento SQL documentado. Esta tela só altera acessos depois disso. Papéis: leitor, editor e administrador.</p><form data-conceder><label style="display:block;font-size:16px">UID da conta Auth<input name="usuario" style="display:block;width:100%;font-size:16px;padding:10px;box-sizing:border-box" autocomplete="off"></label><label style="display:block;font-size:16px">Papel<select name="papel" style="display:block;width:100%;font-size:16px;padding:10px"><option value="leitor">Leitor</option><option value="editor">Editor</option><option value="administrador">Administrador</option></select></label><button type="submit">Conceder acesso</button><p data-erro-acesso role="alert"></p></form><ul>${linhas || '<li>Nenhum acesso listado.</li>'}</ul>`;
     }
-    function painelComMatricula() { try { return !!(window.localStorage && window.localStorage.getItem('active_session')); } catch (_) { return false; } }
+    function painelComMatricula() { try { return !!(window.localStorage && window.localStorage.getItem('dashboard_session')); } catch (_) { return false; } }
     function mensagemSemSessao() {
         return painelComMatricula()
             ? 'O painel está aberto com a matrícula, mas não há sessão do Supabase Auth. O LTCAT só consulta o banco com essa sessão, disponível para contas com e-mail. Quem não tem e-mail continua no restante do painel; esta tela não encerra o login da matrícula.'

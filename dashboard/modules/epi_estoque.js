@@ -33,19 +33,42 @@ function normalizarTextoClassificacaoCompra(valor) {
         .trim();
 }
 
-function saldoDisponivelEpi(catalogoId, estoqueLista) {
+function saldoBrutoEpi(catalogoId, estoqueLista) {
     const lista = estoqueLista || (typeof allEpiEstoque !== 'undefined' ? allEpiEstoque : []);
     const es = (lista || []).find(x => x && x.epi_catalogo_id === catalogoId);
     if (!es) return 0;
     const n = Number(es.quantidade_atual);
-    if (!Number.isFinite(n) || n < 0) return 0;
-    return n;
+    return Number.isFinite(n) ? n : 0;
+}
+
+function saldoDisponivelEpi(catalogoId, estoqueLista) {
+    const n = saldoBrutoEpi(catalogoId, estoqueLista);
+    return n < 0 ? 0 : n;
 }
 
 function normalizarSaldoEstoqueEpi(valor) {
     const n = Number(valor);
     if (!Number.isFinite(n) || n < 0) return 0;
     return n;
+}
+
+function idsEntregasComEstoqueBaixado() {
+    try {
+        if (typeof localStorage === 'undefined') return new Set();
+        return new Set(JSON.parse(localStorage.getItem('epi_entregas_estoque_baixado') || '[]'));
+    } catch (_) {
+        return new Set();
+    }
+}
+
+function marcarEntregaEstoqueBaixado(id) {
+    if (!id) return;
+    try {
+        if (typeof localStorage === 'undefined') return;
+        const ids = idsEntregasComEstoqueBaixado();
+        ids.add(String(id));
+        localStorage.setItem('epi_entregas_estoque_baixado', JSON.stringify([...ids]));
+    } catch (_) { /* fallback local indisponível */ }
 }
 
 function validarEntregaContraEstoque(catalogoId, quantidade, saldoInformado) {
@@ -64,12 +87,16 @@ function validarEntregaContraEstoque(catalogoId, quantidade, saldoInformado) {
 }
 
 function entregaDeveMovimentarEstoque(entrega) {
-    if (!entrega) return true;
-    return String(entrega.origem || 'APP') !== 'IMPORT_HISTORICO';
+    if (!entrega) return false;
+    if (String(entrega.origem || 'APP') === 'IMPORT_HISTORICO') return false;
+    if (entrega.estoque_baixado === true || entrega.estoqueBaixado === true) return true;
+    if (entrega.id && idsEntregasComEstoqueBaixado().has(String(entrega.id))) return true;
+    return false;
 }
 
 function calcularEstornoExclusaoEntrega(entrega, saldoAtual) {
-    const saldo = normalizarSaldoEstoqueEpi(saldoAtual);
+    const n = Number(saldoAtual);
+    const saldo = Number.isFinite(n) ? n : 0;
     if (!entregaDeveMovimentarEstoque(entrega)) {
         return { movimenta: false, novoSaldo: saldo, quantidadeEstornada: 0 };
     }
@@ -185,9 +212,22 @@ function rotuloTipoPedidoCompra(tipo) {
     return 'Geral / Outros';
 }
 
+async function supabaseInserirEstoqueSeAusente(row) {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/epi_estoque?on_conflict=epi_catalogo_id`, {
+        method: 'POST',
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates' },
+        body: JSON.stringify([row])
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    return true;
+}
+
 async function gravarSaldoEstoqueEpi(catalogoId, novoSaldo) {
     const saldo = Number(novoSaldo);
-    if (!Number.isFinite(saldo) || saldo < 0) {
+    if (!Number.isFinite(saldo)) {
+        throw new Error('Saldo de estoque inválido.');
+    }
+    if (saldo < 0 && saldoBrutoEpi(catalogoId) >= 0) {
         throw new Error('O saldo de estoque não pode ficar negativo.');
     }
     const existente = allEpiEstoque.find(es => es.epi_catalogo_id === catalogoId);
@@ -238,10 +278,7 @@ async function loadEpiData() {
             ...c,
             categoria_compra: c.categoria_compra || classificarCategoriaCompraEpi(c)
         }));
-        allEpiEstoque = (estoque || []).map(es => ({
-            ...es,
-            quantidade_atual: normalizarSaldoEstoqueEpi(es.quantidade_atual)
-        }));
+        allEpiEstoque = estoque || [];
         allEpiEntregas = entregas;
         try {
             allEpiEntradas = await supabaseFetchCacheado('epi_entradas', '?select=*&order=data_entrada.desc');
@@ -1129,13 +1166,20 @@ async function salvarEpiCatalogo() {
         const idx = allEpiCatalogo.findIndex(c => c.id === id);
         if (idx >= 0) allEpiCatalogo[idx] = { ...allEpiCatalogo[idx], ...row };
         else allEpiCatalogo.push(row);
-        if (!allEpiEstoque.some(es => es.epi_catalogo_id === id)) {
+        if (isNovo && !allEpiEstoque.some(es => es.epi_catalogo_id === id)) {
             const estoqueZero = { epi_catalogo_id: id, quantidade_atual: 0, quantidade_minima: 0 };
             try {
-                await supabaseUpsertEstoque([estoqueZero]);
+                await supabaseInserirEstoqueSeAusente(estoqueZero);
                 allEpiEstoque.push(estoqueZero);
             } catch (errEst) {
                 console.warn('Aviso ao criar linha de estoque zerada:', errEst);
+            }
+        } else if (!allEpiEstoque.some(es => es.epi_catalogo_id === id)) {
+            try {
+                const remoto = await supabaseFetch('epi_estoque', '?epi_catalogo_id=eq.' + encodeURIComponent(id));
+                if (Array.isArray(remoto) && remoto[0]) allEpiEstoque.push(remoto[0]);
+            } catch (errEst) {
+                console.warn('Aviso ao reler estoque do item editado:', errEst);
             }
         }
 
@@ -2140,7 +2184,7 @@ async function salvarEpiEntrada() {
     }
 
     const existente = allEpiEstoque.find(es => es.epi_catalogo_id === catalogoId);
-    const novoSaldo = editCatalogoId ? valor : (saldoDisponivelEpi(catalogoId) + valor);
+    const novoSaldo = editCatalogoId ? valor : (saldoBrutoEpi(catalogoId) + valor);
     if (novoSaldo < 0) {
         statusEl.textContent = '❌ O saldo de estoque não pode ficar negativo.';
         statusEl.style.color = 'var(--danger)';
@@ -2617,7 +2661,8 @@ async function salvarEpiEntrega() {
     const id = editId || ('EPI_' + Date.now());
     const entregaAnterior = editId ? allEpiEntregas.find(e => e.id === editId) : null;
 
-    if (!editId || entregaDeveMovimentarEstoque(entregaAnterior)) {
+    const movimentaEstoque = !editId || entregaDeveMovimentarEstoque(entregaAnterior);
+    if (movimentaEstoque) {
         let saldoParaValidar = saldoDisponivelEpi(catalogoId);
         if (editId && entregaAnterior && entregaAnterior.epi_catalogo_id === catalogoId && entregaDeveMovimentarEstoque(entregaAnterior)) {
             saldoParaValidar += Number(entregaAnterior.quantidade) || 1;
@@ -2651,29 +2696,48 @@ async function salvarEpiEntrega() {
         motivo_reposicao: document.getElementById('epiEntregaForm_motivo').value || null,
         entregue_por: document.getElementById('epiEntregaForm_entreguePor').value.trim() || null,
         observacoes: document.getElementById('epiEntregaForm_obs').value.trim() || null,
-        origem: entregaAnterior?.origem || 'APP'
+        origem: entregaAnterior?.origem || 'APP',
+        estoque_baixado: movimentaEstoque ? true : !!(entregaAnterior && (entregaAnterior.estoque_baixado || entregaAnterior.estoqueBaixado))
     };
 
+    const saldosAntes = new Map();
+    const guardarSaldo = (cid) => {
+        if (cid && !saldosAntes.has(cid)) saldosAntes.set(cid, saldoBrutoEpi(cid));
+    };
     statusEl.textContent = 'Salvando...';
     statusEl.style.color = 'var(--text-light)';
     try {
-        await supabaseUpsert('epi_entregas', [row]);
-        const idx = allEpiEntregas.findIndex(e => e.id === id);
-        if (idx >= 0) allEpiEntregas[idx] = { ...allEpiEntregas[idx], ...row };
-        else allEpiEntregas.push(row);
-
         if (!editId) {
-            await gravarSaldoEstoqueEpi(catalogoId, saldoDisponivelEpi(catalogoId) - qtd);
+            guardarSaldo(catalogoId);
+            await gravarSaldoEstoqueEpi(catalogoId, saldoBrutoEpi(catalogoId) - qtd);
         } else if (entregaAnterior && entregaDeveMovimentarEstoque(entregaAnterior)) {
             const qtdAnterior = Number(entregaAnterior.quantidade) || 1;
             if (entregaAnterior.epi_catalogo_id === catalogoId) {
                 const delta = qtdAnterior - qtd;
-                if (delta !== 0) await gravarSaldoEstoqueEpi(catalogoId, saldoDisponivelEpi(catalogoId) + delta);
+                if (delta !== 0) {
+                    guardarSaldo(catalogoId);
+                    await gravarSaldoEstoqueEpi(catalogoId, saldoBrutoEpi(catalogoId) + delta);
+                }
             } else {
-                await gravarSaldoEstoqueEpi(entregaAnterior.epi_catalogo_id, saldoDisponivelEpi(entregaAnterior.epi_catalogo_id) + qtdAnterior);
-                await gravarSaldoEstoqueEpi(catalogoId, saldoDisponivelEpi(catalogoId) - qtd);
+                guardarSaldo(entregaAnterior.epi_catalogo_id);
+                guardarSaldo(catalogoId);
+                await gravarSaldoEstoqueEpi(entregaAnterior.epi_catalogo_id, saldoBrutoEpi(entregaAnterior.epi_catalogo_id) + qtdAnterior);
+                await gravarSaldoEstoqueEpi(catalogoId, saldoBrutoEpi(catalogoId) - qtd);
             }
         }
+
+        try {
+            await supabaseUpsert('epi_entregas', [row]);
+        } catch (errCol) {
+            if (!/estoque_baixado/i.test(String(errCol.message || ''))) throw errCol;
+            const rowSemFlag = { ...row };
+            delete rowSemFlag.estoque_baixado;
+            await supabaseUpsert('epi_entregas', [rowSemFlag]);
+        }
+        if (movimentaEstoque) marcarEntregaEstoqueBaixado(id);
+        const idx = allEpiEntregas.findIndex(e => e.id === id);
+        if (idx >= 0) allEpiEntregas[idx] = { ...allEpiEntregas[idx], ...row };
+        else allEpiEntregas.push(row);
 
         renderEpiEntregasResumo();
         filterEpiEntregasLista(document.getElementById('epiEntregasSearchInput')?.value || '');
@@ -2682,6 +2746,11 @@ async function salvarEpiEntrega() {
         statusEl.style.color = 'var(--success)';
         setTimeout(() => fecharFormEpiEntrega(), 900);
     } catch (err) {
+        for (const [cid, saldo] of saldosAntes.entries()) {
+            try { await gravarSaldoEstoqueEpi(cid, saldo); } catch (errRollback) {
+                console.error('Falha ao desfazer alteração de estoque:', errRollback);
+            }
+        }
         console.error('Erro ao salvar entrega de EPI:', err);
         statusEl.textContent = '❌ Falha ao salvar: ' + err.message;
         statusEl.style.color = 'var(--danger)';
@@ -2700,12 +2769,21 @@ async function excluirEpiEntregaAtual() {
     statusEl.textContent = 'Excluindo...';
     statusEl.style.color = 'var(--text-light)';
     try {
-        await supabaseDelete('epi_entregas', id);
+        let saldoAntesEstorno = null;
         if (entrega && entregaDeveMovimentarEstoque(entrega) && entrega.epi_catalogo_id) {
-            const estorno = calcularEstornoExclusaoEntrega(entrega, saldoDisponivelEpi(entrega.epi_catalogo_id));
+            saldoAntesEstorno = saldoBrutoEpi(entrega.epi_catalogo_id);
+            const estorno = calcularEstornoExclusaoEntrega(entrega, saldoAntesEstorno);
             if (estorno.movimenta) {
                 await gravarSaldoEstoqueEpi(entrega.epi_catalogo_id, estorno.novoSaldo);
             }
+        }
+        try {
+            await supabaseDelete('epi_entregas', id);
+        } catch (errDel) {
+            if (saldoAntesEstorno != null && entrega?.epi_catalogo_id) {
+                await gravarSaldoEstoqueEpi(entrega.epi_catalogo_id, saldoAntesEstorno);
+            }
+            throw errDel;
         }
         allEpiEntregas = allEpiEntregas.filter(e => e.id !== id);
         renderEpiEntregasResumo();

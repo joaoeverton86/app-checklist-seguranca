@@ -84,7 +84,11 @@ BEGIN
     END IF;
 END $$;
 
--- 5. Tipo do pedido nas requisições (as 56 existentes continuam válidas com NULL)
+-- 5. Marca entregas que efetivamente baixaram estoque (legado permanece false)
+ALTER TABLE public.epi_entregas
+    ADD COLUMN IF NOT EXISTS estoque_baixado BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- 6. Tipo do pedido nas requisições (as 56 existentes continuam válidas com NULL)
 ALTER TABLE public.compras_requisicoes
     ADD COLUMN IF NOT EXISTS tipo_pedido TEXT;
 

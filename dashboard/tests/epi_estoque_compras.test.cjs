@@ -32,9 +32,11 @@ function extrairFuncoes(codigo, nomes) {
 
 const helpers = extrairFuncoes(modulo, [
     'normalizarTextoClassificacaoCompra',
+    'saldoBrutoEpi',
     'saldoDisponivelEpi',
     'normalizarSaldoEstoqueEpi',
     'validarEntregaContraEstoque',
+    'idsEntregasComEstoqueBaixado',
     'entregaDeveMovimentarEstoque',
     'calcularEstornoExclusaoEntrega',
     'classificarCategoriaCompraEpi',
@@ -45,6 +47,7 @@ const helpers = extrairFuncoes(modulo, [
 ]);
 
 const campo = extrairFuncoes(appCampo, [
+    'saldoBrutoEpiCampo',
     'saldoDisponivelEpiCampo',
     'validarEntregaContraEstoqueCampo'
 ]);
@@ -76,14 +79,21 @@ test('bloqueia entrega com saldo insuficiente, zero ou item sem linha de estoque
 });
 
 test('estorna quantidade ao excluir entrega operacional e preserva histórico importado', () => {
-    const operacional = helpers.calcularEstornoExclusaoEntrega({ quantidade: 2, origem: 'APP' }, 4);
+    const operacional = helpers.calcularEstornoExclusaoEntrega({ quantidade: 2, origem: 'APP', estoque_baixado: true }, 4);
     assert.equal(operacional.movimenta, true);
     assert.equal(operacional.novoSaldo, 6);
     assert.equal(operacional.quantidadeEstornada, 2);
 
-    const historico = helpers.calcularEstornoExclusaoEntrega({ quantidade: 1, origem: 'IMPORT_HISTORICO' }, 4);
+    const antigaSemBaixa = helpers.calcularEstornoExclusaoEntrega({ quantidade: 2, origem: 'APP' }, 4);
+    assert.equal(antigaSemBaixa.movimenta, false);
+    assert.equal(antigaSemBaixa.novoSaldo, 4);
+
+    const historico = helpers.calcularEstornoExclusaoEntrega({ quantidade: 1, origem: 'IMPORT_HISTORICO', estoque_baixado: true }, 4);
     assert.equal(historico.movimenta, false);
     assert.equal(historico.novoSaldo, 4);
+
+    const negativo = helpers.calcularEstornoExclusaoEntrega({ quantidade: 2, origem: 'APP', estoque_baixado: true }, -3);
+    assert.equal(negativo.novoSaldo, -1);
 });
 
 test('classifica fardamento de eletricista RF/NR-10 como EPI e uniforme comum como Fardamento', () => {
@@ -179,7 +189,10 @@ test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => 
     assert.match(compras, /validarPedidoSemMisturaEpiFardamento/);
     assert.match(compras, /tipo_pedido/);
     assert.match(appCampo, /validarEntregaContraEstoqueCampo/);
-    assert.match(appCampo, /gravarSaldoEstoqueEpiCampo/);
+    assert.match(appCampo, /aplicarDeltaEstoqueEpiCampo/);
+    assert.match(modulo, /estoque_baixado/);
+    assert.match(modulo, /resolution=ignore-duplicates/);
+    assert.match(migration, /estoque_baixado/);
     assert.match(html, /epiCatForm_categoriaCompra/);
     assert.match(html, /compraForm_tipoPedido/);
     assert.match(migration, /CHECK \(quantidade_atual >= 0\)/);

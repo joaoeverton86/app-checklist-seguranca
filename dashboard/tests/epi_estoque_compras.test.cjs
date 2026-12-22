@@ -72,11 +72,13 @@ test('claim do servidor prevalece sobre o saldo remoto', () => {
     const naoAplicado = campo.resolverClaimEstoqueCampo({
         pendingDelta: 0,
         pendingDeltaEmEnvio: -2,
+        claimIdDoEnvio: 'EPISTK_1',
         saldoBaseDoEnvio: 10,
         saldoPretendidoDoEnvio: 8
     }, 8, false);
-    assert.equal(naoAplicado.pendingDelta, -2);
-    assert.equal(naoAplicado.pendingDeltaEmEnvio, 0);
+    assert.equal(naoAplicado.pendingDelta, 0);
+    assert.equal(naoAplicado.pendingDeltaEmEnvio, -2);
+    assert.equal(naoAplicado.claimIdDoEnvio, 'EPISTK_1');
 });
 
 test('bloqueia entrega com saldo insuficiente, zero ou item sem linha de estoque', () => {
@@ -249,7 +251,8 @@ test('recupera claim de estoque pelo saldo pretendido e preserva delta pendente'
         saldoPretendidoDoEnvio: 8
     }, 12);
     assert.equal(claimAmbiguo.pendingDelta, 0);
-    assert.equal(claimAmbiguo.pendingDeltaEmEnvio, -2);
+    assert.equal(claimAmbiguo.pendingDeltaEmEnvio, 0);
+    assert.equal(claimAmbiguo.quantidadeAtual, 12);
 
     assert.equal(campo.deltaPendenteEstoqueCampo({ pendingDelta: -3, pendingDeltaEmEnvio: -1 }), -4);
 });
@@ -272,6 +275,9 @@ test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => 
     assert.match(appCampo, /saldoPretendidoDoEnvio/);
     assert.match(appCampo, /claimIdDoEnvio/);
     assert.match(appCampo, /aplicar_delta_estoque_epi/);
+    assert.match(appCampo, /PGRST202\|PGRST205/);
+    assert.match(appCampo, /envioAbsolutoSemClaim/);
+    assert.match(appCampo, /Number\.isFinite\(saldoConfirmado\)/);
     assert.match(migration, /aplicar_delta_estoque_epi/);
     assert.match(migration, /epi_estoque_claims/);
     assert.match(modulo, /restauracao: true/);

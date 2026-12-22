@@ -4734,6 +4734,7 @@ function limparClaimEstoqueCampo(local) {
         saldoPretendidoDoEnvio: null,
         saldoBaseDoEnvio: null,
         claimIdDoEnvio: null,
+        envioAbsolutoSemClaim: false,
         pendenteSync: Number(local?.pendingDelta) !== 0
     };
 }
@@ -4747,6 +4748,7 @@ function reabrirClaimEstoqueCampo(local) {
         saldoPretendidoDoEnvio: null,
         saldoBaseDoEnvio: null,
         claimIdDoEnvio: null,
+        envioAbsolutoSemClaim: false,
         pendenteSync: true
     };
 }
@@ -4755,7 +4757,12 @@ function resolverClaimEstoqueCampo(local, saldoRemoto, aplicadoServidor) {
     const emEnvio = Number(local?.pendingDeltaEmEnvio) || 0;
     if (!emEnvio) return limparClaimEstoqueCampo(local || {});
     if (aplicadoServidor === true) return limparClaimEstoqueCampo(local);
-    if (aplicadoServidor === false) return reabrirClaimEstoqueCampo(local);
+    if (aplicadoServidor === false) {
+        return {
+            ...local,
+            pendenteSync: true
+        };
+    }
     const pretendido = local?.saldoPretendidoDoEnvio;
     const base = local?.saldoBaseDoEnvio;
     if (base != null && Number(saldoRemoto) === Number(base) && (pretendido == null || Number(pretendido) !== Number(base))) {
@@ -4765,8 +4772,9 @@ function resolverClaimEstoqueCampo(local, saldoRemoto, aplicadoServidor) {
         return limparClaimEstoqueCampo(local);
     }
     return {
-        ...local,
-        pendenteSync: true
+        ...limparClaimEstoqueCampo(local),
+        quantidadeAtual: Number(saldoRemoto) + (Number(local?.pendingDelta) || 0),
+        pendenteSync: Number(local?.pendingDelta) !== 0
     };
 }
 
@@ -4813,7 +4821,7 @@ async function gravarSaldoAbsolutoServidorEpiCampo(catalogoId, saldo, quantidade
 }
 
 function erroIndicaRecursoEstoqueAusente(erro) {
-    return /aplicar_delta_estoque_epi|epi_estoque_claims|PGRST202|PGRST205|Could not find|schema cache|404/i.test(String(erro || ''));
+    return /PGRST202|PGRST205|Could not find the (function|table|relation)/i.test(String(erro || ''));
 }
 
 async function consultarClaimEstoqueCampo(claimId) {
@@ -4851,6 +4859,14 @@ async function aplicarDeltaServidorEpiCampo(catalogoId, delta, claimId, quantida
             throw new Error(rpc.error || 'Falha ao aplicar o delta de estoque no servidor.');
         }
     }
+    return { via: 'absoluto-pendente', saldo: Number(saldoAbsolutoFallback) };
+}
+
+async function gravarFallbackAbsolutoEstoqueCampo(catalogoId, local, saldoAbsolutoFallback, quantidadeMinima) {
+    if (local) {
+        local.envioAbsolutoSemClaim = true;
+        await saveToIndexedDB('epi_estoque', local, true);
+    }
     await gravarSaldoAbsolutoServidorEpiCampo(catalogoId, saldoAbsolutoFallback, quantidadeMinima);
     return { via: 'absoluto', saldo: Number(saldoAbsolutoFallback) };
 }
@@ -4869,9 +4885,35 @@ async function sincronizarEpiEstoqueCampo() {
             if (Number(local.pendingDeltaEmEnvio)) {
                 const remotoClaim = await lerSaldoServidorEpiCampo(catalogoId);
                 const saldoClaim = remotoClaim ? saldoBrutoEpiCampo({ quantidadeAtual: remotoClaim.quantidade_atual }) : 0;
-                const aplicadoServidor = await consultarClaimEstoqueCampo(local.claimIdDoEnvio);
+                const aplicadoServidor = local.envioAbsolutoSemClaim
+                    ? null
+                    : await consultarClaimEstoqueCampo(local.claimIdDoEnvio);
                 Object.assign(local, resolverClaimEstoqueCampo(local, saldoClaim, aplicadoServidor));
                 await saveToIndexedDB('epi_estoque', local, true);
+            }
+            if (Number(local.pendingDeltaEmEnvio) && local.claimIdDoEnvio) {
+                try {
+                    let reenvio = await aplicarDeltaServidorEpiCampo(
+                        catalogoId,
+                        Number(local.pendingDeltaEmEnvio) || 0,
+                        local.claimIdDoEnvio,
+                        local.quantidadeMinima,
+                        local.saldoPretendidoDoEnvio
+                    );
+                    if (reenvio.via === 'absoluto-pendente') {
+                        reenvio = await gravarFallbackAbsolutoEstoqueCampo(
+                            catalogoId,
+                            local,
+                            local.saldoPretendidoDoEnvio,
+                            local.quantidadeMinima
+                        );
+                    }
+                    local.ultimoSaldoEnviado = reenvio.saldo;
+                    Object.assign(local, limparClaimEstoqueCampo(local));
+                    await saveToIndexedDB('epi_estoque', local, true);
+                } catch (errReenvio) {
+                    throw errReenvio;
+                }
             }
             if (Number(local.pendingDeltaEmEnvio)) continue;
             const delta = Number(local?.pendingDelta) || 0;
@@ -4894,13 +4936,21 @@ async function sincronizarEpiEstoqueCampo() {
             local.pendenteSync = true;
             await saveToIndexedDB('epi_estoque', local, true);
             try {
-                const envio = await aplicarDeltaServidorEpiCampo(
+                let envio = await aplicarDeltaServidorEpiCampo(
                     catalogoId,
                     delta,
                     local.claimIdDoEnvio,
                     local.quantidadeMinima ?? remoto?.quantidade_minima,
                     novoSaldo
                 );
+                if (envio.via === 'absoluto-pendente') {
+                    envio = await gravarFallbackAbsolutoEstoqueCampo(
+                        catalogoId,
+                        local,
+                        novoSaldo,
+                        local.quantidadeMinima ?? remoto?.quantidade_minima
+                    );
+                }
                 local.ultimoSaldoEnviado = envio.saldo;
                 await saveToIndexedDB('epi_estoque', local, true);
             } catch (errEnvio) {
@@ -4908,7 +4958,8 @@ async function sincronizarEpiEstoqueCampo() {
             }
             const atual = await obterRegistroEstoqueEpiCampo(catalogoId);
             if (atual) {
-                atual.quantidadeAtual = (Number(local.ultimoSaldoEnviado) || novoSaldo) + (Number(atual.pendingDelta) || 0);
+                const saldoConfirmado = Number(local.ultimoSaldoEnviado);
+                atual.quantidadeAtual = (Number.isFinite(saldoConfirmado) ? saldoConfirmado : novoSaldo) + (Number(atual.pendingDelta) || 0);
                 Object.assign(atual, limparClaimEstoqueCampo(atual));
                 atual.supabase_synced = !atual.pendenteSync;
                 await saveToIndexedDB('epi_estoque', atual, true);
@@ -4963,7 +5014,9 @@ async function aplicarDeltaEstoqueEpiCampo(catalogoId, delta, quantidadeMinima) 
         if (depoisSync && Number(depoisSync.pendingDeltaEmEnvio)) {
             const remotoClaim = await lerSaldoServidorEpiCampo(catalogoId);
             const saldoClaim = remotoClaim ? saldoBrutoEpiCampo({ quantidadeAtual: remotoClaim.quantidade_atual }) : 0;
-            const aplicadoServidor = await consultarClaimEstoqueCampo(depoisSync.claimIdDoEnvio);
+            const aplicadoServidor = depoisSync.envioAbsolutoSemClaim
+                ? null
+                : await consultarClaimEstoqueCampo(depoisSync.claimIdDoEnvio);
             depoisSync = resolverClaimEstoqueCampo(depoisSync, saldoClaim, aplicadoServidor);
             await saveToIndexedDB('epi_estoque', depoisSync, true);
         }
@@ -4975,7 +5028,25 @@ async function aplicarDeltaEstoqueEpiCampo(catalogoId, delta, quantidadeMinima) 
         const novoSaldo = saldoRemoto + Number(delta);
         if (novoSaldo < 0) throw new Error('O saldo de estoque não pode ficar negativo.');
         const claimId = gerarClaimIdEstoqueCampo();
-        const envio = await aplicarDeltaServidorEpiCampo(catalogoId, delta, claimId, minimo || remoto?.quantidade_minima, novoSaldo);
+        const claimLocal = {
+            id: catalogoId,
+            epiCatalogoId: catalogoId,
+            quantidadeAtual: saldoBrutoEpiCampo(depoisSync || atual),
+            quantidadeMinima: minimo || Number(remoto?.quantidade_minima) || 0,
+            pendingDelta: 0,
+            pendingDeltaEmEnvio: Number(delta),
+            saldoBaseDoEnvio: saldoRemoto,
+            saldoPretendidoDoEnvio: novoSaldo,
+            claimIdDoEnvio: claimId,
+            envioAbsolutoSemClaim: false,
+            pendenteSync: true,
+            supabase_synced: false
+        };
+        await saveToIndexedDB('epi_estoque', claimLocal, true);
+        let envio = await aplicarDeltaServidorEpiCampo(catalogoId, delta, claimId, minimo || remoto?.quantidade_minima, novoSaldo);
+        if (envio.via === 'absoluto-pendente') {
+            envio = await gravarFallbackAbsolutoEstoqueCampo(catalogoId, claimLocal, novoSaldo, minimo || remoto?.quantidade_minima);
+        }
         const registro = {
             id: catalogoId,
             epiCatalogoId: catalogoId,

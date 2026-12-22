@@ -1645,6 +1645,41 @@ function limparBuscaEpiEstoque() {
 
 var epiItensSolicitacaoCompras = [];
 
+function descricaoItemSolicitacaoComprasEpi(item) {
+    return String(item?.cat?.descricao || item?.descricao || '').trim();
+}
+
+function tamanhoItemSolicitacaoComprasEpi(item) {
+    const cat = item?.cat || {};
+    if (cat.tamanho) return String(cat.tamanho).trim();
+    const desc = descricaoItemSolicitacaoComprasEpi(item);
+    const m = desc.match(/TAMANHO:\s*([^\s\-]+)/i);
+    return m ? m[1] : '';
+}
+
+function compararItensSolicitacaoComprasEpi(a, b) {
+    const opcoes = { sensitivity: 'base', numeric: true };
+    const porDescricao = descricaoItemSolicitacaoComprasEpi(a)
+        .localeCompare(descricaoItemSolicitacaoComprasEpi(b), 'pt-BR', opcoes);
+    if (porDescricao) return porDescricao;
+    const porTamanho = tamanhoItemSolicitacaoComprasEpi(a)
+        .localeCompare(tamanhoItemSolicitacaoComprasEpi(b), 'pt-BR', opcoes);
+    if (porTamanho) return porTamanho;
+    const porCa = String(a?.cat?.ca || a?.ca || '')
+        .localeCompare(String(b?.cat?.ca || b?.ca || ''), 'pt-BR', opcoes);
+    if (porCa) return porCa;
+    return String(a?.catalogoId || a?.id || '')
+        .localeCompare(String(b?.catalogoId || b?.id || ''), 'pt-BR', opcoes);
+}
+
+function ordenarItensSolicitacaoComprasEpi(lista) {
+    return (Array.isArray(lista) ? lista : []).slice().sort(compararItensSolicitacaoComprasEpi);
+}
+
+function aplicarOrdemAlfabeticaSolicitacaoComprasEpi() {
+    epiItensSolicitacaoCompras = ordenarItensSolicitacaoComprasEpi(epiItensSolicitacaoCompras);
+}
+
 function toggleFormAdicionarItemCompras() {
     const p = document.getElementById('formAdicionarItemComprasPanel');
     if (!p) return;
@@ -1679,9 +1714,10 @@ function confirmarAdicionarItemCompras() {
         const m = calcularMetricasEpi(id);
         m.sugestaoQtd = qtd;
         m.valorSugestao = qtd * m.custoUnit;
-        epiItensSolicitacaoCompras.unshift(m);
+        epiItensSolicitacaoCompras.push(m);
     }
 
+    aplicarOrdemAlfabeticaSolicitacaoComprasEpi();
     toggleFormAdicionarItemCompras();
     renderEpiTabelaItensCompras();
 }
@@ -1746,8 +1782,7 @@ function abrirEpiSugestaoComprasModal() {
         }
     });
 
-    // Ordena priorizando menor cobertura (mais urgente primeiro)
-    epiItensSolicitacaoCompras.sort((a, b) => (a.coberturaDias - b.coberturaDias) || (b.valorSugestao - a.valorSugestao));
+    aplicarOrdemAlfabeticaSolicitacaoComprasEpi();
 
     renderEpiTabelaItensCompras();
     modal.style.display = 'block';
@@ -1757,6 +1792,8 @@ function abrirEpiSugestaoComprasModal() {
 function renderEpiTabelaItensCompras() {
     const container = document.getElementById('epiSugestaoComprasList');
     if (!container) return;
+
+    aplicarOrdemAlfabeticaSolicitacaoComprasEpi();
 
     if (epiItensSolicitacaoCompras.length === 0) {
         container.innerHTML = `
@@ -1920,6 +1957,7 @@ function imprimirSugestaoComprasEpi() {
 
     const incluirValores = !!document.getElementById('chkImprimirValoresCompras')?.checked;
     const dataHoje = formatSimpleDate(toISODateLocal(new Date()));
+    aplicarOrdemAlfabeticaSolicitacaoComprasEpi();
     const itensEpi = epiItensSolicitacaoCompras.filter(m => classificarCategoriaCompraEpi(m.cat) !== 'FARDAMENTO');
     const itensFardamento = epiItensSolicitacaoCompras.filter(m => classificarCategoriaCompraEpi(m.cat) === 'FARDAMENTO');
     const folhas = [];
@@ -1960,6 +1998,7 @@ async function gerarRequisicoesSeparadasDoEstoque() {
         alert('A lista de compras está vazia.');
         return;
     }
+    aplicarOrdemAlfabeticaSolicitacaoComprasEpi();
     const itensEpi = epiItensSolicitacaoCompras.filter(m => classificarCategoriaCompraEpi(m.cat) !== 'FARDAMENTO');
     const itensFardamento = epiItensSolicitacaoCompras.filter(m => classificarCategoriaCompraEpi(m.cat) === 'FARDAMENTO');
     if (!confirm(`Serão geradas requisições separadas:\n- Pedido de EPI: ${itensEpi.length} item(ns)\n- Pedido de Fardamento: ${itensFardamento.length} item(ns)\n\nFardamento de eletricista (RF/NR-10) entra no pedido de EPI. Confirma?`)) return;

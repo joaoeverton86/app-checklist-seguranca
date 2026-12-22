@@ -84,9 +84,17 @@ BEGIN
     END IF;
 END $$;
 
--- 5. Marca entregas que efetivamente baixaram estoque (legado permanece false)
+-- 5. Marca entregas que efetivamente baixaram estoque.
+--    Entregas antigas do painel (id EPI_*) baixavam saldo quando havia linha de estoque.
+--    Entregas de campo anteriores a esta correção não baixavam e permanecem false.
 ALTER TABLE public.epi_entregas
     ADD COLUMN IF NOT EXISTS estoque_baixado BOOLEAN NOT NULL DEFAULT FALSE;
+
+UPDATE public.epi_entregas
+SET estoque_baixado = TRUE
+WHERE estoque_baixado IS DISTINCT FROM TRUE
+  AND COALESCE(origem, 'APP') <> 'IMPORT_HISTORICO'
+  AND id LIKE 'EPI_%';
 
 -- 6. Tipo do pedido nas requisições (as 56 existentes continuam válidas com NULL)
 ALTER TABLE public.compras_requisicoes

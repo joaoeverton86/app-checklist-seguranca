@@ -6,6 +6,7 @@ Recorte inicial das mudanças integradas à branch principal. As datas são de i
 
 | Versão | Data | Entrega |
 | --- | --- | --- |
+| v303.54 | 22/12/2026 | Segunda revisão: estorno legado do painel, marca de baixa visível em outro aparelho, sincronização de estoque do campo sem reaplicar delta e rollback capaz de restaurar saldo negativo legado. |
 | v303.53 | 22/12/2026 | Ajuste após revisão: estorno só para entrega que baixou estoque, rollback se a gravação ou a exclusão falhar, e baixa relativa no app de campo para não sobrescrever saldo mais novo. |
 | v303.52 | 22/12/2026 | Estoque de EPI deixa de aceitar saldo negativo na entrega, na correção e na exclusão (com estorno). Pedidos de compra separam EPI e Fardamento; fardamento de eletricista RF/NR-10 conta como EPI. Migration de estoque e classificação fica no repositório, sem aplicação em produção. |
 | v303.51 | 22/12/2026 | Recuperação, sobre a `main` com o filtro de Treinamentos, das entregas removidas pelo force-push de 20/12/2026: correções do LTCAT ([#62](https://github.com/joaoeverton86/app-checklist-seguranca/pull/62)) e lista mestra de Documentos em tabela, filtros e modal ([#64](https://github.com/joaoeverton86/app-checklist-seguranca/pull/64)). O filtro `planejado/todos` do lote do cronograma permanece. |

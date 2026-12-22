@@ -26,7 +26,7 @@ function extrairFuncoes(codigo, nomes) {
         }
         throw new Error('não fechou função ' + nome);
     });
-    vm.runInContext(trechos.join('\n'), ctx);
+    vm.runInContext("var MARCA_ESTOQUE_BAIXADO = '[estoque_baixado]';\n" + trechos.join('\n'), ctx);
     return ctx;
 }
 
@@ -37,6 +37,8 @@ const helpers = extrairFuncoes(modulo, [
     'normalizarSaldoEstoqueEpi',
     'validarEntregaContraEstoque',
     'idsEntregasComEstoqueBaixado',
+    'observacoesSemMarcaEstoque',
+    'observacoesComMarcaEstoque',
     'entregaDeveMovimentarEstoque',
     'calcularEstornoExclusaoEntrega',
     'classificarCategoriaCompraEpi',
@@ -84,9 +86,16 @@ test('estorna quantidade ao excluir entrega operacional e preserva histórico im
     assert.equal(operacional.novoSaldo, 6);
     assert.equal(operacional.quantidadeEstornada, 2);
 
-    const antigaSemBaixa = helpers.calcularEstornoExclusaoEntrega({ quantidade: 2, origem: 'APP' }, 4);
-    assert.equal(antigaSemBaixa.movimenta, false);
-    assert.equal(antigaSemBaixa.novoSaldo, 4);
+    const antigaCampo = helpers.calcularEstornoExclusaoEntrega({ id: '1710000000000', quantidade: 2, origem: 'APP' }, 4);
+    assert.equal(antigaCampo.movimenta, false);
+    assert.equal(antigaCampo.novoSaldo, 4);
+
+    const antigaPainel = helpers.calcularEstornoExclusaoEntrega({ id: 'EPI_1710000000000', quantidade: 2, origem: 'APP' }, 4);
+    assert.equal(antigaPainel.movimenta, true);
+    assert.equal(antigaPainel.novoSaldo, 6);
+
+    const marcada = helpers.calcularEstornoExclusaoEntrega({ id: '9', quantidade: 1, origem: 'APP', observacoes: 'troca [estoque_baixado]' }, 4);
+    assert.equal(marcada.movimenta, true);
 
     const historico = helpers.calcularEstornoExclusaoEntrega({ quantidade: 1, origem: 'IMPORT_HISTORICO', estoque_baixado: true }, 4);
     assert.equal(historico.movimenta, false);
@@ -193,6 +202,9 @@ test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => 
     assert.match(modulo, /estoque_baixado/);
     assert.match(modulo, /resolution=ignore-duplicates/);
     assert.match(migration, /estoque_baixado/);
+    assert.match(migration, /id LIKE 'EPI_%'/);
+    assert.match(appCampo, /pendingDeltaEmEnvio/);
+    assert.match(modulo, /restauracao: true/);
     assert.match(html, /epiCatForm_categoriaCompra/);
     assert.match(html, /compraForm_tipoPedido/);
     assert.match(migration, /CHECK \(quantidade_atual >= 0\)/);

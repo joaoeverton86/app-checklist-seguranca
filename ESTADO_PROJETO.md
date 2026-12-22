@@ -4,6 +4,15 @@
 
 ## Última entrega em revisão em 22/12/2026
 
+**Painel v303.56** · sugestão de compras de EPI em ordem alfabética
+
+- A lista **Requisição / Sugestão de Compras (Ponto de Pedido)** passa a ordenar os itens pela descrição técnica, em português, sem diferenciar maiúsculas/minúsculas nem acentos, com ordem natural de números e tamanhos. Empate usa tamanho, CA e ID.
+- A mesma ordem vale ao adicionar item manual, na impressão dos pedidos separados e na geração das RMs separadas. Continuam as regras de EPI × Fardamento, fardamento de eletricista como EPI, quantidades, cobertura, custo e saldo não negativo.
+- Cache-busters desta entrega: `dashboard.js?v=303.56`, `modules/epi_estoque.js?v=303.12`.
+- Testes isolados cobrem a ordenação e a preservação da separação EPI/Fardamento. Isso não equivale a sessão autenticada em produção.
+
+## Entrega anterior em revisão em 22/12/2026
+
 **Painel v303.55** · estoque de EPI sem saldo negativo e pedidos de compra separados entre EPI e Fardamento
 
 - Entrega no painel bloqueia quantidade maior que o saldo, saldo zero ou item sem linha em `epi_estoque`, com mensagem do saldo disponível. Exclusão de entrega operacional estorna o saldo. Correção direta de estoque recusa valor negativo. A tela e os relatórios passam a exibir saldo nunca abaixo de zero.

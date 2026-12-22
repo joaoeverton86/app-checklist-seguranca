@@ -45,7 +45,12 @@ const helpers = extrairFuncoes(modulo, [
     'classificarItemPedidoCompra',
     'separarItensPedidoPorCategoria',
     'validarPedidoSemMisturaEpiFardamento',
-    'identificarTipoPedidoCompra'
+    'identificarTipoPedidoCompra',
+    'descricaoItemSolicitacaoComprasEpi',
+    'tamanhoItemSolicitacaoComprasEpi',
+    'compararItensSolicitacaoComprasEpi',
+    'ordenarItensSolicitacaoComprasEpi',
+    'aplicarOrdemAlfabeticaSolicitacaoComprasEpi'
 ]);
 
 const campo = extrairFuncoes(appCampo, [
@@ -315,4 +320,67 @@ test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => 
     assert.match(migration, /ON CONFLICT \(epi_catalogo_id\) DO NOTHING/);
     assert.match(migration, /categoria_compra/);
     assert.match(migration, /tipo_pedido/);
+});
+
+test('ordena a sugestão de compras em pt-BR, ignorando acento, caixa e com número natural', () => {
+    const itens = [
+        { catalogoId: '1', cat: { descricao: 'LUVA DE VAQUETA - CANO CURTO - VALCAN - TAMANHO: G - CA: 16475', tamanho: 'G', ca: '16475' } },
+        { catalogoId: '2', cat: { descricao: 'BOTA - FUJIWARA - TAMANHO: 42 - CA: 42330', tamanho: '42', ca: '42330' } },
+        { catalogoId: '3', cat: { descricao: 'ÓCULOS (ESCURO) - FÊNIX - TAMANHO: ÚNICO - CA: 9722', tamanho: 'ÚNICO', ca: '9722' } },
+        { catalogoId: '4', cat: { descricao: 'LUVA DE VAQUETA - CABRITOS - TAMANHO:9 - CA:41166', tamanho: '9', ca: '41166' } },
+        { catalogoId: '5', cat: { descricao: 'AVENTAL - VALCAN - TAMANHO: G - CA: 47851', tamanho: 'G', ca: '47851' } },
+        { catalogoId: '6', cat: { descricao: 'CALÇA (OPERACIONAL) - AM FARDAMENTO - TAMANHO: G', tamanho: 'G' } },
+        { catalogoId: '7', cat: { descricao: 'BOTA - ELETRICISTA - BRACOL - TAMANHO: 42 - CA: 39104', tamanho: '42', ca: '39104' } },
+        { catalogoId: '8', cat: { descricao: 'bota - fujiwara - tamanho: 9 - ca: 42330', tamanho: '9', ca: '42330' } },
+        { catalogoId: '9', descricao: 'oculos incolor - fenix - tamanho: unico' }
+    ];
+
+    const ordenados = helpers.ordenarItensSolicitacaoComprasEpi(itens);
+    assert.deepEqual([...ordenados.map(i => i.catalogoId)], ['5', '7', '8', '2', '6', '4', '1', '3', '9']);
+
+    const soTamanho = helpers.ordenarItensSolicitacaoComprasEpi([
+        { catalogoId: '42', cat: { descricao: 'BOTA PVC', tamanho: '42', ca: '100' } },
+        { catalogoId: '9', cat: { descricao: 'BOTA PVC', tamanho: '9', ca: '100' } },
+        { catalogoId: '10', cat: { descricao: 'BOTA PVC', tamanho: '10', ca: '100' } }
+    ]);
+    assert.deepEqual([...soTamanho.map(i => i.catalogoId)], ['9', '10', '42']);
+
+    const empate = helpers.ordenarItensSolicitacaoComprasEpi([
+        { catalogoId: 'b', cat: { descricao: 'CAPACETE MSA', tamanho: 'U', ca: '200' } },
+        { catalogoId: 'a', cat: { descricao: 'CAPACETE MSA', tamanho: 'U', ca: '100' } },
+        { catalogoId: 'c', cat: { descricao: 'CAPACETE MSA', tamanho: 'U', ca: '100' } }
+    ]);
+    assert.deepEqual([...empate.map(i => i.catalogoId)], ['a', 'c', 'b']);
+});
+
+test('mantém a ordem alfabética ao separar EPI e Fardamento e nos fluxos da solicitação', () => {
+    helpers.epiItensSolicitacaoCompras = [
+        { catalogoId: 'f2', cat: { descricao: 'CALÇA (OPERACIONAL) - AM FARDAMENTO - TAMANHO: G' } },
+        { catalogoId: 'e2', cat: { descricao: 'LUVA DE VAQUETA - CABRITOS - TAMANHO:9 - CA:41166' } },
+        { catalogoId: 'f1', cat: { descricao: 'CAMISA (OPERACIONAL) - MALHA & CIA - TAMANHO: G' } },
+        { catalogoId: 'e1', cat: { descricao: 'BOTA - ELETRICISTA - BRACOL - TAMANHO: 42 - CA: 39104' } },
+        { catalogoId: 'e3', cat: { descricao: 'CAMISA - RF - (ANTI-CHAMAS) - SUPER FARDAS - TAMANHO: G - CA: 51996' } }
+    ];
+    helpers.aplicarOrdemAlfabeticaSolicitacaoComprasEpi();
+    assert.deepEqual(
+        [...helpers.epiItensSolicitacaoCompras.map(i => i.catalogoId)],
+        ['e1', 'f2', 'e3', 'f1', 'e2']
+    );
+
+    const itensEpi = helpers.epiItensSolicitacaoCompras.filter(m => helpers.classificarCategoriaCompraEpi(m.cat) !== 'FARDAMENTO');
+    const itensFardamento = helpers.epiItensSolicitacaoCompras.filter(m => helpers.classificarCategoriaCompraEpi(m.cat) === 'FARDAMENTO');
+    assert.deepEqual([...itensEpi.map(i => i.catalogoId)], ['e1', 'e3', 'e2']);
+    assert.deepEqual([...itensFardamento.map(i => i.catalogoId)], ['f2', 'f1']);
+
+    const separado = helpers.separarItensPedidoPorCategoria(helpers.epiItensSolicitacaoCompras.map(i => i.cat));
+    assert.deepEqual([...separado.epi.map(i => i.descricao)], [...itensEpi.map(i => i.cat.descricao)]);
+    assert.deepEqual([...separado.fardamento.map(i => i.descricao)], [...itensFardamento.map(i => i.cat.descricao)]);
+
+    assert.match(modulo, /function abrirEpiSugestaoComprasModal\(\) \{[\s\S]*aplicarOrdemAlfabeticaSolicitacaoComprasEpi\(\);/);
+    assert.match(modulo, /function confirmarAdicionarItemCompras\(\) \{[\s\S]*epiItensSolicitacaoCompras\.push\(m\);[\s\S]*aplicarOrdemAlfabeticaSolicitacaoComprasEpi\(\);/);
+    assert.match(modulo, /function renderEpiTabelaItensCompras\(\) \{[\s\S]*aplicarOrdemAlfabeticaSolicitacaoComprasEpi\(\);/);
+    assert.match(modulo, /function imprimirSugestaoComprasEpi\(\) \{[\s\S]*aplicarOrdemAlfabeticaSolicitacaoComprasEpi\(\);/);
+    assert.match(modulo, /async function gerarRequisicoesSeparadasDoEstoque\(\) \{[\s\S]*aplicarOrdemAlfabeticaSolicitacaoComprasEpi\(\);/);
+    assert.doesNotMatch(modulo, /coberturaDias - b\.coberturaDias/);
+    assert.doesNotMatch(modulo, /epiItensSolicitacaoCompras\.unshift\(m\)/);
 });

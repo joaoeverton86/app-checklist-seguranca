@@ -7,7 +7,7 @@ assert(start>=0&&end>start);
 (async()=>{
  const elements={dbLoginExternoEmail:{value:'visualizador@example.test'},dbLoginExternoSenha:{value:'senha-ficticia'},dbLoginExternoError:{style:{}},dbLoginExternoBtn:{}};
  let saved,initialized=false;
- const context=vm.createContext({document:{getElementById:id=>elements[id]},sbAuth:{auth:{signInWithPassword:async()=>({data:{user:{id:'auth-uid-ficticio',email:'verificado@example.test'}}}),signOut:async()=>{}}},supabaseFetch:async()=>[{auth_user_id:'auth-uid-ficticio',nome:'Pessoa Ficticia',email:'cadastro-antigo@example.test',ativo:true,perfil_id:'leitor',painel_perfis:{ativo:true,nome:'Leitor',ver_todos:false,modulos:['gestao_de_condutores'],modulos_edicao:[]}}],localStorage:{setItem:(key,value)=>{assert.equal(key,'active_session');saved=JSON.parse(value);}},init:()=>{initialized=true;},console});
+ const context=vm.createContext({document:{getElementById:id=>elements[id]},sbAuth:{auth:{signInWithPassword:async()=>({data:{user:{id:'auth-uid-ficticio',email:'verificado@example.test'}}}),signOut:async()=>{}}},supabaseFetch:async()=>[{auth_user_id:'auth-uid-ficticio',nome:'Pessoa Ficticia',email:'cadastro-antigo@example.test',ativo:true,perfil_id:'leitor',painel_perfis:{ativo:true,nome:'Leitor',ver_todos:false,modulos:['gestao_de_condutores'],modulos_edicao:[]}}],CHAVE_SESSAO_PAINEL:'dashboard_session',gravarSessaoDashboard:(session)=>{saved=session;},localStorage:{setItem:(key,value)=>{assert.equal(key,'dashboard_session');saved=JSON.parse(value);}},init:()=>{initialized=true;},console});
  vm.runInContext(code.slice(start,end),context);
  await context.realizarLoginPainelExterno();
  assert.equal(initialized,true);

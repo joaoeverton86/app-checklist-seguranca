@@ -4823,8 +4823,7 @@ async function salvarNovaSenhaColaborador() {
         return;
     }
 
-    const sessionStr = localStorage.getItem('active_session');
-    const session = sessionStr ? JSON.parse(sessionStr) : null;
+    const session = (typeof sessaoDashboardAtual === 'function') ? sessaoDashboardAtual() : null;
     const adminMatricula = (session && session.matricula) || '76';
 
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Salvando...'; }
@@ -4953,8 +4952,7 @@ async function salvarEdicaoColaborador() {
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
 
         if (nivelMudou) {
-            const sessionStr = localStorage.getItem('active_session');
-            const session = sessionStr ? JSON.parse(sessionStr) : null;
+            const session = (typeof sessaoDashboardAtual === 'function') ? sessaoDashboardAtual() : null;
             const adminMatricula = (session && session.matricula) || '76';
 
             const rpcRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verificar_login`, {

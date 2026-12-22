@@ -31,14 +31,16 @@
         window.__homologacao.consoleErros.push(args.map(v => v?.message || String(v)).join(' '));
         consoleOriginal(...args);
     };
-    localStorage.setItem('active_session', JSON.stringify({ matricula: 'TESTE', nome: 'Homologação local simulada', role: 'Admin', ver_todos: true, modulos_edicao: null, loginTime: Date.now() }));
+    localStorage.setItem('dashboard_session', JSON.stringify({ matricula: 'FIX001', nome: 'Homologação local simulada', role: 'Admin', ver_todos: true, modulos_edicao: null, loginTime: Date.now() }));
     window.addEventListener('error', e => window.__homologacao.erros.push(e.message));
     window.addEventListener('unhandledrejection', e => window.__homologacao.erros.push(String(e.reason?.message || e.reason)));
     window.supabase = { createClient: () => ({ auth: {
         getSession: async () => ({ data: { session: { user: usuario, access_token: 'fixture-token' } }, error: null }),
         getUser: async () => ({ data: { user: usuario }, error: null }),
         onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-        signOut: async () => ({ error: null })
+        signOut: async () => ({ error: null }),
+        resetPasswordForEmail: async () => ({ data: {}, error: null }),
+        updateUser: async () => ({ data: { user: usuario }, error: null })
     } }) };
     window.Chart = class {
         constructor(ctx, config) { this.data = config?.data || {}; this.options = config?.options || {}; }

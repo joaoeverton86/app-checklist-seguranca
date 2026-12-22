@@ -1666,7 +1666,7 @@
         }
         window.addEventListener('storage', function (ev) {
             if (!ev) return;
-            if (ev.key === 'active_session') {
+            if (ev.key === 'dashboard_session' || ev.key === 'active_session') {
                 void aposTrocaUsuario();
                 return;
             }

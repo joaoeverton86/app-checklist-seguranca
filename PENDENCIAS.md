@@ -23,7 +23,15 @@
 | Item | Situação na consulta | Próxima decisão |
 | --- | --- | --- |
 | [PR #55](https://github.com/joaoeverton86/app-checklist-seguranca/pull/55) | Aberto, ambiente Docker e SSH do Orca | Avaliar separadamente a necessidade e os acessos antes da integração. |
-| [PR #1](https://github.com/joaoeverton86/app-checklist-seguranca/pull/1) | Rascunho de autenticação do painel | Comparar com o fluxo atual e decidir se ainda se aplica. |
+| [PR #1](https://github.com/joaoeverton86/app-checklist-seguranca/pull/1) | Rascunho antigo com gate `app_metadata` | Obsoleto frente ao login atual. A Fase A segue em convivência curta no painel, com `painel_usuarios`/`painel_perfis`. Encerrar o rascunho depois da revisão desta entrega. |
+
+## Fase A · autenticação do painel · aberta em 22/12/2026
+
+**Evidência disponível.** A v303.57 isola a sessão do painel, remove o atalho `TESTE`, deixa de salvar senha e oferece recuperação Auth. O login por matrícula permanece como ponte. Natan e Amanda ainda precisam definir senha Auth. O e-mail da conta de Saúde segue não confirmado no Auth. SMTP e URLs de redirect do Auth não foram conferidos nesta etapa.
+
+**Como concluir.** Revisar o PR, homologar login por matrícula, login por e-mail, recuperação e o aviso de sessão Auth pendente. Confirmar no painel do Auth as URLs de retorno do `/dashboard/` e o envio de e-mail. Só então planejar o corte do login legado. RLS permanece para as Fases B e C.
+
+**Registro de conclusão.** Anotar versão, resultado da homologação e se o e-mail de recuperação chegou, sem senhas nem dados pessoais.
 
 Reconsultar o GitHub antes de agir. Esses PRs não fazem parte da entrega documental. A falha de simulação dos extintores foi resolvida no [PR #56](CHANGELOG.md).
 

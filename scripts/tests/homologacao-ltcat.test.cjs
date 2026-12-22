@@ -39,7 +39,7 @@ test('painel mantém ordem de scripts locais com SDK real, login Auth e navegaç
     assert.match(b.arquivo('/__homol/login.js'), /showDbPage\('ltcat'\)/);
     assert.match(b.html, /overflow-x:hidden/);
     assert.match(b.arquivo('/__homol/login.js'), /font-size:16px/);
-    assert.match(b.arquivo('/__homol/login.js'), /active_session/);
+    assert.match(b.arquivo('/__homol/login.js'), /dashboard_session/);
     assert.match(b.arquivo('/__homol/login.js'), /removeEventListener\('DOMContentLoaded',init\)/);
 });
 
@@ -76,7 +76,7 @@ function abrirAba(storage, auth) {
         showDbPage(p) { paginas.push(p); },
         sessaoDashboardAtual() {
             try {
-                const session = JSON.parse(storage.getItem('active_session') || 'null');
+                const session = JSON.parse(storage.getItem('dashboard_session') || 'null');
                 if (!session || !session.nome) return null;
                 return (session.matricula || session.tipo === 'painel_externo') ? session : null;
             } catch (e) { return null; }
@@ -143,7 +143,7 @@ test('banner de homologação reserva altura dinâmica e o login nunca começa s
     observador.cb();
     assert.equal(login.style.top, '120px');
 });
-test('login grava active_session; recarga e segunda aba permanecem no LTCAT; sair limpa as duas', async () => {
+test('login grava dashboard_session; recarga e segunda aba permanecem no LTCAT; sair limpa as duas', async () => {
     const storage = memoria();
     let entradas = 0;
     const auth = {
@@ -156,7 +156,7 @@ test('login grava active_session; recarga e segunda aba permanecem no LTCAT; sai
     assert.equal(aba1.login.style.display, 'flex');
     assert.equal(aba1.inits(), 0);
     await aba1.els.get('loginHomologacao').onsubmit({ preventDefault() {} });
-    const gravada = JSON.parse(storage.getItem('active_session'));
+    const gravada = JSON.parse(storage.getItem('dashboard_session'));
     assert.equal(gravada.tipo, 'painel_externo');
     assert.equal(gravada.modulos[0], 'ltcat');
     assert.equal(aba1.els.get('loginHomologacao').elements.password.value, '');
@@ -167,7 +167,7 @@ test('login grava active_session; recarga e segunda aba permanecem no LTCAT; sai
     assert.equal(recarga.inits(), 0);
     assert.equal(recarga.login.style.display, 'none');
     assert.ok(recarga.paginas.includes('ltcat'));
-    assert.ok(storage.getItem('active_session'), 'recarga mantém active_session gravada');
+    assert.ok(storage.getItem('dashboard_session'), 'recarga mantém dashboard_session gravada');
     // Se o núcleo chamar aplicarVisibilidadeLoginDashboard após o reload, o painel continua aberto.
     recarga.aplicarVisibilidade();
     assert.equal(recarga.login.style.display, 'none');
@@ -177,7 +177,7 @@ test('login grava active_session; recarga e segunda aba permanecem no LTCAT; sai
     assert.equal(segunda.login.style.display, 'none');
     assert.equal(entradas, 1);
     await aba1.els.get('sairHomologacao').onclick();
-    assert.equal(storage.getItem('active_session'), null);
+    assert.equal(storage.getItem('dashboard_session'), null);
     assert.equal(storage.getItem('sb-aopcnutzorzuyenzjbsk-auth-token'), null);
     assert.equal(aba1.login.style.display, 'flex');
     assert.equal(aba1.els.get('dashboardApp').style.display, 'none');
@@ -185,17 +185,17 @@ test('login grava active_session; recarga e segunda aba permanecem no LTCAT; sai
     aba1.aplicarVisibilidade();
     assert.equal(aba1.login.style.display, 'flex');
     assert.equal(aba1.els.get('dashboardApp').style.display, 'none');
-    segunda.disparar('storage', { key: 'active_session' });
+    segunda.disparar('storage', { key: 'dashboard_session' });
     assert.equal(segunda.login.style.display, 'flex');
     assert.equal(segunda.els.get('dashboardApp').style.display, 'none');
 });
-test('token expirado não reabre o painel e remove active_session obsoleta', () => {
+test('token expirado não reabre o painel e remove dashboard_session obsoleta', () => {
     const storage = memoria();
     storage.setItem('sb-aopcnutzorzuyenzjbsk-auth-token', JSON.stringify(sessaoAuth(1)));
-    storage.setItem('active_session', JSON.stringify({ nome: 'Sessão antiga', tipo: 'painel_externo' }));
+    storage.setItem('dashboard_session', JSON.stringify({ nome: 'Sessão antiga', tipo: 'painel_externo' }));
     const aba = abrirAba(storage, { onAuthStateChange() {}, async signOut() {} });
     aba.disparar('DOMContentLoaded');
-    assert.equal(storage.getItem('active_session'), null);
+    assert.equal(storage.getItem('dashboard_session'), null);
     assert.equal(aba.login.style.display, 'flex');
     assert.equal(aba.paginas.length, 0);
 });

@@ -4,6 +4,17 @@
 
 ## Última entrega em revisão em 22/12/2026
 
+**Painel v303.57** · Fase A de autenticação do painel em convivência curta
+
+- O painel passa a gravar a sessão visual em `dashboard_session`, separada de `active_session` do app de campo. Login no celular no mesmo navegador não abre mais o painel.
+- O atalho `TESTE` foi removido. A opção de lembrar login guarda só matrícula ou e-mail e apaga senha antiga salva no navegador.
+- O login legado por matrícula continua como ponte temporária. Se a sessão do Supabase Auth não for confirmada, o painel mostra aviso e oferece definir ou recuperar a senha Auth.
+- O painel ganhou envio de link `resetPasswordForEmail` e tela para definir a nova senha quando o link de recuperação volta ao `/dashboard/`.
+- App de campo, RLS, Edge Functions e contas de produção não foram alterados. Cache-busters: `dashboard.js?v=303.57`, `modules/ltcat.js?v=1.10`, `modules/epi_estoque.js?v=303.13`, `modules/bloco_anotacoes.js?v=2.1`.
+- Testes isolados cobrem remoção do atalho, limpeza de senha, isolamento da sessão e o fluxo de recuperação. Isso não equivale a login autenticado em produção nem a confirmação de SMTP/redirect do Auth.
+
+## Entrega anterior em revisão em 22/12/2026
+
 **Painel v303.56** · sugestão de compras de EPI em ordem alfabética
 
 - A lista **Requisição / Sugestão de Compras (Ponto de Pedido)** passa a ordenar os itens pela descrição técnica, em português, sem diferenciar maiúsculas/minúsculas nem acentos, com ordem natural de números e tamanhos. Empate usa tamanho, CA e ID.

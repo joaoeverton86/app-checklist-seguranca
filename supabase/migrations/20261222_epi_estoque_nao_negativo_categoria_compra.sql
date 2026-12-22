@@ -85,16 +85,13 @@ BEGIN
 END $$;
 
 -- 5. Marca entregas que efetivamente baixaram estoque.
---    Entregas antigas do painel (id EPI_*) baixavam saldo quando havia linha de estoque.
---    Entregas de campo anteriores a esta correção não baixavam e permanecem false.
+--    Entregas novas passam a gravar estoque_baixado = true e a marca [estoque_baixado].
+--    Entregas antigas do painel (id EPI_*) só baixavam saldo quando já existia linha
+--    em epi_estoque; não há como reconstruir isso com segurança, então o histórico
+--    permanece false para não estornar quantidade que nunca saiu do estoque.
+--    Entregas de campo anteriores a esta correção também não baixavam e permanecem false.
 ALTER TABLE public.epi_entregas
     ADD COLUMN IF NOT EXISTS estoque_baixado BOOLEAN NOT NULL DEFAULT FALSE;
-
-UPDATE public.epi_entregas
-SET estoque_baixado = TRUE
-WHERE estoque_baixado IS DISTINCT FROM TRUE
-  AND COALESCE(origem, 'APP') <> 'IMPORT_HISTORICO'
-  AND id LIKE 'EPI_%';
 
 -- 6. Tipo do pedido nas requisições (as 56 existentes continuam válidas com NULL)
 ALTER TABLE public.compras_requisicoes

@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.54';
+var VERSAO_PAINEL = 'v303.55';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -35092,7 +35092,6 @@ function entregaDeveMovimentarEstoque(entrega) {
     if (entrega.estoque_baixado === true || entrega.estoqueBaixado === true) return true;
     if (String(entrega.observacoes || '').includes(MARCA_ESTOQUE_BAIXADO)) return true;
     if (entrega.id && idsEntregasComEstoqueBaixado().has(String(entrega.id))) return true;
-    if (String(entrega.id || '').startsWith('EPI_')) return true;
     return false;
 }
 

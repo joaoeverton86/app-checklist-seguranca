@@ -26,7 +26,7 @@ function extrairFuncoes(codigo, nomes) {
         }
         throw new Error('não fechou função ' + nome);
     });
-    vm.runInContext("var MARCA_ESTOQUE_BAIXADO = '[estoque_baixado]';\n" + trechos.join('\n'), ctx);
+    vm.runInContext("var MARCA_ESTOQUE_BAIXADO = '[estoque_baixado]';\nvar MARCA_ESTOQUE_BAIXADO_CAMPO = '[estoque_baixado]';\n" + trechos.join('\n'), ctx);
     return ctx;
 }
 
@@ -51,7 +51,10 @@ const helpers = extrairFuncoes(modulo, [
 const campo = extrairFuncoes(appCampo, [
     'saldoBrutoEpiCampo',
     'saldoDisponivelEpiCampo',
-    'validarEntregaContraEstoqueCampo'
+    'validarEntregaContraEstoqueCampo',
+    'entregaCampoDeveMovimentarEstoque',
+    'deltaPendenteEstoqueCampo',
+    'resolverClaimEstoqueCampo'
 ]);
 
 test('bloqueia entrega com saldo insuficiente, zero ou item sem linha de estoque', () => {
@@ -91,8 +94,12 @@ test('estorna quantidade ao excluir entrega operacional e preserva histórico im
     assert.equal(antigaCampo.novoSaldo, 4);
 
     const antigaPainel = helpers.calcularEstornoExclusaoEntrega({ id: 'EPI_1710000000000', quantidade: 2, origem: 'APP' }, 4);
-    assert.equal(antigaPainel.movimenta, true);
-    assert.equal(antigaPainel.novoSaldo, 6);
+    assert.equal(antigaPainel.movimenta, false);
+    assert.equal(antigaPainel.novoSaldo, 4);
+
+    const painelMarcado = helpers.calcularEstornoExclusaoEntrega({ id: 'EPI_1710000000001', quantidade: 2, origem: 'APP', estoque_baixado: true }, 4);
+    assert.equal(painelMarcado.movimenta, true);
+    assert.equal(painelMarcado.novoSaldo, 6);
 
     const marcada = helpers.calcularEstornoExclusaoEntrega({ id: '9', quantidade: 1, origem: 'APP', observacoes: 'troca [estoque_baixado]' }, 4);
     assert.equal(marcada.movimenta, true);
@@ -187,6 +194,31 @@ test('app de campo valida saldo antes de registrar entrega', () => {
     const ok = campo.validarEntregaContraEstoqueCampo(2, 5);
     assert.equal(ok.ok, true);
     assert.equal(campo.saldoDisponivelEpiCampo({ quantidadeAtual: -8 }), 0);
+    assert.equal(campo.entregaCampoDeveMovimentarEstoque({ id: 'EPI_1', origem: 'APP' }), false);
+    assert.equal(campo.entregaCampoDeveMovimentarEstoque({ id: 'EPI_1', origem: 'APP', estoque_baixado: true }), true);
+});
+
+test('recupera claim de estoque pelo saldo pretendido e preserva delta pendente', () => {
+    const claimAntesDoEnvio = campo.resolverClaimEstoqueCampo({
+        pendingDelta: 0,
+        pendingDeltaEmEnvio: -2,
+        saldoPretendidoDoEnvio: 8,
+        ultimoSaldoEnviado: 10
+    }, 10);
+    assert.equal(claimAntesDoEnvio.pendingDelta, -2);
+    assert.equal(claimAntesDoEnvio.pendingDeltaEmEnvio, 0);
+    assert.equal(claimAntesDoEnvio.pendenteSync, true);
+
+    const claimJaAplicado = campo.resolverClaimEstoqueCampo({
+        pendingDelta: 0,
+        pendingDeltaEmEnvio: -2,
+        saldoPretendidoDoEnvio: 8,
+        ultimoSaldoEnviado: 10
+    }, 8);
+    assert.equal(claimJaAplicado.pendingDelta, 0);
+    assert.equal(claimJaAplicado.pendingDeltaEmEnvio, 0);
+
+    assert.equal(campo.deltaPendenteEstoqueCampo({ pendingDelta: -3, pendingDeltaEmEnvio: -1 }), -4);
 });
 
 test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => {
@@ -202,8 +234,10 @@ test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => 
     assert.match(modulo, /estoque_baixado/);
     assert.match(modulo, /resolution=ignore-duplicates/);
     assert.match(migration, /estoque_baixado/);
-    assert.match(migration, /id LIKE 'EPI_%'/);
+    assert.doesNotMatch(migration, /id LIKE 'EPI_%'/);
     assert.match(appCampo, /pendingDeltaEmEnvio/);
+    assert.match(appCampo, /saldoPretendidoDoEnvio/);
+    assert.match(appCampo, /pendenteRestante/);
     assert.match(modulo, /restauracao: true/);
     assert.match(html, /epiCatForm_categoriaCompra/);
     assert.match(html, /compraForm_tipoPedido/);

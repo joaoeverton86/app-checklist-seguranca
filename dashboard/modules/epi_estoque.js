@@ -103,7 +103,6 @@ function entregaDeveMovimentarEstoque(entrega) {
     if (entrega.estoque_baixado === true || entrega.estoqueBaixado === true) return true;
     if (String(entrega.observacoes || '').includes(MARCA_ESTOQUE_BAIXADO)) return true;
     if (entrega.id && idsEntregasComEstoqueBaixado().has(String(entrega.id))) return true;
-    if (String(entrega.id || '').startsWith('EPI_')) return true;
     return false;
 }
 

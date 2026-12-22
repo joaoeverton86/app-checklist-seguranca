@@ -56,7 +56,8 @@ const campo = extrairFuncoes(appCampo, [
     'deltaPendenteEstoqueCampo',
     'limparClaimEstoqueCampo',
     'reabrirClaimEstoqueCampo',
-    'resolverClaimEstoqueCampo'
+    'resolverClaimEstoqueCampo',
+    'claimPendenteDaOperacaoCampo'
 ]);
 
 test('claim do servidor prevalece sobre o saldo remoto', () => {
@@ -255,6 +256,14 @@ test('recupera claim de estoque pelo saldo pretendido e preserva delta pendente'
     assert.equal(claimAmbiguo.pendenteSync, true);
 
     assert.equal(campo.deltaPendenteEstoqueCampo({ pendingDelta: -3, pendingDeltaEmEnvio: -1 }), -4);
+    assert.equal(campo.claimPendenteDaOperacaoCampo(
+        { claimIdDoEnvio: 'EPISTK_OLD' },
+        { claimIdDoEnvio: 'EPISTK_OLD', pendingDeltaEmEnvio: -1 }
+    ), false);
+    assert.equal(campo.claimPendenteDaOperacaoCampo(
+        { claimIdDoEnvio: 'EPISTK_OLD' },
+        { claimIdDoEnvio: 'EPISTK_NEW', pendingDeltaEmEnvio: -2 }
+    ), true);
 });
 
 test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => {
@@ -278,6 +287,8 @@ test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => 
     assert.match(appCampo, /PGRST202\|PGRST205/);
     assert.match(appCampo, /envioAbsolutoSemClaim: atual\?\.envioAbsolutoSemClaim === true/);
     assert.match(appCampo, /saldoReenvio/);
+    assert.match(appCampo, /compensarDeltaEstoqueEpiCampo/);
+    assert.match(appCampo, /claimPendenteDaOperacaoCampo/);
     assert.match(appCampo, /Number\.isFinite\(saldoConfirmado\)/);
     assert.match(migration, /aplicar_delta_estoque_epi/);
     assert.match(migration, /epi_estoque_claims/);

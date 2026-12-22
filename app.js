@@ -5123,6 +5123,29 @@ async function aplicarDeltaEstoqueEpiCampo(catalogoId, delta, quantidadeMinima) 
     return registro;
 }
 
+async function compensarDeltaEstoqueEpiCampo(catalogoId, delta, quantidadeMinima) {
+    const atual = await obterRegistroEstoqueEpiCampo(catalogoId);
+    if (atual && Number(atual.pendingDeltaEmEnvio)) {
+        const registro = {
+            ...atual,
+            quantidadeAtual: saldoBrutoEpiCampo(atual) + Number(delta),
+            pendingDelta: (Number(atual.pendingDelta) || 0) + Number(delta),
+            pendenteSync: true,
+            supabase_synced: false,
+            updatedAt: new Date().toISOString()
+        };
+        if (registro.quantidadeAtual < 0) throw new Error('O saldo de estoque não pode ficar negativo.');
+        await saveToIndexedDB('epi_estoque', registro, true);
+        return registro;
+    }
+    return aplicarDeltaEstoqueEpiCampo(catalogoId, delta, quantidadeMinima);
+}
+
+function claimPendenteDaOperacaoCampo(estoqueAntes, estoqueDepois) {
+    return !!(estoqueDepois && Number(estoqueDepois.pendingDeltaEmEnvio) && estoqueDepois.claimIdDoEnvio
+        && estoqueDepois.claimIdDoEnvio !== estoqueAntes?.claimIdDoEnvio);
+}
+
 // Mesmo raciocínio de sincronizarTreinamentosStatusIncremental/sincronizarEpiEntregasIncremental
 // (tabela grande e só cresce - 14k+ linhas). Diferente das outras duas, essa continua sendo
 // chamada de DENTRO de sincronizarComSupabase() (não separada num ciclo próprio), porque o
@@ -5537,11 +5560,12 @@ async function salvarEntregaEpi() {
         estoqueBaixado: true
     };
 
+    const estoqueAntesBaixa = await obterRegistroEstoqueEpiCampo(epiEntregaSelectedItem.id);
     try {
         await aplicarDeltaEstoqueEpiCampo(epiEntregaSelectedItem.id, -quantidade, estoqueAtual?.quantidadeMinima);
     } catch (errEstoque) {
         const estoqueAposFalha = await obterRegistroEstoqueEpiCampo(epiEntregaSelectedItem.id);
-        if (!(estoqueAposFalha && Number(estoqueAposFalha.pendingDeltaEmEnvio))) {
+        if (!claimPendenteDaOperacaoCampo(estoqueAntesBaixa, estoqueAposFalha)) {
             showToast('❌ Entrega não registrada: ' + (errEstoque.message || 'falha ao descontar o estoque.'));
             return;
         }
@@ -5549,7 +5573,7 @@ async function salvarEntregaEpi() {
     try {
         await saveToIndexedDB('epi_entregas', entrega);
     } catch (errEntrega) {
-        try { await aplicarDeltaEstoqueEpiCampo(epiEntregaSelectedItem.id, quantidade, estoqueAtual?.quantidadeMinima); } catch (_) { /* tenta devolver o saldo local */ }
+        try { await compensarDeltaEstoqueEpiCampo(epiEntregaSelectedItem.id, quantidade, estoqueAtual?.quantidadeMinima); } catch (_) { /* tenta devolver o saldo local */ }
         showToast('❌ Entrega não registrada: ' + (errEntrega.message || 'falha ao gravar a entrega.'));
         return;
     }
@@ -5569,11 +5593,12 @@ async function excluirEntregaEpi(id) {
     const deveEstornar = entregaCampoDeveMovimentarEstoque(entregaLocal) && entregaLocal?.epiCatalogoId;
     const qtdEstorno = Number(entregaLocal?.quantidade) || 1;
     if (deveEstornar) {
+        const estoqueAntesEstorno = await obterRegistroEstoqueEpiCampo(entregaLocal.epiCatalogoId);
         try {
             await aplicarDeltaEstoqueEpiCampo(entregaLocal.epiCatalogoId, qtdEstorno);
         } catch (errEstorno) {
             const estoqueAposFalha = await obterRegistroEstoqueEpiCampo(entregaLocal.epiCatalogoId);
-            if (!(estoqueAposFalha && Number(estoqueAposFalha.pendingDeltaEmEnvio))) {
+            if (!claimPendenteDaOperacaoCampo(estoqueAntesEstorno, estoqueAposFalha)) {
                 showToast('❌ Não foi possível estornar o estoque: ' + (errEstorno.message || 'erro desconhecido'));
                 return;
             }
@@ -5582,7 +5607,7 @@ async function excluirEntregaEpi(id) {
     if (isSupabaseConfigured()) {
         if (!navigator.onLine) {
             if (deveEstornar) {
-                try { await aplicarDeltaEstoqueEpiCampo(entregaLocal.epiCatalogoId, -qtdEstorno); } catch (_) { /* devolve o estorno local */ }
+                try { await compensarDeltaEstoqueEpiCampo(entregaLocal.epiCatalogoId, -qtdEstorno); } catch (_) { /* devolve o estorno local */ }
             }
             showToast('⚠️ Você está offline. Conecte-se à internet para excluir (evita que o item volte na próxima sincronização).');
             return;
@@ -5593,7 +5618,7 @@ async function excluirEntregaEpi(id) {
         });
         if (!delRes.success) {
             if (deveEstornar) {
-                try { await aplicarDeltaEstoqueEpiCampo(entregaLocal.epiCatalogoId, -qtdEstorno); } catch (_) { /* devolve o estorno se a exclusão falhar */ }
+                try { await compensarDeltaEstoqueEpiCampo(entregaLocal.epiCatalogoId, -qtdEstorno); } catch (_) { /* devolve o estorno se a exclusão falhar */ }
             }
             showToast('❌ Não foi possível excluir no servidor (' + (delRes.error || 'erro desconhecido') + ').');
             return;

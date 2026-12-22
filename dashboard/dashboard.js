@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.57';
+var VERSAO_PAINEL = 'v303.58';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -23,15 +23,41 @@ var SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSI
 // sessão). As chamadas de dados continuam nos helpers supabaseFetch/Upsert/Insert/Delete
 // abaixo, sem reescrever cada chamador - eles só passam a mandar o token de sessão real
 // (via authTokenDashboard()) em vez da anon key fixa, quando existir uma sessão Auth.
+function urlContemRecuperacaoSenhaAuth() {
+    try {
+        const href = String((typeof window !== 'undefined' && window.location && window.location.href) || '');
+        return /(?:^|[?#&])type=recovery(?:&|$)/.test(href);
+    } catch (_) {
+        return false;
+    }
+}
+
+// Captura o retorno do link antes do cliente Auth consumir o hash da URL.
+var recuperacaoSenhaAuthPainelPendente = urlContemRecuperacaoSenhaAuth();
+var recuperacaoSenhaAuthPainelAtiva = recuperacaoSenhaAuthPainelPendente;
+var observacaoAuthPainelIniciada = false;
+
 var sbAuth = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
+
+// Inscreve cedo: o evento PASSWORD_RECOVERY pode ocorrer antes do DOMContentLoaded.
+try {
+    sbAuth.auth.onAuthStateChange(function (evento) {
+        if (evento !== 'PASSWORD_RECOVERY') return;
+        recuperacaoSenhaAuthPainelAtiva = true;
+        recuperacaoSenhaAuthPainelPendente = true;
+        if (typeof aplicarPausaRecuperacaoSenhaAuth === 'function') aplicarPausaRecuperacaoSenhaAuth();
+    });
+    observacaoAuthPainelIniciada = true;
+} catch (_) { /* cliente Auth indisponível nesta carga */ }
 
 // Devolve o access_token da sessão Supabase Auth real, se existir, senão a anon key de
 // sempre (mesmo comportamento de hoje pras tabelas que ainda não têm RLS restrita). Não
 // falha nunca - qualquer erro ao consultar a sessão cai de volta pra anon key.
 async function authTokenDashboard() {
     try {
+        if (recuperacaoSenhaAuthPainelAtiva) return SUPABASE_KEY;
         const { data } = await sbAuth.auth.getSession();
         return data?.session?.access_token || SUPABASE_KEY;
     } catch (e) {
@@ -385,8 +411,6 @@ window.forcarAtualizacaoGeralDadosPainel = forcarAtualizacaoGeralDadosPainel;
 // ============================================
 
 var CHAVE_SESSAO_PAINEL = 'dashboard_session';
-var observacaoAuthPainelIniciada = false;
-var recuperacaoSenhaAuthPainelAtiva = false;
 
 function gravarSessaoDashboard(session) {
     localStorage.setItem(CHAVE_SESSAO_PAINEL, JSON.stringify(session));
@@ -775,6 +799,9 @@ async function realizarLoginDashboard() {
                                 gravarSessaoDashboard(atual);
                             }
                         } catch (_) { /* ignora erro de armazenamento */ }
+                        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
+                            atualizarAvisoConvivenciaAuthPainel();
+                        }
                     } else if (geracaoAuthPainel === minhaGeracao && !resAuth.ok && !resAuth.cancelada) {
                         ultimoErroSincronizacaoAuthPainel = resAuth.motivo || 'Sessão Auth não confirmada.';
                         try {
@@ -784,6 +811,9 @@ async function realizarLoginDashboard() {
                                 gravarSessaoDashboard(atual);
                             }
                         } catch (_) { /* ignora erro de armazenamento */ }
+                        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
+                            atualizarAvisoConvivenciaAuthPainel();
+                        }
                     }
                     return resAuth;
                 })
@@ -1246,10 +1276,21 @@ async function solicitarRecuperacaoSenhaAuthPainel() {
 
 function abrirModalDefinirSenhaAuth() {
     recuperacaoSenhaAuthPainelAtiva = true;
+    recuperacaoSenhaAuthPainelPendente = true;
     const modal = document.getElementById('modalDefinirSenhaAuth');
     const status = document.getElementById('definirSenhaAuthStatus');
     if (status) { status.style.display = 'none'; status.textContent = ''; }
     if (modal) modal.style.display = 'flex';
+}
+
+function aplicarPausaRecuperacaoSenhaAuth() {
+    recuperacaoSenhaAuthPainelAtiva = true;
+    recuperacaoSenhaAuthPainelPendente = true;
+    try { limparSessaoDashboard(); } catch (_) { /* storage indisponível */ }
+    try { if (typeof pararAutoRefresh === 'function') pararAutoRefresh(); } catch (_) { /* ainda não iniciado */ }
+    try { if (typeof limparSessoesApiAnexos === 'function') limparSessoesApiAnexos(); } catch (_) { /* anexos ainda não usados */ }
+    if (typeof aplicarVisibilidadeLoginDashboard === 'function') aplicarVisibilidadeLoginDashboard();
+    abrirModalDefinirSenhaAuth();
 }
 
 function fecharModalDefinirSenhaAuth() {
@@ -1276,6 +1317,7 @@ async function salvarNovaSenhaAuthPainel() {
         const { error } = await sbAuth.auth.updateUser({ password: senha });
         if (error) throw error;
         recuperacaoSenhaAuthPainelAtiva = false;
+        recuperacaoSenhaAuthPainelPendente = false;
         fecharModalDefinirSenhaAuth();
         try {
             if (typeof history !== 'undefined' && history.replaceState && window.location) {
@@ -1309,12 +1351,14 @@ async function salvarNovaSenhaAuthPainel() {
 }
 
 function iniciarObservacaoRecuperacaoAuthPainel() {
+    if (recuperacaoSenhaAuthPainelPendente || hashIndicaRecuperacaoSenhaAuth() || recuperacaoSenhaAuthPainelAtiva) {
+        aplicarPausaRecuperacaoSenhaAuth();
+    }
     if (observacaoAuthPainelIniciada) return;
     observacaoAuthPainelIniciada = true;
-    if (hashIndicaRecuperacaoSenhaAuth()) abrirModalDefinirSenhaAuth();
     try {
         sbAuth.auth.onAuthStateChange(function (evento) {
-            if (evento === 'PASSWORD_RECOVERY') abrirModalDefinirSenhaAuth();
+            if (evento === 'PASSWORD_RECOVERY') aplicarPausaRecuperacaoSenhaAuth();
         });
     } catch (_) { /* cliente Auth indisponível nesta carga */ }
 }
@@ -48975,6 +49019,12 @@ function init() {
     inicializarModoEscuro();
     limparSenhaSalvaLoginDashboard();
     iniciarObservacaoRecuperacaoAuthPainel();
+    // Link de recuperação: pausa o painel, esconde a sessão visual anterior e
+    // pede a nova senha Auth. Não carrega dados com a identidade recuperada.
+    if (recuperacaoSenhaAuthPainelAtiva) {
+        aplicarPausaRecuperacaoSenhaAuth();
+        return;
+    }
     // Sem sessão própria do painel, mostra só o login. A sessão do app de campo
     // (active_session) não abre mais o painel. init() é chamado de novo após o login.
     if (!sessaoDashboardAtual()) {

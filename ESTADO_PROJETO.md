@@ -4,6 +4,15 @@
 
 ## Última entrega em revisão em 22/12/2026
 
+**Painel v303.58** · correções da revisão da Fase A
+
+- O retorno do link de recuperação Auth é capturado antes do cliente consumir o hash, e o painel pausa a sessão visual anterior até a nova senha ser definida.
+- O aviso de convivência some quando a sincronização Auth termina depois do limite de 8 segundos.
+- O bloco de notas do painel só reage a `dashboard_session`. Login ou logout do app de campo em outra aba não descarta o editor.
+- Cache-busters: `dashboard.js?v=303.58`, `modules/bloco_anotacoes.js?v=2.2`. App de campo, RLS e produção continuam inalterados.
+
+## Entrega anterior em revisão em 22/12/2026
+
 **Painel v303.57** · Fase A de autenticação do painel em convivência curta
 
 - O painel passa a gravar a sessão visual em `dashboard_session`, separada de `active_session` do app de campo. Login no celular no mesmo navegador não abre mais o painel.

@@ -105,7 +105,7 @@ test('presença no topo, drawer, script e estilos do modo escuro', () => {
     const botao = html.indexOf('id="btnBlocoAnotacoesTopo"');
     const banner = html.indexOf('id="bannerPendenciasDia"');
     const drawer = html.indexOf('id="blocoAnotacoesDrawer"');
-    const script = html.indexOf('src="modules/bloco_anotacoes.js?v=2.1"');
+    const script = html.indexOf('src="modules/bloco_anotacoes.js?v=2.2"');
     const nucleo = html.indexOf('src="dashboard.js');
     assert.ok(topbar !== -1 && topbar < sininho && sininho < botao && botao < banner);
     assert.ok(drawer !== -1 && script > drawer && script > nucleo);

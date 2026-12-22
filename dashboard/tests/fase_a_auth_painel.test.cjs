@@ -104,6 +104,11 @@ test('recuperação Auth pede e-mail, chama resetPasswordForEmail e trata o reto
     assert.match(fonte, /resetPasswordForEmail/);
     assert.match(fonte, /PASSWORD_RECOVERY/);
     assert.match(fonte, /updateUser\(\{ password: senha \}\)/);
+    assert.match(fonte, /recuperacaoSenhaAuthPainelPendente = urlContemRecuperacaoSenhaAuth\(\)/);
+    assert.match(fonte, /sbAuth\.auth\.onAuthStateChange\(function \(evento\) \{\s*if \(evento !== 'PASSWORD_RECOVERY'\) return;/);
+    assert.match(fonte, /function aplicarPausaRecuperacaoSenhaAuth\(/);
+    assert.match(fonte, /if \(recuperacaoSenhaAuthPainelAtiva\) return SUPABASE_KEY;/);
+    assert.match(fonte, /atualizarAvisoConvivenciaAuthPainel\(\);/);
 
     const status = { style: {}, textContent: '' };
     const emailInput = { value: 'pessoa@example.test' };
@@ -171,6 +176,44 @@ test('recuperação Auth pede e-mail, chama resetPasswordForEmail e trata o reto
     await ctxSenha.salvarNovaSenhaAuthPainel();
     assert.equal(updates.length, 1);
     assert.equal(updates[0].password, 'abcdef');
+});
+
+test('retorno de recuperação pausa o painel e não reaproveita a sessão visual anterior', () => {
+    const storage = armazenamento({
+        dashboard_session: JSON.stringify({ matricula: '76', nome: 'Sessao Anterior', role: 'Admin' })
+    });
+    const modal = { style: { display: 'none' } };
+    const ctx = vm.createContext({
+        localStorage: storage,
+        CHAVE_SESSAO_PAINEL: 'dashboard_session',
+        recuperacaoSenhaAuthPainelAtiva: false,
+        recuperacaoSenhaAuthPainelPendente: false,
+        document: {
+            getElementById(id) {
+                if (id === 'modalDefinirSenhaAuth') return modal;
+                if (id === 'definirSenhaAuthStatus') return { style: {}, textContent: '' };
+                return null;
+            }
+        },
+        limparSessaoDashboard() { storage.removeItem('dashboard_session'); },
+        aplicarVisibilidadeLoginDashboard() {},
+        pararAutoRefresh() {},
+        limparSessoesApiAnexos() {}
+    });
+    vm.runInContext([
+        extrairFuncao('abrirModalDefinirSenhaAuth'),
+        extrairFuncao('aplicarPausaRecuperacaoSenhaAuth')
+    ].join('\n'), ctx);
+    ctx.aplicarPausaRecuperacaoSenhaAuth();
+    assert.equal(storage.getItem('dashboard_session'), null);
+    assert.equal(ctx.recuperacaoSenhaAuthPainelAtiva, true);
+    assert.equal(modal.style.display, 'flex');
+});
+
+test('bloco de notas do painel ignora troca de active_session do campo', () => {
+    const notas = fs.readFileSync(path.join(raiz, 'dashboard', 'modules', 'bloco_anotacoes.js'), 'utf8');
+    assert.match(notas, /window\.BlocoAnotacoesAmbiente \? 'active_session' : 'dashboard_session'/);
+    assert.doesNotMatch(notas, /ev\.key === 'dashboard_session' \|\| ev\.key === 'active_session'/);
 });
 
 test('app de campo continua usando active_session e verificar_login', () => {

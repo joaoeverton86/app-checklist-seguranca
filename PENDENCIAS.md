@@ -27,7 +27,7 @@
 
 ## Fase A · autenticação do painel · aberta em 22/12/2026
 
-**Evidência disponível.** A v303.57 isola a sessão do painel, remove o atalho `TESTE`, deixa de salvar senha e oferece recuperação Auth. O login por matrícula permanece como ponte. Natan e Amanda ainda precisam definir senha Auth. O e-mail da conta de Saúde segue não confirmado no Auth. SMTP e URLs de redirect do Auth não foram conferidos nesta etapa.
+**Evidência disponível.** A v303.58 isola a sessão do painel, remove o atalho `TESTE`, deixa de salvar senha e oferece recuperação Auth, com pausa do painel no retorno do link. O login por matrícula permanece como ponte. Natan e Amanda ainda precisam definir senha Auth. O e-mail da conta de Saúde segue não confirmado no Auth. SMTP e URLs de redirect do Auth não foram conferidos nesta etapa.
 
 **Como concluir.** Revisar o PR, homologar login por matrícula, login por e-mail, recuperação e o aviso de sessão Auth pendente. Confirmar no painel do Auth as URLs de retorno do `/dashboard/` e o envio de e-mail. Só então planejar o corte do login legado. RLS permanece para as Fases B e C.
 

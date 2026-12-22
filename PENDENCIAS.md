@@ -2,6 +2,14 @@
 
 [Estado](ESTADO_PROJETO.md) · [Propostas](ROADMAP.md) · [PRs abertos em tempo real](https://github.com/joaoeverton86/app-checklist-seguranca/pulls)
 
+## Estoque de EPI e pedidos separados · aberta em 22/12/2026
+
+**Evidência disponível.** A migration `20261222_epi_estoque_nao_negativo_categoria_compra.sql` está no repositório e ainda não foi aplicada em produção. O painel e o app de campo já classificam e travam pelo frontend, mesmo sem a coluna nova.
+
+**Como concluir.** Revisar a migration, aplicar só com autorização de João e conferir em sessão autenticada: entrega com saldo insuficiente, exclusão com estorno, filtro EPI/Fardamento no catálogo e geração de pedidos separados.
+
+**Registro de conclusão.** Anotar versão, se a migration foi aplicada e o resultado da conferência, sem dados pessoais.
+
 ## Validação da prova em uso · aberta em 17/12/2026
 
 **Evidência disponível.** O PDF local foi aprovado por João e a Vercel confirmou o deploy da v303.38. A rede do ambiente devolveu HTTP 403 na tentativa de acessar o painel publicado.

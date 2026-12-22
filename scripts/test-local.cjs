@@ -56,7 +56,8 @@ const testes = [
     'dashboard/tests/extintores_pendencias_mes.test.cjs',
     'dashboard/tests/acervo_drive_auth_sessao.test.cjs',
     'dashboard/tests/sw_api_sem_cache.test.cjs',
-    'dashboard/tests/documentos_lista_mestra.test.cjs'
+    'dashboard/tests/documentos_lista_mestra.test.cjs',
+    'dashboard/tests/epi_estoque_compras.test.cjs'
 ];
 if (process.argv.includes('--list')) {
     console.log(testes.join('\n'));

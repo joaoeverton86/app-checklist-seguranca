@@ -3016,12 +3016,56 @@ var comprasFilter = 'mes';
 var comprasFiltroAno = '';
 var comprasFiltroMes = '';
 var comprasStatusFiltro = '';
+var comprasTipoFiltro = '';
 var comprasItensForm = [];
 var comprasItemExpandidoId = null;
+
+function catalogoParaClassificacaoCompras() {
+    return (typeof allEpiCatalogo !== 'undefined' && Array.isArray(allEpiCatalogo)) ? allEpiCatalogo : [];
+}
+
+function tipoPedidoDaRequisicao(c) {
+    if (typeof identificarTipoPedidoCompra === 'function') return identificarTipoPedidoCompra(c, catalogoParaClassificacaoCompras());
+    return String(c?.tipo_pedido || 'GERAL').toUpperCase() || 'GERAL';
+}
+
+function setComprasTipoFiltro(tipo) {
+    comprasTipoFiltro = tipo || '';
+    ['Todos', 'Epi', 'Fardamento', 'Geral'].forEach(nome => {
+        const map = { Todos: '', Epi: 'EPI', Fardamento: 'FARDAMENTO', Geral: 'GERAL' };
+        document.getElementById('btnFiltroComprasTipo' + nome)?.classList.toggle('active', map[nome] === comprasTipoFiltro);
+    });
+    renderComprasHistoricoLista();
+}
+
+function atualizarAvisoMisturaCompraForm() {
+    const aviso = document.getElementById('compraForm_avisoMistura');
+    const tipoSel = document.getElementById('compraForm_tipoPedido');
+    if (!aviso) return;
+    const itens = (comprasItensForm || []).filter(i => (i.descricao || '').trim());
+    if (typeof validarPedidoSemMisturaEpiFardamento !== 'function') {
+        aviso.style.display = 'none';
+        return;
+    }
+    const validacao = validarPedidoSemMisturaEpiFardamento(itens, catalogoParaClassificacaoCompras());
+    if (!validacao.ok) {
+        aviso.style.display = 'block';
+        aviso.textContent = validacao.mensagem;
+        return;
+    }
+    aviso.style.display = 'none';
+    if (tipoSel && validacao.tipo) tipoSel.value = validacao.tipo;
+}
 
 async function loadComprasData() {
     try {
         allComprasRequisicoes = await supabaseFetch('compras_requisicoes', '?select=*');
+        if ((typeof allEpiCatalogo === 'undefined' || !allEpiCatalogo.length) && typeof supabaseFetch === 'function') {
+            try {
+                const catalogo = await supabaseFetch('epi_catalogo', '?select=*');
+                if (typeof allEpiCatalogo !== 'undefined') allEpiCatalogo = catalogo || [];
+            } catch (_) { /* catálogo opcional: a classificação segue pelo texto do item */ }
+        }
         renderComprasPanel();
         renderComprasHistoricoLista();
     } catch (err) {
@@ -3213,11 +3257,14 @@ function abrirFormNovaCompra() {
     document.getElementById('compraForm_setor').value = 'SMS';
     document.getElementById('compraForm_engResponsavel').value = 'JOÃO EVERTON DE SOUZA LIMEIRA';
     document.getElementById('compraForm_aplicacao').value = '';
+    const tipoNovo = document.getElementById('compraForm_tipoPedido');
+    if (tipoNovo) tipoNovo.value = 'GERAL';
     document.getElementById('compraFormTitle').textContent = '➕ Nova Requisição de Compra';
     document.getElementById('compraForm_btnImprimir').style.display = 'none';
     document.getElementById('compraFormStatus').textContent = '';
     comprasItensForm = [{ qtd: '', unid: 'UNID.', cor: '', tam: '', codigo: '', descricao: '', referencia: '', observacao: '' }];
     renderItensCompraForm();
+    atualizarAvisoMisturaCompraForm();
 }
 
 function editarRequisicaoCompra(id) {
@@ -3233,6 +3280,8 @@ function editarRequisicaoCompra(id) {
     document.getElementById('compraForm_setor').value = c.setor_solicitante || '';
     document.getElementById('compraForm_engResponsavel').value = c.eng_responsavel || '';
     document.getElementById('compraForm_aplicacao').value = c.aplicacao || '';
+    const tipoEdit = document.getElementById('compraForm_tipoPedido');
+    if (tipoEdit) tipoEdit.value = tipoPedidoDaRequisicao(c) === 'MISTO' ? 'GERAL' : tipoPedidoDaRequisicao(c);
     document.getElementById('compraFormTitle').textContent = `✏️ Editando RM ${escapeHTML(c.id)}`;
     document.getElementById('compraForm_btnImprimir').style.display = 'inline-block';
     document.getElementById('compraFormStatus').textContent = '';
@@ -3240,6 +3289,7 @@ function editarRequisicaoCompra(id) {
         ? c.itens.map(i => ({ ...i }))
         : [{ qtd: '', unid: 'UNID.', cor: '', tam: '', codigo: '', referencia: '', observacao: '', descricao: '' }];
     renderItensCompraForm();
+    atualizarAvisoMisturaCompraForm();
     document.getElementById('compraFormTitle').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
@@ -3249,12 +3299,12 @@ function renderItensCompraForm() {
     const campoEstilo = 'padding:6px; border:1px solid var(--border); border-radius:6px; font-size:11.5px; width:100%; box-sizing:border-box;';
     container.innerHTML = comprasItensForm.map((item, i) => `
         <div style="display:grid; grid-template-columns: 60px 70px 90px 70px 110px 1fr 130px 32px; gap:6px; margin-bottom:6px; align-items:center;">
-            <input type="number" min="0" placeholder="Qtd" value="${item.qtd ?? ''}" oninput="comprasItensForm[${i}].qtd=this.value" style="${campoEstilo}">
+            <input type="number" min="0" placeholder="Qtd" value="${item.qtd ?? ''}" oninput="comprasItensForm[${i}].qtd=this.value; atualizarAvisoMisturaCompraForm()" style="${campoEstilo}">
             <input type="text" placeholder="Unid." value="${escapeHTML(item.unid || '')}" oninput="comprasItensForm[${i}].unid=this.value" style="${campoEstilo}">
             <input type="text" placeholder="Cor" value="${escapeHTML(item.cor || '')}" oninput="comprasItensForm[${i}].cor=this.value" style="${campoEstilo}">
             <input type="text" placeholder="Tam." value="${escapeHTML(item.tam || '')}" oninput="comprasItensForm[${i}].tam=this.value" style="${campoEstilo}">
-            <input type="text" placeholder="Código" value="${escapeHTML(item.codigo || '')}" oninput="comprasItensForm[${i}].codigo=this.value" style="${campoEstilo}">
-            <input type="text" placeholder="Descrição do material" value="${escapeHTML(item.descricao || '')}" oninput="comprasItensForm[${i}].descricao=this.value" style="${campoEstilo}">
+            <input type="text" placeholder="Código" value="${escapeHTML(item.codigo || '')}" oninput="comprasItensForm[${i}].codigo=this.value; atualizarAvisoMisturaCompraForm()" style="${campoEstilo}">
+            <input type="text" placeholder="Descrição do material" value="${escapeHTML(item.descricao || '')}" oninput="comprasItensForm[${i}].descricao=this.value; atualizarAvisoMisturaCompraForm()" style="${campoEstilo}">
             <input type="text" placeholder="Observação" value="${escapeHTML(item.observacao || '')}" oninput="comprasItensForm[${i}].observacao=this.value" style="${campoEstilo}">
             <button onclick="removerItemCompraForm(${i})" title="Remover item" style="border:none; background:none; color:var(--danger); cursor:pointer; font-size:16px;">🗑️</button>
         </div>`).join('');
@@ -3263,12 +3313,14 @@ function renderItensCompraForm() {
 function adicionarItemCompraForm() {
     comprasItensForm.push({ qtd: '', unid: 'UNID.', cor: '', tam: '', codigo: '', descricao: '', referencia: '', observacao: '' });
     renderItensCompraForm();
+    atualizarAvisoMisturaCompraForm();
 }
 
 function removerItemCompraForm(i) {
     comprasItensForm.splice(i, 1);
     if (comprasItensForm.length === 0) comprasItensForm.push({ qtd: '', unid: 'UNID.', cor: '', tam: '', codigo: '', descricao: '', referencia: '', observacao: '' });
     renderItensCompraForm();
+    atualizarAvisoMisturaCompraForm();
 }
 
 async function salvarRequisicaoCompra() {
@@ -3288,7 +3340,20 @@ async function salvarRequisicaoCompra() {
     const itensValidos = comprasItensForm.filter(i => (i.descricao || '').trim());
     if (itensValidos.length === 0) { statusEl.textContent = '❌ Adicione ao menos um item com descrição.'; statusEl.style.color = 'var(--danger)'; return; }
 
+    if (typeof validarPedidoSemMisturaEpiFardamento === 'function') {
+        const validacao = validarPedidoSemMisturaEpiFardamento(itensValidos, catalogoParaClassificacaoCompras());
+        if (!validacao.ok) {
+            statusEl.textContent = '❌ ' + validacao.mensagem;
+            statusEl.style.color = 'var(--danger)';
+            atualizarAvisoMisturaCompraForm();
+            return;
+        }
+        const tipoSel = document.getElementById('compraForm_tipoPedido');
+        if (tipoSel && validacao.tipo) tipoSel.value = validacao.tipo;
+    }
+
     const existente = editandoId ? allComprasRequisicoes.find(c => c.id === editandoId) : null;
+    const tipoPedido = document.getElementById('compraForm_tipoPedido')?.value || (typeof identificarTipoPedidoCompra === 'function' ? identificarTipoPedidoCompra({ itens: itensValidos }, catalogoParaClassificacaoCompras()) : 'GERAL');
     const row = {
         id: numero,
         data_emissao: dataEmissao,
@@ -3307,13 +3372,21 @@ async function salvarRequisicaoCompra() {
         status: existente?.status || 'pendente',
         data_recebimento: existente?.data_recebimento || null,
         observacoes: existente?.observacoes || null,
-        arquivo_origem: existente?.arquivo_origem || null
+        arquivo_origem: existente?.arquivo_origem || null,
+        tipo_pedido: tipoPedido === 'MISTO' ? 'GERAL' : tipoPedido
     };
 
     statusEl.textContent = 'Salvando...';
     statusEl.style.color = 'var(--text-light)';
     try {
-        await supabaseUpsert('compras_requisicoes', [row]);
+        try {
+            await supabaseUpsert('compras_requisicoes', [row]);
+        } catch (errCol) {
+            if (!/tipo_pedido/i.test(String(errCol.message || ''))) throw errCol;
+            const rowSemTipo = { ...row };
+            delete rowSemTipo.tipo_pedido;
+            await supabaseUpsert('compras_requisicoes', [rowSemTipo]);
+        }
         const idx = allComprasRequisicoes.findIndex(c => c.id === row.id);
         if (idx >= 0) allComprasRequisicoes[idx] = row; else allComprasRequisicoes.push(row);
         statusEl.textContent = '✅ Requisição salva.';
@@ -3360,6 +3433,11 @@ function renderComprasHistoricoLista() {
 
     let itens = allComprasRequisicoes.slice();
     if (comprasStatusFiltro) itens = itens.filter(c => (c.status || 'pendente') === comprasStatusFiltro);
+    if (comprasTipoFiltro) itens = itens.filter(c => {
+        const tipo = tipoPedidoDaRequisicao(c);
+        if (comprasTipoFiltro === 'GERAL') return tipo === 'GERAL' || tipo === 'OUTROS' || tipo === 'MISTO';
+        return tipo === comprasTipoFiltro;
+    });
     if (q.length >= 2) {
         itens = itens.filter(c => {
             const emItens = Array.isArray(c.itens) && c.itens.some(i => (i.descricao || '').toLowerCase().includes(q));
@@ -3375,6 +3453,8 @@ function renderComprasHistoricoLista() {
 
     container.innerHTML = itens.slice(0, 300).map(c => {
         const recebido = c.status === 'recebido';
+        const tipoPedido = tipoPedidoDaRequisicao(c);
+        const tipoBadge = `<span class="badge" style="background:#eef2ff; color:#3730a3; border:1px solid #c7d2fe;">${typeof rotuloTipoPedidoCompra === 'function' ? rotuloTipoPedidoCompra(tipoPedido) : tipoPedido}</span>`;
         const statusBadge = recebido
             ? '<span class="badge" style="background:#e6f7ee; color:#1a7f4b; border:1px solid #b8e6cc;">✅ Recebido</span>'
             : '<span class="badge" style="background:#fff9e6; color:#b78a00; border:1px solid #ffe8a1;">⏳ Pendente</span>';
@@ -3396,6 +3476,7 @@ function renderComprasHistoricoLista() {
                 <div class="db-list-item-title">RM ${escapeHTML(c.id)} — ${escapeHTML(resumoItensCompra(c))}</div>
                 <div class="db-list-item-sub">Emitida em ${formatSimpleDate(c.data_emissao)}${prazo}</div>
             </div>
+            ${tipoBadge}
             ${statusBadge}
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 ${!recebido ? `<button class="db-apply-btn" onclick="darBaixaCompra('${escapeHTML(c.id)}')">✅ Dar Baixa</button>` : ''}
@@ -3522,6 +3603,7 @@ function imprimirRequisicaoCompra(id) {
         </div>
         <div class="linha">
             <div class="campo" style="flex:2;"><b>ENG. RESPONSÁVEL:</b> ${escapeHTML(c.eng_responsavel || '')}</div>
+            <div class="campo"><b>TIPO DO PEDIDO:</b> ${escapeHTML(typeof rotuloTipoPedidoCompra === 'function' ? rotuloTipoPedidoCompra(tipoPedidoDaRequisicao(c)) : tipoPedidoDaRequisicao(c))}</div>
             <div class="campo" style="flex:2;"><b>APLICAÇÃO:</b> ${escapeHTML(c.aplicacao || '')}</div>
         </div>
         <table>

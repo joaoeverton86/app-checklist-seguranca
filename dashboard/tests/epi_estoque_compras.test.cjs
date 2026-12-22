@@ -1,0 +1,189 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const modulo = fs.readFileSync('dashboard/modules/epi_estoque.js', 'utf8');
+const appCampo = fs.readFileSync('app.js', 'utf8');
+const compras = fs.readFileSync('dashboard/modules/ambiental_compras_hht.js', 'utf8');
+const html = fs.readFileSync('dashboard/index.html', 'utf8');
+const migration = fs.readFileSync('supabase/migrations/20261222_epi_estoque_nao_negativo_categoria_compra.sql', 'utf8');
+
+function extrairFuncoes(codigo, nomes) {
+    const ctx = { console };
+    vm.createContext(ctx);
+    const trechos = nomes.map(nome => {
+        const inicio = codigo.indexOf('function ' + nome);
+        assert.ok(inicio >= 0, 'função ausente: ' + nome);
+        let i = codigo.indexOf('{', inicio);
+        let nivel = 0;
+        for (; i < codigo.length; i++) {
+            if (codigo[i] === '{') nivel++;
+            else if (codigo[i] === '}') {
+                nivel--;
+                if (nivel === 0) return codigo.slice(inicio, i + 1);
+            }
+        }
+        throw new Error('não fechou função ' + nome);
+    });
+    vm.runInContext(trechos.join('\n'), ctx);
+    return ctx;
+}
+
+const helpers = extrairFuncoes(modulo, [
+    'normalizarTextoClassificacaoCompra',
+    'saldoDisponivelEpi',
+    'normalizarSaldoEstoqueEpi',
+    'validarEntregaContraEstoque',
+    'entregaDeveMovimentarEstoque',
+    'calcularEstornoExclusaoEntrega',
+    'classificarCategoriaCompraEpi',
+    'classificarItemPedidoCompra',
+    'separarItensPedidoPorCategoria',
+    'validarPedidoSemMisturaEpiFardamento',
+    'identificarTipoPedidoCompra'
+]);
+
+const campo = extrairFuncoes(appCampo, [
+    'saldoDisponivelEpiCampo',
+    'validarEntregaContraEstoqueCampo'
+]);
+
+test('bloqueia entrega com saldo insuficiente, zero ou item sem linha de estoque', () => {
+    helpers.allEpiEstoque = [
+        { epi_catalogo_id: '10', quantidade_atual: 3 },
+        { epi_catalogo_id: '11', quantidade_atual: 0 },
+        { epi_catalogo_id: '12', quantidade_atual: -4 }
+    ];
+    const insuficiente = helpers.validarEntregaContraEstoque('10', 5);
+    assert.equal(insuficiente.ok, false);
+    assert.match(insuficiente.mensagem, /saldo disponível atual \(3\)/);
+
+    const zero = helpers.validarEntregaContraEstoque('11', 1);
+    assert.equal(zero.ok, false);
+    assert.equal(zero.saldo, 0);
+
+    const semLinha = helpers.validarEntregaContraEstoque('158-2', 1);
+    assert.equal(semLinha.ok, false);
+    assert.equal(semLinha.saldo, 0);
+
+    const negativoVisual = helpers.validarEntregaContraEstoque('12', 1);
+    assert.equal(negativoVisual.ok, false);
+    assert.equal(helpers.saldoDisponivelEpi('12'), 0);
+
+    const ok = helpers.validarEntregaContraEstoque('10', 3);
+    assert.equal(ok.ok, true);
+});
+
+test('estorna quantidade ao excluir entrega operacional e preserva histórico importado', () => {
+    const operacional = helpers.calcularEstornoExclusaoEntrega({ quantidade: 2, origem: 'APP' }, 4);
+    assert.equal(operacional.movimenta, true);
+    assert.equal(operacional.novoSaldo, 6);
+    assert.equal(operacional.quantidadeEstornada, 2);
+
+    const historico = helpers.calcularEstornoExclusaoEntrega({ quantidade: 1, origem: 'IMPORT_HISTORICO' }, 4);
+    assert.equal(historico.movimenta, false);
+    assert.equal(historico.novoSaldo, 4);
+});
+
+test('classifica fardamento de eletricista RF/NR-10 como EPI e uniforme comum como Fardamento', () => {
+    assert.equal(helpers.classificarCategoriaCompraEpi({
+        descricao: 'CAMISA - RF - (ANTI-CHAMAS) - SUPER FARDAS - TAMANHO: G - CA: 51996',
+        marca: 'SUPER FARDAS'
+    }), 'EPI');
+    assert.equal(helpers.classificarCategoriaCompraEpi({
+        descricao: 'CALÇA - RF - (ANTI-CHAMAS) - MUNDI WORK - TAMANHO: M - CA: 52032',
+        marca: 'MUNDI WORK'
+    }), 'EPI');
+    assert.equal(helpers.classificarCategoriaCompraEpi({
+        descricao: 'BOTA - ELETRICISTA - BRACOL - TAMANHO: 40 - CA: 39104',
+        marca: 'BRACOL'
+    }), 'EPI');
+    assert.equal(helpers.classificarCategoriaCompraEpi({
+        descricao: 'CONJ. UNIFORME ANTI-CHAMAS NR10 RISCO 2'
+    }), 'EPI');
+    assert.equal(helpers.classificarCategoriaCompraEpi({
+        descricao: 'CAMISA (OPERACIONAL) - MALHA & CIA - TAMANHO: G',
+        marca: 'MALHA & CIA'
+    }), 'FARDAMENTO');
+    assert.equal(helpers.classificarCategoriaCompraEpi({
+        descricao: 'CAMISA - (ADM FEM) - AM FARDAMENTO - TAMANHO: M',
+        marca: 'AM FARDAMENTO'
+    }), 'FARDAMENTO');
+    assert.equal(helpers.classificarCategoriaCompraEpi({
+        descricao: 'CALÇA (OPERACIONAL) - AM FARDAMENTO - TAMANHO: G',
+        marca: 'AM FARDAMENTO'
+    }), 'FARDAMENTO');
+    assert.equal(helpers.classificarCategoriaCompraEpi({
+        id: '54',
+        descricao: 'CAPA DE CHUVA - PLASTCOR - TAMANHO: G - CA: 36254',
+        marca: 'PLASTCOR',
+        tipo_protecao: 'corpo'
+    }), 'EPI');
+    assert.equal(helpers.classificarCategoriaCompraEpi({
+        categoria_compra: 'FARDAMENTO',
+        descricao: 'CAMISA - RF - (ANTI-CHAMAS)'
+    }), 'FARDAMENTO');
+});
+
+test('separa e bloqueia pedido misto de EPI e Fardamento', () => {
+    const itens = [
+        { descricao: 'LUVA NITRILICA - DANNY' },
+        { descricao: 'CONJUNTO - FARDAMENTO OPERACIONAL - (CAMISA / CALÇA) - M' },
+        { descricao: 'CONJ. UNIFORME ANTI-CHAMAS NR10 RISCO 2' }
+    ];
+    const separado = helpers.separarItensPedidoPorCategoria(itens);
+    assert.equal(separado.epi.length, 2);
+    assert.equal(separado.fardamento.length, 1);
+
+    const misto = helpers.validarPedidoSemMisturaEpiFardamento(itens);
+    assert.equal(misto.ok, false);
+    assert.match(misto.mensagem, /pedidos separados/);
+
+    const soEpi = helpers.validarPedidoSemMisturaEpiFardamento([
+        { descricao: 'CAPACETE - MSA' },
+        { descricao: 'CAMISA - RF - (ANTI-CHAMAS) - SUPER MALHAS' }
+    ]);
+    assert.equal(soEpi.ok, true);
+    assert.equal(soEpi.tipo, 'EPI');
+
+    const soFard = helpers.validarPedidoSemMisturaEpiFardamento([
+        { descricao: 'CAMISA ADM - MASCULINA - G' },
+        { descricao: 'CALÇA (OPERACIONAL) - MALHA & CIA' }
+    ]);
+    assert.equal(soFard.ok, true);
+    assert.equal(soFard.tipo, 'FARDAMENTO');
+
+    assert.equal(helpers.identificarTipoPedidoCompra({ itens: [{ descricao: 'PASTA SUSPENSA' }] }), 'GERAL');
+    assert.equal(helpers.identificarTipoPedidoCompra({
+        tipo_pedido: 'EPI',
+        itens: [{ descricao: 'CAMISA ADM - MASCULINA - G' }]
+    }), 'EPI');
+});
+
+test('app de campo valida saldo antes de registrar entrega', () => {
+    const bloqueio = campo.validarEntregaContraEstoqueCampo(2, 0);
+    assert.equal(bloqueio.ok, false);
+    assert.match(bloqueio.mensagem, /saldo disponível atual é 0/);
+    const ok = campo.validarEntregaContraEstoqueCampo(2, 5);
+    assert.equal(ok.ok, true);
+    assert.equal(campo.saldoDisponivelEpiCampo({ quantidadeAtual: -8 }), 0);
+});
+
+test('gravação, exclusão, migration e telas cobrem as travas pedidas', () => {
+    assert.match(modulo, /validarEntregaContraEstoque/);
+    assert.match(modulo, /calcularEstornoExclusaoEntrega/);
+    assert.match(modulo, /O saldo de estoque não pode ficar negativo/);
+    assert.match(modulo, /imprimirSugestaoComprasEpi/);
+    assert.match(modulo, /gerarRequisicoesSeparadasDoEstoque/);
+    assert.match(compras, /validarPedidoSemMisturaEpiFardamento/);
+    assert.match(compras, /tipo_pedido/);
+    assert.match(appCampo, /validarEntregaContraEstoqueCampo/);
+    assert.match(appCampo, /gravarSaldoEstoqueEpiCampo/);
+    assert.match(html, /epiCatForm_categoriaCompra/);
+    assert.match(html, /compraForm_tipoPedido/);
+    assert.match(migration, /CHECK \(quantidade_atual >= 0\)/);
+    assert.match(migration, /ON CONFLICT \(epi_catalogo_id\) DO NOTHING/);
+    assert.match(migration, /categoria_compra/);
+    assert.match(migration, /tipo_pedido/);
+});

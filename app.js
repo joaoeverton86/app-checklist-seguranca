@@ -328,6 +328,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 });
                 sincronizarTreinamentosStatusIncremental();
                 sincronizarEpiEntregasIncremental();
+                sincronizarEpiEstoqueCampo();
             }, 500);
         }
     }
@@ -915,6 +916,7 @@ function showPage(pageId) {
         if (searchInput) searchInput.value = '';
         filterEpiColaboradores('');
         sincronizarEpiEntregasIncremental();
+        sincronizarEpiEstoqueCampo();
     } else if (pageId === 'pageEpiEntregaForm') {
         setTimeout(() => initEpiEntregaSignature(), 50);
     }
@@ -3840,7 +3842,7 @@ function saveIssue() {
 
 function openDB() {
     return new Promise((resolve, reject) => {
-        const request = indexedDB.open('ChecklistSeguranca', 10);
+        const request = indexedDB.open('ChecklistSeguranca', 11);
         request.onupgradeneeded = (e) => {
             const db = e.target.result;
             if (!db.objectStoreNames.contains('checklists')) {
@@ -3888,6 +3890,11 @@ function openDB() {
                 // treinamentos_status), mas ao contrário daquela, aqui o app de campo
                 // GRAVA localmente (nova entrega) - ver sincronizarEpiEntregasIncremental.
                 db.createObjectStore('epi_entregas', { keyPath: 'id' });
+            }
+            if (!db.objectStoreNames.contains('epi_estoque')) {
+                // Saldo atual por item do catálogo. Tabela pequena (~180 linhas) usada
+                // para travar entrega sem saldo no campo, inclusive offline após o sync.
+                db.createObjectStore('epi_estoque', { keyPath: 'id' });
             }
             if (!db.objectStoreNames.contains('colaboradores_efetivo')) {
                 // Cadastro de RH completo (177+ colaboradores) - ao contrário de
@@ -4522,6 +4529,7 @@ function iniciarSyncPeriodica() {
                 // Mesmo raciocínio pra epi_entregas (6.500+ linhas e só cresce), com a
                 // diferença de que essa aqui também reenvia entregas locais pendentes.
                 sincronizarEpiEntregasIncremental();
+                sincronizarEpiEstoqueCampo();
             }
         }
     }, 15 * 60 * 1000);
@@ -4663,9 +4671,117 @@ async function sincronizarEpiEntregasIncremental() {
         if (res.data.length > 0) {
             console.log(`⚡ [EPI] Sincronização incremental: ${res.data.length} registro(s) atualizado(s).`);
         }
+        await sincronizarEpiEstoqueCampo();
     } catch (e) {
         console.error('Erro na sincronização incremental de entregas de EPI:', e);
     }
+}
+
+function saldoDisponivelEpiCampo(registro) {
+    if (!registro) return 0;
+    const n = Number(registro.quantidadeAtual ?? registro.quantidade_atual);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return n;
+}
+
+function validarEntregaContraEstoqueCampo(quantidade, saldoAtual) {
+    const qtd = Number(quantidade);
+    const saldo = saldoDisponivelEpiCampo({ quantidadeAtual: saldoAtual });
+    if (!Number.isFinite(qtd) || qtd <= 0) {
+        return { ok: false, saldo, mensagem: 'Informe uma quantidade válida maior que zero.' };
+    }
+    if (saldo <= 0) {
+        return { ok: false, saldo: 0, mensagem: 'Não é possível registrar a entrega: o saldo disponível atual é 0. Sincronize o estoque ou peça reposição ao almoxarifado.' };
+    }
+    if (qtd > saldo) {
+        return { ok: false, saldo, mensagem: `Não é possível registrar a entrega: a quantidade solicitada (${qtd}) é maior que o saldo disponível atual (${saldo}).` };
+    }
+    return { ok: true, saldo, mensagem: '' };
+}
+
+async function obterRegistroEstoqueEpiCampo(catalogoId) {
+    const lista = await getAllFromIndexedDB('epi_estoque');
+    return (lista || []).find(x => x && (x.id === catalogoId || x.epiCatalogoId === catalogoId)) || null;
+}
+
+async function sincronizarEpiEstoqueCampo() {
+    if (!isSupabaseConfigured() || !navigator.onLine) return;
+    try {
+        const locais = await getAllFromIndexedDB('epi_estoque');
+        for (const local of locais || []) {
+            if (local && local.pendenteSync) {
+                const res = await supabaseFetch('epi_estoque', {
+                    method: 'POST',
+                    query: '?on_conflict=epi_catalogo_id',
+                    prefer: 'resolution=merge-duplicates',
+                    body: {
+                        epi_catalogo_id: local.epiCatalogoId || local.id,
+                        quantidade_atual: saldoDisponivelEpiCampo(local),
+                        quantidade_minima: Number(local.quantidadeMinima) || 0
+                    }
+                });
+                if (res.success) {
+                    local.pendenteSync = false;
+                    local.supabase_synced = true;
+                    await saveToIndexedDB('epi_estoque', local, true);
+                }
+            }
+        }
+        const res = await supabaseFetch('epi_estoque', { query: '?select=*' });
+        if (!res.success || !Array.isArray(res.data)) return;
+        for (const row of res.data) {
+            const local = await obterRegistroEstoqueEpiCampo(row.epi_catalogo_id);
+            if (local && local.pendenteSync) continue;
+            await saveToIndexedDB('epi_estoque', {
+                id: row.epi_catalogo_id,
+                epiCatalogoId: row.epi_catalogo_id,
+                quantidadeAtual: saldoDisponivelEpiCampo({ quantidadeAtual: row.quantidade_atual }),
+                quantidadeMinima: Number(row.quantidade_minima) || 0,
+                updatedAt: row.updated_at || null,
+                pendenteSync: false,
+                supabase_synced: true
+            }, true);
+        }
+    } catch (e) {
+        console.error('Erro na sincronização de estoque de EPI:', e);
+    }
+}
+
+async function gravarSaldoEstoqueEpiCampo(catalogoId, novoSaldo, quantidadeMinima) {
+    const saldo = Number(novoSaldo);
+    if (!Number.isFinite(saldo) || saldo < 0) {
+        throw new Error('O saldo de estoque não pode ficar negativo.');
+    }
+    const atual = await obterRegistroEstoqueEpiCampo(catalogoId);
+    const registro = {
+        id: catalogoId,
+        epiCatalogoId: catalogoId,
+        quantidadeAtual: saldo,
+        quantidadeMinima: quantidadeMinima != null ? Number(quantidadeMinima) || 0 : (Number(atual?.quantidadeMinima) || 0),
+        updatedAt: new Date().toISOString(),
+        pendenteSync: true,
+        supabase_synced: false
+    };
+    await saveToIndexedDB('epi_estoque', registro, true);
+    if (isSupabaseConfigured() && navigator.onLine) {
+        const res = await supabaseFetch('epi_estoque', {
+            method: 'POST',
+            query: '?on_conflict=epi_catalogo_id',
+            prefer: 'resolution=merge-duplicates',
+            body: {
+                epi_catalogo_id: catalogoId,
+                quantidade_atual: saldo,
+                quantidade_minima: registro.quantidadeMinima
+            }
+        });
+        if (!res.success) {
+            throw new Error(res.error || 'Falha ao atualizar o estoque no servidor.');
+        }
+        registro.pendenteSync = false;
+        registro.supabase_synced = true;
+        await saveToIndexedDB('epi_estoque', registro, true);
+    }
+    return registro;
 }
 
 // Mesmo raciocínio de sincronizarTreinamentosStatusIncremental/sincronizarEpiEntregasIncremental
@@ -5012,11 +5128,16 @@ async function selecionarItemEpiForm(catalogoId) {
     const item = catalogo.find(c => c.id === catalogoId);
     if (!item) return;
     epiEntregaSelectedItem = item;
+    if (navigator.onLine) {
+        try { await sincronizarEpiEstoqueCampo(); } catch (_) { /* usa o saldo local se a atualização falhar */ }
+    }
+    const estoque = await obterRegistroEstoqueEpiCampo(catalogoId);
+    const saldo = saldoDisponivelEpiCampo(estoque);
     document.getElementById('epiEntregaItemSearch').value = '';
     document.getElementById('epiEntregaItemList').innerHTML = '';
     document.getElementById('epiEntregaItemSelecionado').innerHTML = `
         <div style="padding: 10px 12px; background: #f4fcf8; border-left: 4px solid #1e8449; border-radius: 8px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-            <div><strong>${escapeHTML(item.descricao)}</strong>${item.ca ? ' — CA ' + escapeHTML(item.ca) : ''}</div>
+            <div><strong>${escapeHTML(item.descricao)}</strong>${item.ca ? ' — CA ' + escapeHTML(item.ca) : ''}<div style="margin-top:4px; color:${saldo > 0 ? '#1e8449' : '#c0392b'}; font-weight:600;">Saldo disponível: ${saldo}</div></div>
             <button onclick="limparItemEpiForm()" style="background: none; border: none; color: var(--danger); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;">Trocar</button>
         </div>`;
 }
@@ -5039,6 +5160,15 @@ async function salvarEntregaEpi() {
     }
 
     const quantidade = parseInt(document.getElementById('epiEntregaQuantidade').value, 10) || 1;
+    if (navigator.onLine) {
+        try { await sincronizarEpiEstoqueCampo(); } catch (_) { /* valida com o saldo local se o pull falhar */ }
+    }
+    const estoqueAtual = await obterRegistroEstoqueEpiCampo(epiEntregaSelectedItem.id);
+    const validacao = validarEntregaContraEstoqueCampo(quantidade, saldoDisponivelEpiCampo(estoqueAtual));
+    if (!validacao.ok) {
+        showToast('❌ ' + validacao.mensagem);
+        return;
+    }
     const dataEntrega = new Date().toISOString().split('T')[0];
     const tipoEntrega = document.getElementById('epiEntregaTipo').value;
     const motivoReposicao = document.getElementById('epiEntregaMotivo').value || null;
@@ -5068,6 +5198,13 @@ async function salvarEntregaEpi() {
     };
 
     await saveToIndexedDB('epi_entregas', entrega);
+    try {
+        await gravarSaldoEstoqueEpiCampo(epiEntregaSelectedItem.id, validacao.saldo - quantidade, estoqueAtual?.quantidadeMinima);
+    } catch (errEstoque) {
+        await deleteFromIndexedDB('epi_entregas', entrega.id);
+        showToast('❌ Entrega não registrada: ' + (errEstoque.message || 'falha ao descontar o estoque.'));
+        return;
+    }
     registrarAuditoria('create', 'epi_entregas', entrega.id, `Entrega de ${epiEntregaSelectedItem.descricao} para ${currentColaboradorEpi.nome}`);
 
     showToast('✅ Entrega registrada!');
@@ -5080,6 +5217,7 @@ async function salvarEntregaEpi() {
 async function excluirEntregaEpi(id) {
     if (!confirm('Excluir esta entrega de EPI? Essa ação não pode ser desfeita.')) return;
 
+    const entregaLocal = await getFromIndexedDB('epi_entregas', id);
     if (isSupabaseConfigured()) {
         if (!navigator.onLine) {
             showToast('⚠️ Você está offline. Conecte-se à internet para excluir (evita que o item volte na próxima sincronização).');
@@ -5095,6 +5233,16 @@ async function excluirEntregaEpi(id) {
         }
         await registrarExclusaoRemota('epi_entregas', id);
         await registrarAuditoria('delete', 'epi_entregas', id, 'Entrega de EPI excluída em campo');
+    }
+
+    if (entregaLocal && entregaLocal.epiCatalogoId && String(entregaLocal.origem || 'APP') !== 'IMPORT_HISTORICO') {
+        const estoqueAtual = await obterRegistroEstoqueEpiCampo(entregaLocal.epiCatalogoId);
+        const qtd = Number(entregaLocal.quantidade) || 1;
+        try {
+            await gravarSaldoEstoqueEpiCampo(entregaLocal.epiCatalogoId, saldoDisponivelEpiCampo(estoqueAtual) + qtd, estoqueAtual?.quantidadeMinima);
+        } catch (errEstorno) {
+            showToast('⚠️ Entrega excluída, mas o estorno de estoque falhou: ' + (errEstorno.message || 'erro desconhecido'));
+        }
     }
 
     await deleteFromIndexedDB('epi_entregas', id);

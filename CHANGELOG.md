@@ -6,6 +6,7 @@ Recorte inicial das mudanças integradas à branch principal. As datas são de i
 
 | Versão | Data | Entrega |
 | --- | --- | --- |
+| v303.52 | 22/12/2026 | Estoque de EPI deixa de aceitar saldo negativo na entrega, na correção e na exclusão (com estorno). Pedidos de compra separam EPI e Fardamento; fardamento de eletricista RF/NR-10 conta como EPI. Migration de estoque e classificação fica no repositório, sem aplicação em produção. |
 | v303.51 | 22/12/2026 | Recuperação, sobre a `main` com o filtro de Treinamentos, das entregas removidas pelo force-push de 20/12/2026: correções do LTCAT ([#62](https://github.com/joaoeverton86/app-checklist-seguranca/pull/62)) e lista mestra de Documentos em tabela, filtros e modal ([#64](https://github.com/joaoeverton86/app-checklist-seguranca/pull/64)). O filtro `planejado/todos` do lote do cronograma permanece. |
 | v303.50 | 21/12/2026 | [#64](https://github.com/joaoeverton86/app-checklist-seguranca/pull/64) · Documentos: o filtro de área volta para Todas quando a área some após salvar, e sair da tela fecha o modal de edição. |
 | v303.49 | 21/12/2026 | [#64](https://github.com/joaoeverton86/app-checklist-seguranca/pull/64) · Lista mestra de Documentos em tabela, com busca, filtros de área/formulário, ordenação e edição em modal, sem alterar emissões nem o schema. |

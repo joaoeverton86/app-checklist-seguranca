@@ -22,6 +22,186 @@ var epiFiltroAno = '';
 var epiFiltroMes = '';
 
 var EPI_TIPO_LABELS = { maos: 'Mãos', pes: 'Pés', cabeca: 'Cabeça', olhos: 'Olhos', rosto: 'Rosto', respiratorio: 'Respiratório', corpo: 'Corpo', altura: 'Altura', audicao: 'Audição', outro: 'Outro' };
+var epiCatalogoFiltroCategoria = '';
+
+function normalizarTextoClassificacaoCompra(valor) {
+    return String(valor || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function saldoDisponivelEpi(catalogoId, estoqueLista) {
+    const lista = estoqueLista || (typeof allEpiEstoque !== 'undefined' ? allEpiEstoque : []);
+    const es = (lista || []).find(x => x && x.epi_catalogo_id === catalogoId);
+    if (!es) return 0;
+    const n = Number(es.quantidade_atual);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return n;
+}
+
+function normalizarSaldoEstoqueEpi(valor) {
+    const n = Number(valor);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return n;
+}
+
+function validarEntregaContraEstoque(catalogoId, quantidade, saldoInformado) {
+    const qtd = Number(quantidade);
+    const saldo = saldoInformado == null ? saldoDisponivelEpi(catalogoId) : normalizarSaldoEstoqueEpi(saldoInformado);
+    if (!Number.isFinite(qtd) || qtd <= 0) {
+        return { ok: false, saldo, mensagem: 'Informe uma quantidade válida maior que zero.' };
+    }
+    if (saldo <= 0) {
+        return { ok: false, saldo: 0, mensagem: 'Não é possível lançar a entrega: o saldo disponível atual é 0. Registre uma entrada de estoque antes de distribuir este item.' };
+    }
+    if (qtd > saldo) {
+        return { ok: false, saldo, mensagem: `Não é possível lançar a entrega: a quantidade solicitada (${qtd}) é maior que o saldo disponível atual (${saldo}).` };
+    }
+    return { ok: true, saldo, mensagem: '' };
+}
+
+function entregaDeveMovimentarEstoque(entrega) {
+    if (!entrega) return true;
+    return String(entrega.origem || 'APP') !== 'IMPORT_HISTORICO';
+}
+
+function calcularEstornoExclusaoEntrega(entrega, saldoAtual) {
+    const saldo = normalizarSaldoEstoqueEpi(saldoAtual);
+    if (!entregaDeveMovimentarEstoque(entrega)) {
+        return { movimenta: false, novoSaldo: saldo, quantidadeEstornada: 0 };
+    }
+    const qtd = Number(entrega?.quantidade) || 1;
+    return { movimenta: true, novoSaldo: saldo + qtd, quantidadeEstornada: qtd };
+}
+
+function classificarCategoriaCompraEpi(itemOuDescricao, marca) {
+    let descricao = '';
+    let marcaTxt = '';
+    let categoriaSalva = '';
+    let ehItemCatalogo = false;
+    if (itemOuDescricao && typeof itemOuDescricao === 'object') {
+        categoriaSalva = String(itemOuDescricao.categoria_compra || itemOuDescricao.categoriaCompra || '').toUpperCase();
+        descricao = itemOuDescricao.descricao || '';
+        marcaTxt = itemOuDescricao.marca || marca || '';
+        ehItemCatalogo = !!(itemOuDescricao.id || itemOuDescricao.tipo_protecao || itemOuDescricao.tipoProtecao || itemOuDescricao.ca);
+    } else {
+        descricao = itemOuDescricao || '';
+        marcaTxt = marca || '';
+    }
+    if (categoriaSalva === 'EPI' || categoriaSalva === 'FARDAMENTO') return categoriaSalva;
+
+    const d = normalizarTextoClassificacaoCompra(descricao);
+    const m = normalizarTextoClassificacaoCompra(marcaTxt);
+    const texto = `${d} ${m}`.trim();
+
+    const ehEletricistaOuRf = /SUPER FARDAS|MUNDI WORK|SUPER MALHAS/.test(texto)
+        || /\bRF\b/.test(d)
+        || /ANTI-?CHAMAS/.test(d)
+        || /NR-?10/.test(d)
+        || /ELETRICISTA/.test(d);
+    if (ehEletricistaOuRf) return 'EPI';
+
+    if (/AVENTAL|MACACAO|TYVEK|APICULTOR|CAPA DE CHUVA|MOTOSSERR/.test(d)) return 'EPI';
+
+    const ehFardamentoComum = /MALHA & CIA|AM FARDAMENTO/.test(texto)
+        || /FARDAMENTO OPERACIONAL/.test(d)
+        || /CAMISA ADM|CAMISA \(ADM|CAMISA - ADM|CAMISA -\s*\(\s*ADM/.test(d)
+        || /(CAMISA|CALCA).*(OPERACIONAL|\bADM\b)/.test(d)
+        || /CONJUNTO.*FARDAMENTO/.test(d);
+    if (ehFardamentoComum) return 'FARDAMENTO';
+
+    if (ehItemCatalogo) return 'EPI';
+    if (/LUVA|BOTA|BOTINA|CAPACETE|OCULOS|MASCARA|RESPIRADOR|PERNEIRA|TALABARTE|CINTO|PROTETOR|TOCA ARABE|CARNEIRA|CREME PROTETOR/.test(d)) {
+        return 'EPI';
+    }
+    return 'GERAL';
+}
+
+function classificarItemPedidoCompra(item, catalogoLista) {
+    if (!item) return 'GERAL';
+    if (item.categoria_compra === 'EPI' || item.categoria_compra === 'FARDAMENTO') return item.categoria_compra;
+    const catalogo = catalogoLista || (typeof allEpiCatalogo !== 'undefined' ? allEpiCatalogo : []);
+    const codigo = String(item.codigo || item.catalogoId || item.epi_catalogo_id || '').trim();
+    if (codigo && Array.isArray(catalogo)) {
+        const cat = catalogo.find(c => c && String(c.id) === codigo);
+        if (cat) return classificarCategoriaCompraEpi(cat);
+    }
+    const desc = item.descricao || '';
+    if (codigo && Array.isArray(catalogo)) {
+        const porDesc = catalogo.find(c => c && normalizarTextoClassificacaoCompra(c.descricao) === normalizarTextoClassificacaoCompra(desc));
+        if (porDesc) return classificarCategoriaCompraEpi(porDesc);
+    }
+    return classificarCategoriaCompraEpi(item);
+}
+
+function separarItensPedidoPorCategoria(itens, catalogoLista) {
+    const epi = [];
+    const fardamento = [];
+    const geral = [];
+    (itens || []).forEach(item => {
+        const cat = classificarItemPedidoCompra(item, catalogoLista);
+        if (cat === 'FARDAMENTO') fardamento.push(item);
+        else if (cat === 'EPI') epi.push(item);
+        else geral.push(item);
+    });
+    return { epi, fardamento, geral };
+}
+
+function validarPedidoSemMisturaEpiFardamento(itens, catalogoLista) {
+    const sep = separarItensPedidoPorCategoria(itens, catalogoLista);
+    if (sep.epi.length > 0 && sep.fardamento.length > 0) {
+        return {
+            ok: false,
+            tipo: 'MISTO',
+            mensagem: 'O setor de compras exige pedidos separados: EPI (incluindo fardamento de eletricista / RF / NR-10) e Fardamento comum não podem sair na mesma requisição. Separe os itens em dois pedidos.'
+        };
+    }
+    let tipo = 'GERAL';
+    if (sep.epi.length > 0 && sep.fardamento.length === 0 && sep.geral.length === 0) tipo = 'EPI';
+    else if (sep.fardamento.length > 0 && sep.epi.length === 0 && sep.geral.length === 0) tipo = 'FARDAMENTO';
+    else if (sep.epi.length > 0 && sep.fardamento.length === 0) tipo = 'EPI';
+    else if (sep.fardamento.length > 0 && sep.epi.length === 0) tipo = 'FARDAMENTO';
+    return { ok: true, tipo, mensagem: '', separado: sep };
+}
+
+function identificarTipoPedidoCompra(requisicao, catalogoLista) {
+    const salvo = String(requisicao?.tipo_pedido || requisicao?.tipoPedido || '').toUpperCase();
+    if (salvo === 'EPI' || salvo === 'FARDAMENTO' || salvo === 'GERAL' || salvo === 'OUTROS') {
+        return salvo === 'OUTROS' ? 'GERAL' : salvo;
+    }
+    const itens = Array.isArray(requisicao?.itens) ? requisicao.itens : [];
+    const validacao = validarPedidoSemMisturaEpiFardamento(itens, catalogoLista);
+    if (!validacao.ok) return 'MISTO';
+    return validacao.tipo || 'GERAL';
+}
+
+function rotuloTipoPedidoCompra(tipo) {
+    if (tipo === 'EPI') return 'EPI';
+    if (tipo === 'FARDAMENTO') return 'Fardamento';
+    if (tipo === 'MISTO') return 'Misto (histórico)';
+    return 'Geral / Outros';
+}
+
+async function gravarSaldoEstoqueEpi(catalogoId, novoSaldo) {
+    const saldo = Number(novoSaldo);
+    if (!Number.isFinite(saldo) || saldo < 0) {
+        throw new Error('O saldo de estoque não pode ficar negativo.');
+    }
+    const existente = allEpiEstoque.find(es => es.epi_catalogo_id === catalogoId);
+    const row = {
+        epi_catalogo_id: catalogoId,
+        quantidade_atual: saldo,
+        quantidade_minima: existente?.quantidade_minima || 0
+    };
+    await supabaseUpsertEstoque([row]);
+    const idx = allEpiEstoque.findIndex(es => es.epi_catalogo_id === catalogoId);
+    if (idx >= 0) allEpiEstoque[idx] = { ...allEpiEstoque[idx], ...row };
+    else allEpiEstoque.push(row);
+    return row;
+}
 
 // Status do CA (Certificado de Aprovação) de um item do catálogo - mesma janela de 30
 // dias e mesmos buckets já usados pra vencimento de ASO (calcularStatusAsoColaborador) e
@@ -54,8 +234,14 @@ async function loadEpiData() {
             supabaseFetchCacheado('epi_estoque', '?select=*'),
             supabaseFetchCacheado('epi_entregas', '?select=*')
         ]);
-        allEpiCatalogo = catalogo;
-        allEpiEstoque = estoque;
+        allEpiCatalogo = (catalogo || []).map(c => ({
+            ...c,
+            categoria_compra: c.categoria_compra || classificarCategoriaCompraEpi(c)
+        }));
+        allEpiEstoque = (estoque || []).map(es => ({
+            ...es,
+            quantidade_atual: normalizarSaldoEstoqueEpi(es.quantidade_atual)
+        }));
         allEpiEntregas = entregas;
         try {
             allEpiEntradas = await supabaseFetchCacheado('epi_entradas', '?select=*&order=data_entrada.desc');
@@ -547,7 +733,7 @@ function renderEpiPanel() {
     }
 
     const catalogoPorId = new Map(allEpiCatalogo.map(c => [c.id, c]));
-    const estoqueBaixo = allEpiEstoque.filter(es => (es.quantidade_atual || 0) <= (es.quantidade_minima || 0) && catalogoPorId.get(es.epi_catalogo_id)?.ativo !== false);
+    const estoqueBaixo = allEpiEstoque.filter(es => normalizarSaldoEstoqueEpi(es.quantidade_atual) <= (es.quantidade_minima || 0) && catalogoPorId.get(es.epi_catalogo_id)?.ativo !== false);
     document.getElementById('kpiEpiEstoqueBaixo').textContent = estoqueBaixo.length;
 
     const listBaixo = document.getElementById('listEpiEstoqueBaixo');
@@ -555,12 +741,12 @@ function renderEpiPanel() {
         listBaixo.innerHTML = '<div class="db-list-empty">✅ Nenhum item com estoque abaixo do mínimo</div>';
     } else {
         listBaixo.innerHTML = estoqueBaixo
-            .sort((a, b) => (a.quantidade_atual || 0) - (b.quantidade_atual || 0))
+            .sort((a, b) => normalizarSaldoEstoqueEpi(a.quantidade_atual) - normalizarSaldoEstoqueEpi(b.quantidade_atual))
             .map(es => {
                 const cat = catalogoPorId.get(es.epi_catalogo_id);
                 return `<div class="db-list-item db-item-danger">
                     <div class="db-list-item-title">${escapeHTML(cat?.descricao || es.epi_catalogo_id)}</div>
-                    <div class="db-list-item-sub">Saldo: ${es.quantidade_atual || 0} — Mínimo: ${es.quantidade_minima || 0}</div>
+                    <div class="db-list-item-sub">Saldo: ${normalizarSaldoEstoqueEpi(es.quantidade_atual)} — Mínimo: ${es.quantidade_minima || 0}</div>
                 </div>`;
             }).join('');
     }
@@ -710,7 +896,7 @@ function renderEpiPanel() {
             listaMaisEntregues: { titulo: 'Itens Mais Entregues (Período)', colunas: ['Item', 'Quantidade'], linhas: itemSorted.map(([label, qtd]) => [label, qtd]) },
             listaEstoqueBaixo: {
                 titulo: 'Alertas de Estoque Baixo', colunas: ['Item', 'Saldo', 'Mínimo'],
-                linhas: estoqueBaixo.map(es => { const cat = catalogoPorId.get(es.epi_catalogo_id); return [cat?.descricao || es.epi_catalogo_id, es.quantidade_atual || 0, es.quantidade_minima || 0]; })
+                linhas: estoqueBaixo.map(es => { const cat = catalogoPorId.get(es.epi_catalogo_id); return [cat?.descricao || es.epi_catalogo_id, normalizarSaldoEstoqueEpi(es.quantidade_atual), es.quantidade_minima || 0]; })
             },
             listaCaVencimento: {
                 titulo: "CA's Vencidos / Vencendo (30 dias)", colunas: ['Item', 'CA', 'Status', 'Validade'],
@@ -732,19 +918,34 @@ function renderEpiCatalogoResumo() {
     if (!el) return;
     const total = allEpiCatalogo.length;
     const ativos = allEpiCatalogo.filter(c => c.ativo !== false).length;
-    el.textContent = total === 0 ? '' : `${total} item(ns) cadastrado(s) — ${ativos} ativo(s)`;
+    const epiCompra = allEpiCatalogo.filter(c => classificarCategoriaCompraEpi(c) === 'EPI').length;
+    const fardamento = allEpiCatalogo.filter(c => classificarCategoriaCompraEpi(c) === 'FARDAMENTO').length;
+    el.textContent = total === 0 ? '' : `${total} item(ns) cadastrado(s) — ${ativos} ativo(s) — ${epiCompra} EPI / ${fardamento} Fardamento`;
+}
+
+function setEpiCatalogoFiltroCategoria(categoria) {
+    epiCatalogoFiltroCategoria = categoria || '';
+    ['', 'EPI', 'FARDAMENTO'].forEach(c => {
+        const btn = document.getElementById('btnFiltroEpiCat_' + (c || 'todos'));
+        if (btn) btn.classList.toggle('active', (c || '') === epiCatalogoFiltroCategoria);
+    });
+    filterEpiCatalogoLista(document.getElementById('epiCatalogoSearchInput')?.value || '');
 }
 
 function filterEpiCatalogoLista(query) {
     const container = document.getElementById('epiCatalogoSearchResults');
     const q = (query || '').toLowerCase().trim();
-    const base = q.length < 2
+    let base = q.length < 2
         ? allEpiCatalogo
         : allEpiCatalogo.filter(c =>
             (c.descricao && c.descricao.toLowerCase().includes(q)) ||
             (c.marca && c.marca.toLowerCase().includes(q)) ||
             (c.ca && c.ca.toLowerCase().includes(q)) ||
-            (c.id && c.id.toLowerCase().includes(q)));
+            (c.id && c.id.toLowerCase().includes(q)) ||
+            (classificarCategoriaCompraEpi(c).toLowerCase().includes(q)));
+    if (epiCatalogoFiltroCategoria) {
+        base = base.filter(c => classificarCategoriaCompraEpi(c) === epiCatalogoFiltroCategoria);
+    }
     const matches = base.slice().sort((a, b) => (a.descricao || '').localeCompare(b.descricao || ''));
 
     if (matches.length === 0) {
@@ -761,7 +962,7 @@ function filterEpiCatalogoLista(query) {
         return `
         <div class="db-list-item" style="cursor:pointer; ${c.ativo === false ? 'opacity:0.55;' : ''}" onclick="abrirFormEpiCatalogo('${escapeHTML(c.id)}')">
             <div class="db-list-item-title">${escapeHTML(c.descricao || '')}${c.ativo === false ? ' (inativo)' : ''}</div>
-            <div class="db-list-item-sub">${EPI_TIPO_LABELS[c.tipo_protecao] || 'Outro'}${c.ca ? ' — CA ' + escapeHTML(c.ca) : ''}${c.tamanho ? ' — Tam. ' + escapeHTML(c.tamanho) : ''}<span style="color: var(--danger); font-weight:600;">${caBadge}</span></div>
+            <div class="db-list-item-sub">${EPI_TIPO_LABELS[c.tipo_protecao] || 'Outro'} — ${classificarCategoriaCompraEpi(c) === 'FARDAMENTO' ? 'Fardamento' : 'EPI'}${c.ca ? ' — CA ' + escapeHTML(c.ca) : ''}${c.tamanho ? ' — Tam. ' + escapeHTML(c.tamanho) : ''}<span style="color: var(--danger); font-weight:600;">${caBadge}</span></div>
         </div>`;
     }).join('');
 }
@@ -848,6 +1049,8 @@ function abrirFormEpiCatalogo(id) {
         const custoEl = document.getElementById('epiCatForm_custoUnitario');
         if (custoEl) custoEl.value = c.custo_unitario != null ? c.custo_unitario : '';
         document.getElementById('epiCatForm_ativo').checked = c.ativo !== false;
+        const catCompraEl = document.getElementById('epiCatForm_categoriaCompra');
+        if (catCompraEl) catCompraEl.value = classificarCategoriaCompraEpi(c);
         btnExcluir.style.display = 'inline-block';
     } else {
         title.textContent = '🦺 Novo Item de EPI';
@@ -864,6 +1067,8 @@ function abrirFormEpiCatalogo(id) {
         const custoEl = document.getElementById('epiCatForm_custoUnitario');
         if (custoEl) custoEl.value = '';
         document.getElementById('epiCatForm_ativo').checked = true;
+        const catCompraElNovo = document.getElementById('epiCatForm_categoriaCompra');
+        if (catCompraElNovo) catCompraElNovo.value = 'EPI';
         btnExcluir.style.display = 'none';
     }
 
@@ -906,16 +1111,33 @@ async function salvarEpiCatalogo() {
         ca: document.getElementById('epiCatForm_ca').value.trim() || null,
         ca_validade: document.getElementById('epiCatForm_caValidade').value || null,
         custo_unitario: (custoVal !== '' && !isNaN(parseFloat(custoVal))) ? parseFloat(custoVal) : null,
-        ativo: document.getElementById('epiCatForm_ativo').checked
+        ativo: document.getElementById('epiCatForm_ativo').checked,
+        categoria_compra: document.getElementById('epiCatForm_categoriaCompra')?.value || classificarCategoriaCompraEpi({ descricao, marca: document.getElementById('epiCatForm_marca').value })
     };
 
     statusEl.textContent = 'Salvando...';
     statusEl.style.color = 'var(--text-light)';
     try {
-        await supabaseUpsert('epi_catalogo', [row]);
+        try {
+            await supabaseUpsert('epi_catalogo', [row]);
+        } catch (errCol) {
+            if (!/categoria_compra/i.test(String(errCol.message || ''))) throw errCol;
+            const rowSemCategoria = { ...row };
+            delete rowSemCategoria.categoria_compra;
+            await supabaseUpsert('epi_catalogo', [rowSemCategoria]);
+        }
         const idx = allEpiCatalogo.findIndex(c => c.id === id);
         if (idx >= 0) allEpiCatalogo[idx] = { ...allEpiCatalogo[idx], ...row };
         else allEpiCatalogo.push(row);
+        if (!allEpiEstoque.some(es => es.epi_catalogo_id === id)) {
+            const estoqueZero = { epi_catalogo_id: id, quantidade_atual: 0, quantidade_minima: 0 };
+            try {
+                await supabaseUpsertEstoque([estoqueZero]);
+                allEpiEstoque.push(estoqueZero);
+            } catch (errEst) {
+                console.warn('Aviso ao criar linha de estoque zerada:', errEst);
+            }
+        }
 
         popularEpiCatalogoDatalist();
         filterEpiCatalogoLista(document.getElementById('epiCatalogoSearchInput').value);
@@ -1128,7 +1350,7 @@ function calcularMetricasEpi(catalogoId) {
 
     const es = allEpiEstoque.find(x => x.epi_catalogo_id === catalogoId);
     const cat = allEpiCatalogo.find(x => x.id === catalogoId);
-    const saldo = es ? (es.quantidade_atual || 0) : 0;
+    const saldo = saldoDisponivelEpi(catalogoId);
     const minimo = es ? (es.quantidade_minima || 0) : 0;
     const custoUnit = Number(cat?.custo_unitario) || 0;
     const valorEstoque = saldo * custoUnit;
@@ -1227,9 +1449,9 @@ function filterEpiEstoqueLista(query) {
         itens = itens.filter(c => (c.descricao || '').toLowerCase().includes(q) || (c.ca || '').toLowerCase().includes(q) || (c.marca || '').toLowerCase().includes(q));
     }
     if (epiEstoqueFiltroAtual === 'com') {
-        itens = itens.filter(c => (estoquePorId.get(c.id)?.quantidade_atual || 0) > 0);
+        itens = itens.filter(c => saldoDisponivelEpi(c.id) > 0);
     } else if (epiEstoqueFiltroAtual === 'sem') {
-        itens = itens.filter(c => (estoquePorId.get(c.id)?.quantidade_atual || 0) <= 0);
+        itens = itens.filter(c => saldoDisponivelEpi(c.id) <= 0);
     }
 
     if (itens.length === 0) {
@@ -1512,7 +1734,7 @@ function renderEpiTabelaItensCompras() {
                         style="background: transparent; border: none; cursor: pointer; color: var(--primary); font-size: 14px; padding: 2px 3px;">📊</button>
             </td>
             <td style="padding: 6px; text-align: center;">${idx + 1}</td>
-            <td style="padding: 6px;"><b>${escapeHTML(cat.descricao)}</b></td>
+            <td style="padding: 6px;"><b>${escapeHTML(cat.descricao)}</b><div style="font-size:10px; color:var(--text-light);">${classificarCategoriaCompraEpi(cat) === 'FARDAMENTO' ? 'Fardamento' : 'EPI'}</div></td>
             <td style="padding: 6px; text-align: center;">${escapeHTML(tamStr)}</td>
             <td style="padding: 6px; text-align: center;">${escapeHTML(cat.ca || '—')}</td>
             <td style="padding: 6px; text-align: center;">${m.saldo}</td>
@@ -1560,23 +1782,14 @@ function fecharEpiSugestaoComprasModal() {
     if (formAdd) formAdd.style.display = 'none';
 }
 
-function imprimirSugestaoComprasEpi() {
-    if (epiItensSolicitacaoCompras.length === 0) {
-        alert('A lista de compras está vazia.');
-        return;
-    }
-
-    const incluirValores = !!document.getElementById('chkImprimirValoresCompras')?.checked;
-    const dataHoje = formatSimpleDate(toISODateLocal(new Date()));
-
+function montarFolhaPedidoCompraEpi(itens, tipoPedido, incluirValores, dataHoje) {
     let totalPecas = 0;
     let totalValor = 0;
-    epiItensSolicitacaoCompras.forEach(i => {
+    itens.forEach(i => {
         totalPecas += (i.sugestaoQtd || 0);
         totalValor += (i.valorSugestao || 0);
     });
-
-    const linhas = epiItensSolicitacaoCompras.map((m, i) => {
+    const linhas = itens.map((m, i) => {
         const cat = m.cat;
         const tamStr = cat.tamanho || (cat.descricao.match(/TAMANHO:\s*([^\s\-]+)/i)?.[1] || 'Único');
         const caStr = cat.ca ? `CA ${escapeHTML(cat.ca)}` : 'Conforme especificação';
@@ -1585,7 +1798,6 @@ function imprimirSugestaoComprasEpi() {
             <td style="text-align:right; font-weight:600;">${m.valorSugestao > 0 ? 'R$ ' + m.valorSugestao.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '—'}</td>
         ` : `<td style="text-align:center; color:#555;">${m.saldo} un (cobertura: ${m.coberturaDias}d)</td>
              <td style="color:#777; font-size:8.5px;">Aguardando cotação de suprimentos</td>`;
-
         return `<tr>
             <td style="text-align:center;">${i + 1}</td>
             <td><b>${escapeHTML(cat.descricao)}</b></td>
@@ -1595,7 +1807,6 @@ function imprimirSugestaoComprasEpi() {
             ${colunasValoresHtml}
         </tr>`;
     }).join('');
-
     const cabecalhoValoresTh = incluirValores ? `
         <th style="width:75px;">Custo Unit. Est.</th>
         <th style="width:85px;">Total Est.</th>
@@ -1603,16 +1814,64 @@ function imprimirSugestaoComprasEpi() {
         <th style="width:110px;">Estoque Atual</th>
         <th style="width:130px;">Observações da Cotação</th>
     `;
-
     const resumoOrcamentoHtml = incluirValores ? `
         <div class="campo" style="flex:1.5;"><b>ORÇAMENTO TOTAL ESTIMADO:</b> R$ ${totalValor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div>
     ` : '';
+    const tituloDoc = incluirValores
+        ? `ESTIMATIVA DE COMPRAS — PEDIDO DE ${tipoPedido} (ORÇAMENTO INTERNO)`
+        : `REQUISIÇÃO DE COMPRA — PEDIDO DE ${tipoPedido} (SESMT)`;
+    return `
+    <div class="folha" style="page-break-after: always; margin-bottom: 24px;">
+        <div class="cabecalho">
+            <img class="logo" src="${LOGO_COP_BASE64}" alt="COP" style="max-width:100%; max-height:48px; object-fit:contain;">
+            <div class="titulo">${tituloDoc}<br><span style="font-weight:400; font-size:11px;">Solicitação de Suprimentos para Atendimento ao Canteiro de Obras — pedido exclusivo de ${tipoPedido === 'FARDAMENTO' ? 'Fardamento' : 'EPI'}</span></div>
+        </div>
+        <div class="linha">
+            <div class="campo" style="flex:2;"><b>EMPRESA:</b> ${escapeHTML(EMPRESA_INFO.razaoSocial)}</div>
+            <div class="campo"><b>CNPJ:</b> ${escapeHTML(EMPRESA_INFO.cnpj)}</div>
+            <div class="campo"><b>DATA DE EMISSÃO:</b> ${dataHoje}</div>
+        </div>
+        <div class="linha">
+            <div class="campo"><b>TIPO DO PEDIDO:</b> ${tipoPedido === 'FARDAMENTO' ? 'FARDAMENTO' : 'EPI (inclui fardamento de eletricista / RF / NR-10)'}</div>
+            <div class="campo"><b>TOTAL DE ITENS:</b> ${itens.length} modelos</div>
+            <div class="campo"><b>QUANTIDADE TOTAL DE PEÇAS:</b> ${totalPecas} un/pares</div>
+            ${resumoOrcamentoHtml}
+        </div>
+        <table>
+            <thead><tr>
+                <th style="width:25px;">#</th>
+                <th>Especificação Técnica</th>
+                <th style="width:45px;">Tam</th>
+                <th style="width:85px;">CA Referência</th>
+                <th style="width:80px; background:#e0e7ff;">Qtd Solicitada</th>
+                ${cabecalhoValoresTh}
+            </tr></thead>
+            <tbody>${linhas}</tbody>
+        </table>
+        <div style="padding: 16px; margin-top: 24px; display: flex; justify-content: space-around; border-top: 1px solid #000; text-align: center; font-size: 11px;">
+            <div>____________________________________________<br><b>Engenharia de Segurança do Trabalho / Solicitante</b></div>
+            <div>____________________________________________<br><b>Setor de Compras / Aprovação de Cotação</b></div>
+        </div>
+    </div>`;
+}
 
-    const tituloDoc = incluirValores ? 'ESTIMATIVA DE COMPRAS DE EPI (ORÇAMENTO INTERNO)' : 'REQUISIÇÃO DE COMPRA DE EPI / MATERIAL (SESMT)';
+function imprimirSugestaoComprasEpi() {
+    if (epiItensSolicitacaoCompras.length === 0) {
+        alert('A lista de compras está vazia.');
+        return;
+    }
+
+    const incluirValores = !!document.getElementById('chkImprimirValoresCompras')?.checked;
+    const dataHoje = formatSimpleDate(toISODateLocal(new Date()));
+    const itensEpi = epiItensSolicitacaoCompras.filter(m => classificarCategoriaCompraEpi(m.cat) !== 'FARDAMENTO');
+    const itensFardamento = epiItensSolicitacaoCompras.filter(m => classificarCategoriaCompraEpi(m.cat) === 'FARDAMENTO');
+    const folhas = [];
+    if (itensEpi.length) folhas.push(montarFolhaPedidoCompraEpi(itensEpi, 'EPI', incluirValores, dataHoje));
+    if (itensFardamento.length) folhas.push(montarFolhaPedidoCompraEpi(itensFardamento, 'FARDAMENTO', incluirValores, dataHoje));
 
     const html = `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="UTF-8">
-<title>${tituloDoc} - ${escapeHTML(EMPRESA_INFO.razaoSocial)}</title>
+<title>Pedidos de compra EPI / Fardamento - ${escapeHTML(EMPRESA_INFO.razaoSocial)}</title>
 <style>
     body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; margin: 16px; }
     .folha { max-width: 1400px; margin: 0 auto; border: 2px solid #000; }
@@ -1632,40 +1891,76 @@ function imprimirSugestaoComprasEpi() {
 </style></head>
 <body>
     <div class="no-print"><button onclick="window.print()">🖨️ Imprimir / Salvar como PDF</button></div>
-    <div class="folha">
-        <div class="cabecalho">
-            <img class="logo" src="${LOGO_COP_BASE64}" alt="COP" style="max-width:100%; max-height:48px; object-fit:contain;">
-            <div class="titulo">${tituloDoc}<br><span style="font-weight:400; font-size:11px;">Solicitação de Suprimentos para Atendimento ao Canteiro de Obras</span></div>
-        </div>
-        <div class="linha">
-            <div class="campo" style="flex:2;"><b>EMPRESA:</b> ${escapeHTML(EMPRESA_INFO.razaoSocial)}</div>
-            <div class="campo"><b>CNPJ:</b> ${escapeHTML(EMPRESA_INFO.cnpj)}</div>
-            <div class="campo"><b>DATA DE EMISSÃO:</b> ${dataHoje}</div>
-        </div>
-        <div class="linha">
-            <div class="campo"><b>TOTAL DE ITENS:</b> ${epiItensSolicitacaoCompras.length} modelos</div>
-            <div class="campo"><b>QUANTIDADE TOTAL DE PEÇAS:</b> ${totalPecas} un/pares</div>
-            ${resumoOrcamentoHtml}
-        </div>
-        <table>
-            <thead><tr>
-                <th style="width:25px;">#</th>
-                <th>Especificação Técnica do EPI</th>
-                <th style="width:45px;">Tam</th>
-                <th style="width:85px;">CA Referência</th>
-                <th style="width:80px; background:#e0e7ff;">Qtd Solicitada</th>
-                ${cabecalhoValoresTh}
-            </tr></thead>
-            <tbody>${linhas}</tbody>
-        </table>
-        <div style="padding: 16px; margin-top: 24px; display: flex; justify-content: space-around; border-top: 1px solid #000; text-align: center; font-size: 11px;">
-            <div>____________________________________________<br><b>Engenharia de Segurança do Trabalho / Solicitante</b></div>
-            <div>____________________________________________<br><b>Setor de Compras / Aprovação de Cotação</b></div>
-        </div>
-    </div>
+    ${folhas.join('')}
 </body></html>`;
 
     abrirDocumentoBlob(html);
+}
+
+async function gerarRequisicoesSeparadasDoEstoque() {
+    if (typeof bloquearEdicaoSeNaoAutorizado === 'function' && bloquearEdicaoSeNaoAutorizado('compras')) return;
+    if (epiItensSolicitacaoCompras.length === 0) {
+        alert('A lista de compras está vazia.');
+        return;
+    }
+    const itensEpi = epiItensSolicitacaoCompras.filter(m => classificarCategoriaCompraEpi(m.cat) !== 'FARDAMENTO');
+    const itensFardamento = epiItensSolicitacaoCompras.filter(m => classificarCategoriaCompraEpi(m.cat) === 'FARDAMENTO');
+    if (!confirm(`Serão geradas requisições separadas:\n- Pedido de EPI: ${itensEpi.length} item(ns)\n- Pedido de Fardamento: ${itensFardamento.length} item(ns)\n\nFardamento de eletricista (RF/NR-10) entra no pedido de EPI. Confirma?`)) return;
+
+    try {
+        if (typeof allComprasRequisicoes === 'undefined' || !Array.isArray(allComprasRequisicoes) || allComprasRequisicoes.length === 0) {
+            allComprasRequisicoes = await supabaseFetch('compras_requisicoes', '?select=*');
+        }
+        const hoje = toISODateLocal(new Date());
+        const grupos = [];
+        if (itensEpi.length) grupos.push({ tipo: 'EPI', itens: itensEpi });
+        if (itensFardamento.length) grupos.push({ tipo: 'FARDAMENTO', itens: itensFardamento });
+        const criadas = [];
+        for (const grupo of grupos) {
+            const numero = typeof proximoNumeroRM === 'function' ? proximoNumeroRM() : String(Date.now()).slice(-3);
+            const row = {
+                id: numero,
+                data_emissao: hoje,
+                data_solicitada: null,
+                prioridade: 'media',
+                empresa: 'CONSÓRCIO OPERADOR DO PISF RAMAL DO AGRESTE',
+                depto_obra_local: 'ARCOVERDE - PE',
+                setor_solicitante: 'SMS',
+                eng_responsavel: 'JOÃO EVERTON DE SOUZA LIMEIRA',
+                aplicacao: grupo.tipo === 'FARDAMENTO' ? 'Reposição de fardamento comum (pedido exclusivo).' : 'Reposição de EPI / fardamento de eletricista (pedido exclusivo).',
+                itens: grupo.itens.map(m => ({
+                    qtd: m.sugestaoQtd,
+                    unid: 'UNID.',
+                    cor: '',
+                    tam: m.cat?.tamanho || '',
+                    codigo: m.catalogoId,
+                    descricao: m.cat?.descricao || m.catalogoId,
+                    referencia: m.cat?.ca || '',
+                    observacao: ''
+                })),
+                status: 'pendente',
+                data_recebimento: null,
+                observacoes: null,
+                arquivo_origem: null,
+                tipo_pedido: grupo.tipo
+            };
+            try {
+                await supabaseUpsert('compras_requisicoes', [row]);
+            } catch (errCol) {
+                if (!/tipo_pedido/i.test(String(errCol.message || ''))) throw errCol;
+                const semTipo = { ...row };
+                delete semTipo.tipo_pedido;
+                await supabaseUpsert('compras_requisicoes', [semTipo]);
+            }
+            allComprasRequisicoes.push(row);
+            criadas.push(`RM ${numero} (${grupo.tipo})`);
+        }
+        alert('Requisições geradas em pedidos separados: ' + criadas.join(' e ') + '.');
+        if (typeof renderComprasHistoricoLista === 'function') renderComprasHistoricoLista();
+    } catch (err) {
+        console.error('Erro ao gerar requisições separadas:', err);
+        alert('❌ Falha ao gerar as requisições: ' + err.message);
+    }
 }
 
 // Relatório de Estoque de EPI (2026-09-19)
@@ -1673,9 +1968,9 @@ function gerarRelatorioEstoqueEpi() {
     const estoquePorId = new Map(allEpiEstoque.map(es => [es.epi_catalogo_id, es]));
     let itens = allEpiCatalogo.filter(c => c.ativo !== false);
     if (epiEstoqueFiltroAtual === 'com') {
-        itens = itens.filter(c => (estoquePorId.get(c.id)?.quantidade_atual || 0) > 0);
+        itens = itens.filter(c => saldoDisponivelEpi(c.id) > 0);
     } else if (epiEstoqueFiltroAtual === 'sem') {
-        itens = itens.filter(c => (estoquePorId.get(c.id)?.quantidade_atual || 0) <= 0);
+        itens = itens.filter(c => saldoDisponivelEpi(c.id) <= 0);
     }
     itens = itens.slice().sort((a, b) => (a.descricao || '').localeCompare(b.descricao || ''));
     const filtroLabel = EPI_ESTOQUE_FILTRO_LABELS[epiEstoqueFiltroAtual] || 'Todos';
@@ -1683,7 +1978,7 @@ function gerarRelatorioEstoqueEpi() {
     let comSaldo = 0, semSaldo = 0, abaixoMinimo = 0;
     const linhas = itens.map((c, i) => {
         const es = estoquePorId.get(c.id);
-        const atual = es ? (es.quantidade_atual || 0) : 0;
+        const atual = saldoDisponivelEpi(c.id);
         const minimo = es ? (es.quantidade_minima || 0) : 0;
         let statusTxt = '🟢 OK';
         if (atual <= 0) { statusTxt = '🚫 Sem saldo'; semSaldo++; }
@@ -1782,7 +2077,7 @@ function abrirFormEpiEntrada(catalogoId) {
         itemInput.style.background = 'var(--bg)';
         qtdLabel.textContent = 'Saldo Atual (corrija o número direto) *';
         qtdInput.min = 0;
-        qtdInput.value = es ? es.quantidade_atual : 0;
+        qtdInput.value = es ? normalizarSaldoEstoqueEpi(es.quantidade_atual) : 0;
         minInput.value = es ? es.quantidade_minima : 0;
         if (custoInput) custoInput.value = cat.custo_unitario != null ? cat.custo_unitario : '';
         if (nfInput) nfInput.value = '';
@@ -1839,13 +2134,18 @@ async function salvarEpiEntrada() {
         return;
     }
     if (isNaN(valor) || valor < 0) {
-        statusEl.textContent = '❌ Informe uma quantidade válida.';
+        statusEl.textContent = '❌ Informe uma quantidade válida. O saldo não pode ser negativo.';
         statusEl.style.color = 'var(--danger)';
         return;
     }
 
     const existente = allEpiEstoque.find(es => es.epi_catalogo_id === catalogoId);
-    const novoSaldo = editCatalogoId ? valor : ((existente?.quantidade_atual || 0) + valor);
+    const novoSaldo = editCatalogoId ? valor : (saldoDisponivelEpi(catalogoId) + valor);
+    if (novoSaldo < 0) {
+        statusEl.textContent = '❌ O saldo de estoque não pode ficar negativo.';
+        statusEl.style.color = 'var(--danger)';
+        return;
+    }
     const row = {
         epi_catalogo_id: catalogoId,
         quantidade_atual: novoSaldo,
@@ -2315,6 +2615,28 @@ async function salvarEpiEntrega() {
     const form = document.getElementById('epiEntregaFormCard');
     const editId = form.dataset.editId;
     const id = editId || ('EPI_' + Date.now());
+    const entregaAnterior = editId ? allEpiEntregas.find(e => e.id === editId) : null;
+
+    if (!editId || entregaDeveMovimentarEstoque(entregaAnterior)) {
+        let saldoParaValidar = saldoDisponivelEpi(catalogoId);
+        if (editId && entregaAnterior && entregaAnterior.epi_catalogo_id === catalogoId && entregaDeveMovimentarEstoque(entregaAnterior)) {
+            saldoParaValidar += Number(entregaAnterior.quantidade) || 1;
+        }
+        const validacao = validarEntregaContraEstoque(catalogoId, qtd, saldoParaValidar);
+        if (!validacao.ok) {
+            statusEl.textContent = '❌ ' + validacao.mensagem;
+            statusEl.style.color = 'var(--danger)';
+            return;
+        }
+        if (editId && entregaAnterior && entregaAnterior.epi_catalogo_id !== catalogoId && entregaDeveMovimentarEstoque(entregaAnterior)) {
+            const validacaoNovoItem = validarEntregaContraEstoque(catalogoId, qtd);
+            if (!validacaoNovoItem.ok) {
+                statusEl.textContent = '❌ ' + validacaoNovoItem.mensagem;
+                statusEl.style.color = 'var(--danger)';
+                return;
+            }
+        }
+    }
 
     const row = {
         id,
@@ -2329,7 +2651,7 @@ async function salvarEpiEntrega() {
         motivo_reposicao: document.getElementById('epiEntregaForm_motivo').value || null,
         entregue_por: document.getElementById('epiEntregaForm_entreguePor').value.trim() || null,
         observacoes: document.getElementById('epiEntregaForm_obs').value.trim() || null,
-        origem: 'APP'
+        origem: entregaAnterior?.origem || 'APP'
     };
 
     statusEl.textContent = 'Salvando...';
@@ -2340,23 +2662,22 @@ async function salvarEpiEntrega() {
         if (idx >= 0) allEpiEntregas[idx] = { ...allEpiEntregas[idx], ...row };
         else allEpiEntregas.push(row);
 
-        // Só desconta do saldo quando o item já tem controle de estoque ativo (uma linha
-        // em epi_estoque criada por uma Entrada anterior) - itens nunca estocados não
-        // ganham uma linha "negativa" implícita só por causa de uma entrega, e o saldo
-        // pode ficar negativo sem travar o lançamento (o técnico tem o item na mão de
-        // qualquer forma; negativo aqui só sinaliza que o estoque está desatualizado).
         if (!editId) {
-            const estoqueExistente = allEpiEstoque.find(es => es.epi_catalogo_id === catalogoId);
-            if (estoqueExistente) {
-                const novoSaldo = { ...estoqueExistente, quantidade_atual: (estoqueExistente.quantidade_atual || 0) - qtd };
-                await supabaseUpsertEstoque([novoSaldo]);
-                const esIdx = allEpiEstoque.findIndex(es => es.epi_catalogo_id === catalogoId);
-                allEpiEstoque[esIdx] = novoSaldo;
+            await gravarSaldoEstoqueEpi(catalogoId, saldoDisponivelEpi(catalogoId) - qtd);
+        } else if (entregaAnterior && entregaDeveMovimentarEstoque(entregaAnterior)) {
+            const qtdAnterior = Number(entregaAnterior.quantidade) || 1;
+            if (entregaAnterior.epi_catalogo_id === catalogoId) {
+                const delta = qtdAnterior - qtd;
+                if (delta !== 0) await gravarSaldoEstoqueEpi(catalogoId, saldoDisponivelEpi(catalogoId) + delta);
+            } else {
+                await gravarSaldoEstoqueEpi(entregaAnterior.epi_catalogo_id, saldoDisponivelEpi(entregaAnterior.epi_catalogo_id) + qtdAnterior);
+                await gravarSaldoEstoqueEpi(catalogoId, saldoDisponivelEpi(catalogoId) - qtd);
             }
         }
 
         renderEpiEntregasResumo();
         filterEpiEntregasLista(document.getElementById('epiEntregasSearchInput')?.value || '');
+        if (typeof renderEpiEstoquePanel === 'function') renderEpiEstoquePanel();
         statusEl.textContent = '✅ Salvo com sucesso.';
         statusEl.style.color = 'var(--success)';
         setTimeout(() => fecharFormEpiEntrega(), 900);
@@ -2375,14 +2696,22 @@ async function excluirEpiEntregaAtual() {
     if (!confirm('Excluir esta entrega? Essa ação não pode ser desfeita.')) return;
 
     const statusEl = document.getElementById('epiEntregaFormStatus');
+    const entrega = allEpiEntregas.find(e => e.id === id);
     statusEl.textContent = 'Excluindo...';
     statusEl.style.color = 'var(--text-light)';
     try {
         await supabaseDelete('epi_entregas', id);
+        if (entrega && entregaDeveMovimentarEstoque(entrega) && entrega.epi_catalogo_id) {
+            const estorno = calcularEstornoExclusaoEntrega(entrega, saldoDisponivelEpi(entrega.epi_catalogo_id));
+            if (estorno.movimenta) {
+                await gravarSaldoEstoqueEpi(entrega.epi_catalogo_id, estorno.novoSaldo);
+            }
+        }
         allEpiEntregas = allEpiEntregas.filter(e => e.id !== id);
         renderEpiEntregasResumo();
         filterEpiEntregasLista(document.getElementById('epiEntregasSearchInput')?.value || '');
-        statusEl.textContent = '✅ Excluído com sucesso.';
+        if (typeof renderEpiEstoquePanel === 'function') renderEpiEstoquePanel();
+        statusEl.textContent = '✅ Excluído com sucesso. A quantidade foi estornada ao estoque quando a entrega havia baixado saldo.';
         statusEl.style.color = 'var(--success)';
         setTimeout(() => fecharFormEpiEntrega(), 900);
     } catch (err) {
@@ -2712,7 +3041,7 @@ function calcularConsumoComprasEpi() {
 
     itensFiltrados.forEach(c => {
         const es = estoquePorId.get(c.id);
-        const s = es ? (es.quantidade_atual || 0) : 0;
+        const s = saldoDisponivelEpi(c.id);
         saldoTotal += s;
         const cu = Number(c.custo_unitario) || 0;
         if (cu > 0) {
@@ -2797,7 +3126,7 @@ function calcularConsumoComprasEpi() {
     // 8. Desdobramento por Modelo da seleção
     const modelosArray = itensFiltrados.map(cat => {
         const es = estoquePorId.get(cat.id);
-        const saldo = es ? (es.quantidade_atual || 0) : 0;
+        const saldo = saldoDisponivelEpi(cat.id);
         const minimo = es ? (es.quantidade_minima || 0) : 0;
         const subEntregas = entregasJanela.filter(e => e.epi_catalogo_id === cat.id);
         const subQtd = subEntregas.reduce((acc, e) => acc + (Number(e.quantidade) || 1), 0);

@@ -4949,6 +4949,10 @@ async function salvarEdicaoColaborador() {
                 body: JSON.stringify({ nivel_acesso: nivel })
             });
             if (!rpcNivel.ok) throw new Error(`Falha ao alterar nível de acesso: ${await rpcNivel.text()}`);
+            const linhasNivel = await rpcNivel.json().catch(() => null);
+            if (!Array.isArray(linhasNivel) || linhasNivel.length === 0) {
+                throw new Error('O nível de acesso não foi atualizado no servidor.');
+            }
         }
 
         await registrarAuditLogDashboard('update', 'colaboradores_checklist', id, `${nome} (Mat. ${id})`, `Dados atualizados. Nível: ${nivel}`);
@@ -5144,6 +5148,19 @@ async function salvarNovoColaboradorInterno() {
         if (!ativacaoRes.ok || !ativacaoData || ativacaoData.success !== true) {
             throw new Error((ativacaoData && ativacaoData.error) || 'Cadastro criado, mas a conta de e-mail não foi ativada. Peça para a pessoa usar Definir ou recuperar senha.');
         }
+        let avisoSenhaExistente = '';
+        if (ativacaoData.already_active) {
+            try {
+                await sbAuth.auth.resetPasswordForEmail(email, {
+                    redirectTo: (typeof window !== 'undefined' && window.location && window.location.origin)
+                        ? (window.location.origin + '/')
+                        : 'https://app-checklist-seguranca.vercel.app/'
+                });
+                avisoSenhaExistente = ' A conta de e-mail já existia; enviamos um link para a pessoa definir a senha.';
+            } catch (_) {
+                avisoSenhaExistente = ' A conta de e-mail já existia e manteve a senha anterior. Peça para usar Definir ou recuperar senha.';
+            }
+        }
 
         if (nivel === 'Admin') {
             await fetch(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(matricula)}`, {
@@ -5161,7 +5178,7 @@ async function salvarNovoColaboradorInterno() {
 
         if (statusEl) {
             statusEl.style.color = '#10b981';
-            statusEl.textContent = '✅ Colaborador cadastrado com sucesso!';
+            statusEl.textContent = '✅ Colaborador cadastrado com sucesso!' + avisoSenhaExistente;
         }
 
         setTimeout(() => {

@@ -19,7 +19,7 @@ const html = fs.readFileSync(htmlPath, 'utf8');
 // 1. Verificação de marcação em dashboard/index.html
 assert.ok(html.includes('id="epiSubtabBtn-ranking"'), 'Botão da subaba Ranking deve existir em dashboard/index.html');
 assert.ok(html.includes('id="epiSubtab-ranking"'), 'Container da subaba Ranking deve existir em dashboard/index.html');
-assert.ok(html.includes('modules/epi_estoque.js?v=303.14'), 'Cache-buster de epi_estoque.js deve estar atualizado para v=303.14');
+assert.ok(html.includes('modules/epi_estoque.js?v=303.15'), 'Cache-buster de epi_estoque.js deve estar atualizado para v=303.15');
 
 // 2. Ambiente DOM mínimo em memória (sem rede, sem disco, sem subprocessos)
 const elements = {};

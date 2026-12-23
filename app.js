@@ -2,7 +2,7 @@
 // APP.JS - Checklist Segurança do Trabalho
 // ============================================
 
-const APP_VERSION = 'v303.61';
+const APP_VERSION = 'v303.62';
 
 function escapeHTML(str) {
     if (str === null || str === undefined) return '';
@@ -8550,6 +8550,7 @@ function converterParaAppFromSupabase(table, row) {
             senha: row.senha,
             nivelAcesso: row.nivel_acesso,
             email: row.email,
+            auth_user_id: row.auth_user_id || null,
             synced: true,
             supabase_synced: true
         };
@@ -9771,7 +9772,7 @@ async function alterarNivelAcessoOnlineSupabase(targetId, novoNivel) {
     const token = (typeof window.authTokenCampo === 'function') ? await window.authTokenCampo() : '';
     if (!token) return { success: false, error: 'Sessão de e-mail expirada. Entre de novo para alterar o nível de acesso.' };
 
-    const url = getSupabaseUrl() + '/rest/v1/colaboradores_checklist?id=eq.' + encodeURIComponent(String(targetId || '').trim().toUpperCase());
+    const url = getSupabaseUrl() + '/rest/v1/colaboradores_checklist?id=eq.' + encodeURIComponent(String(targetId || '').trim());
     const key = getSupabaseKey();
     try {
         const res = await fetch(url, {
@@ -9784,25 +9785,48 @@ async function alterarNivelAcessoOnlineSupabase(targetId, novoNivel) {
             },
             body: JSON.stringify({ nivel_acesso: novoNivel })
         });
-        if (res.ok) return { success: true };
-        return { success: false, error: `HTTP ${res.status}` };
+        if (!res.ok) return { success: false, error: `HTTP ${res.status}` };
+        const linhas = await res.json().catch(() => null);
+        if (!Array.isArray(linhas) || linhas.length === 0) {
+            return { success: false, error: 'O nível de acesso não foi atualizado no servidor.' };
+        }
+        return { success: true };
     } catch (e) {
         console.error('Erro ao alterar nível de acesso com a sessão Auth:', e);
         return { success: false, error: e.message };
     }
 }
 
-async function buscarColaboradorOnline(loginVal) {
+async function buscarColaboradorOnline(loginVal, authUserId) {
     if (!isSupabaseConfigured()) return null;
-    const loginUpper = loginVal.toUpperCase();
-    const loginLower = loginVal.toLowerCase();
+    const loginUpper = String(loginVal || '').toUpperCase();
+    const loginLower = String(loginVal || '').toLowerCase();
     try {
+        if (authUserId) {
+            const resUid = await supabaseFetch('colaboradores_checklist', {
+                query: `?select=id,nome,funcao,setor,empresa,matricula,validade_aso,ativo,nivel_acesso,email,created_at,auth_user_id&auth_user_id=eq.${encodeURIComponent(authUserId)}`
+            });
+            if (resUid.success && Array.isArray(resUid.data) && resUid.data.length === 1) {
+                const appUid = converterParaAppFromSupabase('colaboradores_checklist', resUid.data[0]);
+                if (appUid && appUid.id) {
+                    if (!appUid.senha) {
+                        const localUid = await getFromIndexedDB('colaboradores', appUid.id);
+                        if (localUid && localUid.senha) appUid.senha = localUid.senha;
+                    }
+                    await saveToIndexedDB('colaboradores', appUid, true);
+                    return appUid;
+                }
+            }
+        }
         const res = await supabaseFetch('colaboradores_checklist', {
             // 'senha' foi bloqueada para SELECT direto via API por segurança; selecionamos as demais colunas.
-            query: `?select=id,nome,funcao,setor,empresa,matricula,validade_aso,ativo,nivel_acesso,email,created_at&or=(matricula.eq.${encodeURIComponent(loginUpper)},email.eq.${encodeURIComponent(loginLower)})`
+            query: `?select=id,nome,funcao,setor,empresa,matricula,validade_aso,ativo,nivel_acesso,email,created_at,auth_user_id&or=(matricula.eq.${encodeURIComponent(loginUpper)},email.ilike.${encodeURIComponent(String(loginLower).replace(/%/g, '\\%').replace(/_/g, '\\_'))})`
         });
         if (res.success && Array.isArray(res.data) && res.data.length > 0) {
-            const row = res.data[0];
+            const emailBusca = String(loginVal || '').trim().toLowerCase();
+            const row = res.data.find(r => String(r.email || '').trim().toLowerCase() === emailBusca)
+                || (res.data.length === 1 ? res.data[0] : null);
+            if (!row) return null;
             const appObj = converterParaAppFromSupabase('colaboradores_checklist', row);
             if (appObj && appObj.id) {
                 if (!appObj.senha) {

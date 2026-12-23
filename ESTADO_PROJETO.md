@@ -4,6 +4,16 @@
 
 ## Última entrega em revisão em 23/12/2026
 
+**Painel e app de campo v303.62** · correções da revisão da Etapa C2
+
+- O login do painel busca o colaborador interno só por `auth_user_id`. Admin interno abre todas as abas e ignora convite restrito em `painel_usuarios`. Técnico sem convite entra como colaborador; se houver perfil restrito ativo, vale o convite.
+- Falha ao ler `painel_usuarios` interrompe o login, em vez de ampliar o acesso.
+- A sessão restaurada do painel confere o usuário Auth e espera o `signOut` local antes de liberar um login novo.
+- Troca de nível só confirma sucesso se o servidor devolver a linha alterada. Sync de checklist do admin não trata 401 como sucesso.
+- Cache-busters: `dashboard.js?v=303.62`, `modules/epi_estoque.js?v=303.15`, `modules/efetivo_ferias.js?v=303.4`, `app.js?v=234`, `auth-campo.js?v=303.62`, service worker `cache-v238`.
+
+## Entrega anterior em revisão em 23/12/2026
+
 **Painel e app de campo v303.61** · Etapa C2: login só com e-mail e senha Auth
 
 - O app de campo e o painel entram apenas com e-mail e senha do Supabase Auth. A ponte temporária por matrícula e o aviso de convivência saíram das duas telas.

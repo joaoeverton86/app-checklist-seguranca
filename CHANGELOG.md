@@ -6,6 +6,7 @@ Recorte inicial das mudanças integradas à branch principal. As datas são de i
 
 | Versão | Data | Entrega |
 | --- | --- | --- |
+| v303.62 | 23/12/2026 | Correções da revisão da C2: Admin interno com convite restrito entra com todas as abas; o login busca o colaborador por `auth_user_id`; falha ao ler `painel_usuarios` não amplia acesso; sessão restaurada confere o usuário Auth; troca de nível só confirma quando o servidor altera a linha. |
 | v303.61 | 23/12/2026 | Etapa C2: campo e painel entram só com e-mail e senha do Supabase Auth. A ponte por matrícula saiu das telas. Estoque de EPI e gestão de colaboradores usam o JWT. Sync de `colaboradores_checklist` fica restrito a administrador e não quebra a tela de não-admin. |
 | v303.60 | 23/12/2026 | Correções da revisão da C1: link de recuperação inválido deixa de prender o app, a senha nova encerra a sessão visual anterior, o erro de login volta ao vermelho e o painel usa `signOut` local também na limpeza em segundo plano. |
 | v303.59 | 23/12/2026 | Etapa C1: o app de campo passa a entrar com e-mail e senha no Supabase Auth, com `supabase-js` local, JWT nas consultas e no envio de fotos, recuperação de senha e fallback temporário por matrícula. A sincronização espera a sessão e, se o token expirar, pausa o envio sem apagar a fila offline. O logout do painel usa `scope: 'local'` para não derrubar o celular. |

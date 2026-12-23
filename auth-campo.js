@@ -261,11 +261,11 @@ function mostrarErroLoginCampo(errorDiv, texto) {
     errorDiv.style.display = 'block';
 }
 
-async function buscarColaboradorPorEmailCampo(email) {
+async function buscarColaboradorPorEmailCampo(email, authUserId) {
     const emailLimpo = String(email || '').trim().toLowerCase();
-    if (!emailLimpo) return null;
+    if (!emailLimpo && !authUserId) return null;
     if (typeof buscarColaboradorOnline === 'function' && typeof navigator !== 'undefined' && navigator.onLine) {
-        const online = await buscarColaboradorOnline(emailLimpo);
+        const online = await buscarColaboradorOnline(emailLimpo, authUserId);
         if (online) return online;
     }
     try {
@@ -337,7 +337,7 @@ async function realizarLoginAuthCampo() {
         mostrarErroLoginCampo(errorDiv, '❌ E-mail ou senha incorretos. Se ainda não definiu a senha Auth, use "Definir ou recuperar senha".');
         return false;
     }
-    const colab = await buscarColaboradorPorEmailCampo(data.user.email || email);
+    const colab = await buscarColaboradorPorEmailCampo(data.user.email || email, data.user.id);
     if (!colab) {
         try { await cliente.auth.signOut({ scope: 'local' }); } catch (_) { /* sessão recusada */ }
         mostrarErroLoginCampo(errorDiv, '❌ Conta autenticada, mas sem cadastro no app de campo. Fale com o administrador.');

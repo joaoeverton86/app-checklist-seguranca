@@ -2790,9 +2790,7 @@ async function salvarTerceiroEfetivo() {
 
             if (!resCk.ok) {
                 const errTxt = await resCk.text();
-                if (!(typeof erroPermissaoChecklist === 'function' && erroPermissaoChecklist(resCk.status, errTxt))) {
-                    throw new Error(`Falha HTTP ${resCk.status} ao sincronizar com colaboradores_checklist: ${errTxt}`);
-                }
+                throw new Error(`Falha HTTP ${resCk.status} ao sincronizar com colaboradores_checklist: ${errTxt}`);
             } else if (typeof allColaboradoresInternos !== 'undefined' && Array.isArray(allColaboradoresInternos)) {
                 const idxCk = allColaboradoresInternos.findIndex(c => String(c.id) === String(matricula));
                 if (idxCk >= 0) allColaboradoresInternos[idxCk] = { ...allColaboradoresInternos[idxCk], ...rowChecklist };
@@ -2803,8 +2801,6 @@ async function salvarTerceiroEfetivo() {
             console.error('Erro na sincronização com colaboradores_checklist:', errSync);
             if (typeof usuarioEhAdminChecklistPainel === 'function' && !usuarioEhAdminChecklistPainel()) {
                 // Não-admin não grava em colaboradores_checklist na C2; a tela de efetivo segue.
-            } else if (typeof erroPermissaoChecklist === 'function' && erroPermissaoChecklist(0, errSync && errSync.message)) {
-                // 403/42501 já tratados acima; mantém o efetivo salvo.
             } else {
                 throw new Error(`Falha de sincronização dupla: o registro foi salvo em colaboradores_efetivo, mas a sincronização com colaboradores_checklist falhou (${errSync.message}). A operação não foi homologada.`);
             }
@@ -2877,9 +2873,7 @@ async function alternarStatusTerceiro(id, ativoAtual) {
 
         if (!resCk.ok) {
             const errTxt = await resCk.text();
-            if (!(typeof erroPermissaoChecklist === 'function' && erroPermissaoChecklist(resCk.status, errTxt))) {
-                throw new Error(`Falha HTTP ${resCk.status} ao sincronizar com colaboradores_checklist: ${errTxt}`);
-            }
+            throw new Error(`Falha HTTP ${resCk.status} ao sincronizar com colaboradores_checklist: ${errTxt}`);
         }
         }
 
@@ -2889,7 +2883,7 @@ async function alternarStatusTerceiro(id, ativoAtual) {
             if (novoStatus) terceiro.dt_demissao = null;
             else if (!terceiro.dt_demissao) terceiro.dt_demissao = new Date().toISOString().slice(0, 10);
         }
-        if (typeof allColaboradoresInternos !== 'undefined' && Array.isArray(allColaboradoresInternos)) {
+        if (podeSync && typeof allColaboradoresInternos !== 'undefined' && Array.isArray(allColaboradoresInternos)) {
             const ck = allColaboradoresInternos.find(c => String(c.id) === String(id));
             if (ck) ck.ativo = novoStatus;
         }

@@ -27,7 +27,7 @@
 
 ## Etapa C2 · login só com Auth · aberta em 23/12/2026
 
-**Evidência disponível.** A v303.61 remove a ponte de matrícula no campo e no painel. O banco já restringe as tabelas a usuário autenticado. Falta homologar no preview: login por e-mail, definir/recuperar senha, fila offline com sessão expirada, gravação de estoque autenticada e edição de efetivo por não-admin sem quebrar a tela.
+**Evidência disponível.** A v303.62 remove a ponte de matrícula e corrige o login do painel: Admin interno com convite restrito volta a abrir todas as abas. O banco já restringe as tabelas a usuário autenticado. Falta homologar no preview: login por e-mail do Admin com todas as abas, definir/recuperar senha, fila offline com sessão expirada, gravação de estoque autenticada e edição de efetivo por não-admin sem quebrar a tela.
 
 **Como concluir.** Revisar o PR, homologar os fluxos acima e confirmar as URLs de retorno do Auth. Não fazer merge nem alterar o Supabase neste PR.
 

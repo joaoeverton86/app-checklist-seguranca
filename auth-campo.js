@@ -265,8 +265,10 @@ async function buscarColaboradorPorEmailCampo(email, authUserId) {
     const emailLimpo = String(email || '').trim().toLowerCase();
     if (!emailLimpo && !authUserId) return null;
     if (typeof buscarColaboradorOnline === 'function' && typeof navigator !== 'undefined' && navigator.onLine) {
-        const online = await buscarColaboradorOnline(emailLimpo, authUserId);
+        const estadoConsulta = {};
+        const online = await buscarColaboradorOnline(emailLimpo, authUserId, estadoConsulta);
         if (online) return online;
+        if (estadoConsulta.concluida || estadoConsulta.recusado) return null;
     }
     try {
         if (typeof getAllFromIndexedDB === 'function') {

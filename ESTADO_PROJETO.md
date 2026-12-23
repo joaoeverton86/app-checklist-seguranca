@@ -4,6 +4,13 @@
 
 ## Última entrega em revisão em 23/12/2026
 
+**Painel e app de campo v303.64** · recusa de identidade no login do campo
+
+- Se a consulta online concluir que o colaborador não pode entrar, o cache local não reabre o login.
+- Cache-busters: `dashboard.js?v=303.64`, `app.js?v=236`, `auth-campo.js?v=303.64`, service worker `cache-v240`.
+
+## Entrega anterior em revisão em 23/12/2026
+
 **Painel e app de campo v303.63** · correções da segunda revisão da Etapa C2
 
 - O login do campo recusa colaborador cujo `auth_user_id` pertence a outra conta, inclusive no cache local.

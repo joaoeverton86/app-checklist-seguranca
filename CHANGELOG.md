@@ -6,6 +6,7 @@ Recorte inicial das mudanças integradas à branch principal. As datas são de i
 
 | Versão | Data | Entrega |
 | --- | --- | --- |
+| v303.64 | 23/12/2026 | Login do campo: recusa online de identidade não cai mais no cache local. |
 | v303.63 | 23/12/2026 | Segunda revisão da C2: login do campo recusa colaborador de outro `auth_user_id`; perfil com “Admin” no nome não grava checklist; falha no e-mail de senha deixa de ser informada como envio. |
 | v303.62 | 23/12/2026 | Correções da revisão da C2: Admin interno com convite restrito entra com todas as abas; o login busca o colaborador por `auth_user_id`; falha ao ler `painel_usuarios` não amplia acesso; sessão restaurada confere o usuário Auth; troca de nível só confirma quando o servidor altera a linha. |
 | v303.61 | 23/12/2026 | Etapa C2: campo e painel entram só com e-mail e senha do Supabase Auth. A ponte por matrícula saiu das telas. Estoque de EPI e gestão de colaboradores usam o JWT. Sync de `colaboradores_checklist` fica restrito a administrador e não quebra a tela de não-admin. |

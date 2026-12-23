@@ -2,7 +2,7 @@
 // APP.JS - Checklist Segurança do Trabalho
 // ============================================
 
-const APP_VERSION = 'v303.63';
+const APP_VERSION = 'v303.64';
 
 function escapeHTML(str) {
     if (str === null || str === undefined) return '';
@@ -9797,10 +9797,11 @@ async function alterarNivelAcessoOnlineSupabase(targetId, novoNivel) {
     }
 }
 
-async function buscarColaboradorOnline(loginVal, authUserId) {
+async function buscarColaboradorOnline(loginVal, authUserId, estadoConsulta) {
     if (!isSupabaseConfigured()) return null;
     const loginUpper = String(loginVal || '').toUpperCase();
     const loginLower = String(loginVal || '').toLowerCase();
+    const marcar = (chave) => { if (estadoConsulta) estadoConsulta[chave] = true; };
     try {
         if (authUserId) {
             const resUid = await supabaseFetch('colaboradores_checklist', {
@@ -9814,21 +9815,31 @@ async function buscarColaboradorOnline(loginVal, authUserId) {
                         if (localUid && localUid.senha) appUid.senha = localUid.senha;
                     }
                     await saveToIndexedDB('colaboradores', appUid, true);
+                    marcar('concluida');
                     return appUid;
                 }
             }
-            if (resUid.success && Array.isArray(resUid.data) && resUid.data.length > 1) return null;
+            if (resUid.success && Array.isArray(resUid.data) && resUid.data.length > 1) {
+                marcar('concluida');
+                marcar('recusado');
+                return null;
+            }
         }
         const res = await supabaseFetch('colaboradores_checklist', {
             // 'senha' foi bloqueada para SELECT direto via API por segurança; selecionamos as demais colunas.
             query: `?select=id,nome,funcao,setor,empresa,matricula,validade_aso,ativo,nivel_acesso,email,created_at,auth_user_id&or=(matricula.eq.${encodeURIComponent(loginUpper)},email.ilike.${encodeURIComponent(String(loginLower).replace(/%/g, '\\%').replace(/_/g, '\\_'))})`
         });
-        if (res.success && Array.isArray(res.data) && res.data.length > 0) {
+        if (!res.success) return null;
+        marcar('concluida');
+        if (Array.isArray(res.data) && res.data.length > 0) {
             const emailBusca = String(loginVal || '').trim().toLowerCase();
             const row = res.data.find(r => String(r.email || '').trim().toLowerCase() === emailBusca)
                 || (res.data.length === 1 ? res.data[0] : null);
             if (!row) return null;
-            if (authUserId && row.auth_user_id && String(row.auth_user_id) !== String(authUserId)) return null;
+            if (authUserId && row.auth_user_id && String(row.auth_user_id) !== String(authUserId)) {
+                marcar('recusado');
+                return null;
+            }
             const appObj = converterParaAppFromSupabase('colaboradores_checklist', row);
             if (appObj && appObj.id) {
                 if (!appObj.senha) {

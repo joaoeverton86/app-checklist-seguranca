@@ -24,59 +24,34 @@
 </head>
 <body>
 
-    <!-- Login do painel (Fase A): matrícula/senha legado permanece como ponte temporária.
+    <!-- Login do painel (Etapa C2): somente e-mail e senha do Supabase Auth.
          A sessão visual fica em 'dashboard_session', separada do app de campo.
          Quem já logou no celular neste navegador precisa autenticar de novo no painel. -->
     <div id="dashboardLoginScreen" style="display:none; position:fixed; inset:0; background:var(--bg); z-index:9999; align-items:center; justify-content:center;">
         <div style="width:100%; max-width:380px; margin:20px; background:#fff; border:1px solid var(--border); border-radius:16px; padding:32px 28px; box-shadow:0 8px 32px rgba(0,0,0,0.08); box-sizing:border-box;">
             <div style="text-align:center; margin-bottom:22px;">
                 <div style="font-size:34px; margin-bottom:6px;">🛡️</div>
-                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.60</span></div>
+                <div style="font-weight:700; font-size:18px;">Painel Gerencial <span id="badgeVersaoDashboardLogin" style="font-size:11px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:6px; font-weight:700;">v303.64</span></div>
                 <div style="font-size:11px; color:var(--text-light); text-transform:uppercase; letter-spacing:.5px; margin-top:2px;">PISF Ramal do Agreste</div>
             </div>
-            <div style="display:flex; flex-direction:column; gap:12px;">
+            <div id="dbLoginPainelExternoForm" style="display:flex; flex-direction:column; gap:12px;">
                 <div>
-                    <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">Matrícula ou E-mail corporativo</label>
-                    <input type="text" id="dbLoginMatricula" placeholder="Digite sua matrícula ou e-mail..." style="width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:14px;" onkeydown="if(event.key==='Enter') document.getElementById('dbLoginSenha').focus();">
+                    <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">E-mail</label>
+                    <input type="email" id="dbLoginExternoEmail" placeholder="seu@email.com" autocomplete="username" style="width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:14px;" onkeydown="if(event.key==='Enter') document.getElementById('dbLoginExternoSenha').focus();">
                 </div>
                 <div>
                     <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">Senha</label>
-                    <input type="password" id="dbLoginSenha" placeholder="Digite sua senha..." style="width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:14px;" onkeydown="if(event.key==='Enter') realizarLoginDashboard();">
+                    <input type="password" id="dbLoginExternoSenha" placeholder="Digite sua senha..." autocomplete="current-password" style="width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:14px;" onkeydown="if(event.key==='Enter') realizarLoginPainelExterno();">
                 </div>
-
                 <div style="display:flex; align-items:center; justify-content:space-between; margin-top:2px;">
                     <label style="font-size:12px; color:var(--text-light); display:inline-flex; align-items:center; gap:6px; cursor:pointer; user-select:none;">
-                        <input type="checkbox" id="dbLoginLembrar" style="cursor:pointer;" checked> Lembrar matrícula ou e-mail neste dispositivo
+                        <input type="checkbox" id="dbLoginLembrar" style="cursor:pointer;" checked> Lembrar e-mail neste dispositivo
                     </label>
                 </div>
-
-                <button class="db-apply-btn" id="dbLoginBtn" style="margin-top:4px; padding:11px; font-size:14px;" onclick="realizarLoginDashboard()">🔑 Entrar</button>
-
+                <button class="db-apply-btn" id="dbLoginExternoBtn" style="padding:11px; font-size:14px;" onclick="realizarLoginPainelExterno()">🔑 Acessar com e-mail</button>
+                <div id="dbLoginExternoError" style="display:none; font-size:12px; color:var(--danger); font-weight:600; text-align:center;"></div>
                 <div id="dbLoginError" style="display:none; font-size:12px; color:var(--danger); font-weight:600; text-align:center;"></div>
-
-                <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; text-align:center;">
-                    <button type="button" class="db-clear-btn" style="padding:9px; font-size:13px; font-weight:600; color:var(--primary); border:1px dashed var(--primary); border-radius:8px; background:rgba(37,99,235,0.04); cursor:pointer;" onclick="abrirModalPrimeiroAcessoDashboard()">
-                        📝 Primeiro Acesso / Criar Senha
-                    </button>
-                    <div id="dbLoginPainelExternoToggle" style="margin-top:4px;">
-                        <a href="#" style="font-size:12px; color:var(--text-light); text-decoration:underline;" onclick="event.preventDefault(); alternarFormLoginPainelExterno();">Acessar com e-mail</a>
-                    </div>
-                    <a href="#" style="font-size:12px; color:var(--text-light); text-decoration:underline;" onclick="event.preventDefault(); abrirModalRecuperacaoSenhaAuth();">Definir ou recuperar senha Auth</a>
-                </div>
-
-                <div id="dbLoginPainelExternoForm" style="display:none; flex-direction:column; gap:12px; margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
-                    <div>
-                        <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">E-mail</label>
-                        <input type="email" id="dbLoginExternoEmail" placeholder="seu@email.com" style="width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:14px;" onkeydown="if(event.key==='Enter') document.getElementById('dbLoginExternoSenha').focus();">
-                    </div>
-                    <div>
-                        <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">Senha</label>
-                        <input type="password" id="dbLoginExternoSenha" placeholder="Digite sua senha..." style="width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:14px;" onkeydown="if(event.key==='Enter') realizarLoginPainelExterno();">
-                    </div>
-                    <button class="db-apply-btn" id="dbLoginExternoBtn" style="padding:11px; font-size:14px;" onclick="realizarLoginPainelExterno()">🔑 Entrar com e-mail</button>
-                    <div id="dbLoginExternoError" style="display:none; font-size:12px; color:var(--danger); font-weight:600; text-align:center;"></div>
-                    <a href="#" style="font-size:12px; color:var(--text-light); text-decoration:underline; text-align:center;" onclick="event.preventDefault(); abrirModalRecuperacaoSenhaAuth();">Esqueci a senha Auth</a>
-                </div>
+                <a href="#" style="font-size:12px; color:var(--text-light); text-decoration:underline; text-align:center;" onclick="event.preventDefault(); abrirModalRecuperacaoSenhaAuth();">Definir ou recuperar senha</a>
             </div>
         </div>
     </div>
@@ -89,7 +64,7 @@
                 <button class="db-clear-btn" onclick="fecharModalRecuperacaoSenhaAuth()">✕</button>
             </div>
             <p style="font-size:12px; color:var(--text-light); line-height:1.45; margin:0 0 12px;">
-                Informe o e-mail da conta. Enviaremos um link para criar ou redefinir a senha do Supabase Auth. A senha da matrícula do campo não é alterada por este fluxo.
+                Informe o e-mail da conta. Enviaremos um link para criar ou redefinir a senha de acesso.
             </p>
             <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">E-mail</label>
             <input type="email" id="recuperacaoSenhaAuthEmail" placeholder="seu@email.com" style="width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:14px;">
@@ -173,13 +148,11 @@
     </div>
 
     <div class="db-layout" id="dashboardApp" style="display:none;">
-        <div id="avisoConvivenciaAuthPainel" role="status" style="display:none; margin:12px 16px 0; padding:12px 14px; border:1px solid #f59e0b; background:#fffbeb; color:#92400e; border-radius:10px; font-size:12.5px; line-height:1.45;"></div>
-
         <nav class="db-sidebar">
             <div class="db-brand">
                 <div class="db-brand-icon">🛡️</div>
                 <div>
-                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.60</span></div>
+                    <div class="db-brand-title">Painel Gerencial <span id="badgeVersaoDashboardSidebar" style="font-size:10px; background:rgba(37,99,235,0.15); color:#2563eb; border:1px solid rgba(37,99,235,0.25); padding:1px 6px; border-radius:10px; font-weight:700; vertical-align:middle; margin-left:4px;">v303.64</span></div>
                     <div class="db-brand-sub">PISF Ramal do Agreste</div>
                 </div>
             </div>
@@ -10854,7 +10827,7 @@
                 <!-- SUB-ABA 1: COLABORADORES INTERNOS (APP & OBRA) -->
                 <div id="usuariosSubtab-colabs">
                     <p style="font-size: 12.5px; color: var(--text-light); margin-bottom: 14px;">
-                        Gestão das contas operacionais utilizadas no aplicativo de campo e no sistema. O Administrador pode cadastrar novos colaboradores, atualizar e-mails e <strong>redefinir senhas diretamente</strong> sem depender de e-mail OTP.
+                        Gestão das contas operacionais utilizadas no aplicativo de campo e no sistema. O Administrador autenticado pode cadastrar novos colaboradores, atualizar e-mails e enviar o link de <strong>definir ou recuperar senha</strong>.
                     </p>
 
                     <!-- Barra de Ações e Filtro -->
@@ -11018,13 +10991,13 @@
     <script src="../data.js?v=295"></script>
     <script src="logo_cop_base64.js?v=295"></script>
     <script src="../checklist-pendencias.js?v=1.3"></script>
-    <script src="dashboard.js?v=303.60"></script>
+    <script src="dashboard.js?v=303.64"></script>
     <script src="modules/treinamentos_ddsma.js?v=303.20"></script>
     <script src="modules/treinamentos_profissionais.js?v=1"></script>
     <script src="modules/kits_admissionais.js?v=4"></script>
-    <script src="modules/efetivo_ferias.js?v=303.2"></script>
+    <script src="modules/efetivo_ferias.js?v=303.4"></script>
     <script src="modules/ltcat.js?v=1.10"></script>
-    <script src="modules/ghe_os.js?v=303.7"></script>
+    <script src="modules/ghe_os.js?v=303.8"></script>
     <script src="modules/relatorio_sms_nc.js?v=303.7"></script>
     <script src="modules/relatorio_sms_fotos.js?v=303.3"></script>
     <script src="modules/relsms_importacao_segura.js?v=296"></script>
@@ -11033,7 +11006,7 @@
     <script src="modules/saude_psicossocial.js?v=303.7"></script>
     <script src="modules/pcmso.js?v=295"></script>
     <script src="modules/saude_prestadores.js?v=295"></script>
-    <script src="modules/epi_estoque.js?v=303.13"></script>
+    <script src="modules/epi_estoque.js?v=303.16"></script>
     <script src="modules/ambiental_compras_hht.js?v=303.9"></script>
     <script src="modules/apr_cipa.js?v=300.2"></script>
     <script src="modules/documentos_brigada.js?v=295.5"></script>
@@ -11254,23 +11227,15 @@ function filterMatrizEpi(q) {
         </div>
         <input type="hidden" id="redefSenhaTargetId">
         <div style="display:flex; flex-direction:column; gap:12px;">
-            <div>
-                <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">Nova Senha para o Colaborador</label>
-                <div style="position:relative;">
-                    <input type="password" id="redefSenhaNova" placeholder="Digite a nova senha (mínimo 4 caracteres)" style="width:100%; padding:9px 38px 9px 11px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:13px; background:var(--card); color:var(--text);">
-                    <button type="button" onclick="alternarVisibilidadeSenha('redefSenhaNova', this)" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; cursor:pointer; font-size:14px; color:var(--text-light);" title="Mostrar/ocultar senha">👁️</button>
-                </div>
-            </div>
-            <div>
-                <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">Confirmar Nova Senha</label>
-                <input type="password" id="redefSenhaConfirma" placeholder="Repita a nova senha" style="width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:13px; background:var(--card); color:var(--text);">
-            </div>
+            <p style="font-size:12.5px; color:var(--text-light); line-height:1.45; margin:0;">
+                O colaborador receberá um link no e-mail cadastrado para definir a senha de acesso. A senha antiga da matrícula deixa de ser usada no login.
+            </p>
             <div style="border-top:1px dashed var(--border); padding-top:10px; margin-top:2px;">
-                <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">Sua Senha de Administrador (para autorizar a troca)</label>
-                <input type="password" id="redefSenhaAdminPass" placeholder="Digite sua senha de login" style="width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:13px; background:var(--card); color:var(--text);">
+                <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">Sua senha de acesso (para autorizar a troca)</label>
+                <input type="password" id="redefSenhaAdminPass" placeholder="Digite sua senha de e-mail" style="width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:13px; background:var(--card); color:var(--text);">
             </div>
             <div style="display:flex; gap:8px; margin-top:6px;">
-                <button class="db-apply-btn" id="btnSalvarRedefSenha" style="flex:1; padding:10px;" onclick="salvarNovaSenhaColaborador()">💾 Salvar Nova Senha</button>
+                <button class="db-apply-btn" id="btnSalvarRedefSenha" style="flex:1; padding:10px;" onclick="salvarNovaSenhaColaborador()">📩 Enviar link de senha</button>
                 <button class="db-clear-btn" style="padding:10px;" onclick="fecharModalRedefinirSenha()">Cancelar</button>
             </div>
             <div id="redefSenhaStatus" style="font-size:12.5px;"></div>
@@ -11320,8 +11285,8 @@ function filterMatrizEpi(q) {
                 <div style="font-size:11px; color:var(--text-light); margin-top:3px;">Necessário para login oficial com chave criptográfica no Supabase Auth.</div>
             </div>
             <div id="wrapEditColabAdminPass" style="display:none; border-top:1px dashed var(--border); padding-top:10px;">
-                <label style="font-size:12px; font-weight:600; color:var(--primary); display:block; margin-bottom:4px;">Sua Senha de Administrador (exigida para alterar nível de acesso)</label>
-                <input type="password" id="editColabAdminPass" placeholder="Digite sua senha de login" style="width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:13px; background:var(--card); color:var(--text);">
+                <label style="font-size:12px; font-weight:600; color:var(--primary); display:block; margin-bottom:4px;">Sua senha de acesso (exigida para alterar nível de acesso)</label>
+                <input type="password" id="editColabAdminPass" placeholder="Digite sua senha de e-mail" style="width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:13px; background:var(--card); color:var(--text);">
             </div>
             <div style="display:flex; gap:8px; margin-top:6px;">
                 <button class="db-apply-btn" id="btnSalvarEditColab" style="flex:1; padding:10px;" onclick="salvarEdicaoColaborador()">💾 Salvar Alterações</button>
@@ -11368,7 +11333,7 @@ function filterMatrizEpi(q) {
                 </div>
             </div>
             <div>
-                <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">E-mail (opcional)</label>
+                <label style="font-size:12px; font-weight:600; color:var(--text-light); display:block; margin-bottom:4px;">E-mail *</label>
                 <input type="email" id="novoColabEmail" placeholder="nome@copramal.com.br" style="width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:8px; box-sizing:border-box; font-size:13px; background:var(--card); color:var(--text);">
             </div>
             <div>

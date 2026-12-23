@@ -59,7 +59,8 @@ const testes = [
     'dashboard/tests/sw_api_sem_cache.test.cjs',
     'dashboard/tests/documentos_lista_mestra.test.cjs',
     'dashboard/tests/epi_estoque_compras.test.cjs',
-    'dashboard/tests/fase_c1_auth_campo.test.cjs'
+    'dashboard/tests/fase_c1_auth_campo.test.cjs',
+    'dashboard/tests/fase_c2_auth.test.cjs'
 ];
 if (process.argv.includes('--list')) {
     console.log(testes.join('\n'));

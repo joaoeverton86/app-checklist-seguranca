@@ -2770,9 +2770,13 @@ async function salvarTerceiroEfetivo() {
         // ETAPA 1: Gravação na tabela colaboradores_efetivo
         await supabaseUpsert('colaboradores_efetivo', [rowEfetivo]);
 
-        // ETAPA 2: Sincronização obrigatória na tabela colaboradores_checklist
+        // ETAPA 2: Sincronização obrigatória na tabela colaboradores_checklist.
+        // A C2 restringe escrita nessa tabela a administradores. Não-admin grava o efetivo
+        // e não quebra a tela se o checklist recusar com 403/42501.
         try {
-            const token = typeof authTokenDashboard === 'function' ? await authTokenDashboard() : SUPABASE_KEY;
+            const token = typeof authTokenDashboard === 'function' ? await authTokenDashboard() : '';
+            const podeSync = typeof usuarioEhAdminChecklistPainel === 'function' ? usuarioEhAdminChecklistPainel() : false;
+            if (podeSync) {
             const resCk = await fetch(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?on_conflict=id`, {
                 method: 'POST',
                 headers: {
@@ -2787,18 +2791,19 @@ async function salvarTerceiroEfetivo() {
             if (!resCk.ok) {
                 const errTxt = await resCk.text();
                 throw new Error(`Falha HTTP ${resCk.status} ao sincronizar com colaboradores_checklist: ${errTxt}`);
-            }
-
-            // Atualiza allColaboradoresInternos em memória
-            if (typeof allColaboradoresInternos !== 'undefined' && Array.isArray(allColaboradoresInternos)) {
+            } else if (typeof allColaboradoresInternos !== 'undefined' && Array.isArray(allColaboradoresInternos)) {
                 const idxCk = allColaboradoresInternos.findIndex(c => String(c.id) === String(matricula));
                 if (idxCk >= 0) allColaboradoresInternos[idxCk] = { ...allColaboradoresInternos[idxCk], ...rowChecklist };
                 else allColaboradoresInternos.push(rowChecklist);
             }
+            }
         } catch (errSync) {
             console.error('Erro na sincronização com colaboradores_checklist:', errSync);
-            // REGRA MANDATÓRIA: NÃO apresentar sucesso quando houver falha de sincronização!
-            throw new Error(`Falha de sincronização dupla: o registro foi salvo em colaboradores_efetivo, mas a sincronização com colaboradores_checklist falhou (${errSync.message}). A operação não foi homologada.`);
+            if (typeof usuarioEhAdminChecklistPainel === 'function' && !usuarioEhAdminChecklistPainel()) {
+                // Não-admin não grava em colaboradores_checklist na C2; a tela de efetivo segue.
+            } else {
+                throw new Error(`Falha de sincronização dupla: o registro foi salvo em colaboradores_efetivo, mas a sincronização com colaboradores_checklist falhou (${errSync.message}). A operação não foi homologada.`);
+            }
         }
 
         // Limpa cache de headcount
@@ -2852,8 +2857,10 @@ async function alternarStatusTerceiro(id, ativoAtual) {
             dt_demissao: novoStatus ? null : (terceiro?.dt_demissao || new Date().toISOString().slice(0, 10))
         }]);
 
-        // 2. Sincroniza colaboradores_checklist
-        const token = typeof authTokenDashboard === 'function' ? await authTokenDashboard() : SUPABASE_KEY;
+        // 2. Sincroniza colaboradores_checklist só quando o usuário é admin.
+        const token = typeof authTokenDashboard === 'function' ? await authTokenDashboard() : '';
+        const podeSync = typeof usuarioEhAdminChecklistPainel === 'function' ? usuarioEhAdminChecklistPainel() : false;
+        if (podeSync) {
         const resCk = await fetch(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(id)}`, {
             method: 'PATCH',
             headers: {
@@ -2868,6 +2875,7 @@ async function alternarStatusTerceiro(id, ativoAtual) {
             const errTxt = await resCk.text();
             throw new Error(`Falha HTTP ${resCk.status} ao sincronizar com colaboradores_checklist: ${errTxt}`);
         }
+        }
 
         // Atualiza memória
         if (terceiro) {
@@ -2875,7 +2883,7 @@ async function alternarStatusTerceiro(id, ativoAtual) {
             if (novoStatus) terceiro.dt_demissao = null;
             else if (!terceiro.dt_demissao) terceiro.dt_demissao = new Date().toISOString().slice(0, 10);
         }
-        if (typeof allColaboradoresInternos !== 'undefined' && Array.isArray(allColaboradoresInternos)) {
+        if (podeSync && typeof allColaboradoresInternos !== 'undefined' && Array.isArray(allColaboradoresInternos)) {
             const ck = allColaboradoresInternos.find(c => String(c.id) === String(id));
             if (ck) ck.ativo = novoStatus;
         }

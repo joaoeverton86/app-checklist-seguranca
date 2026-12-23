@@ -227,7 +227,7 @@ function rotuloTipoPedidoCompra(tipo) {
 async function supabaseInserirEstoqueSeAusente(row) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/epi_estoque?on_conflict=epi_catalogo_id`, {
         method: 'POST',
-        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates' },
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await authTokenDashboard()}`, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates' },
         body: JSON.stringify([row])
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
@@ -273,7 +273,7 @@ function calcularStatusCaEpi(item) {
 async function supabaseUpsertEstoque(rows) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/epi_estoque?on_conflict=epi_catalogo_id`, {
         method: 'POST',
-        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await authTokenDashboard()}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
         body: JSON.stringify(rows)
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
@@ -4804,57 +4804,38 @@ function fecharModalRedefinirSenha() {
 
 async function salvarNovaSenhaColaborador() {
     const id = document.getElementById('redefSenhaTargetId').value;
-    const novaSenha = document.getElementById('redefSenhaNova').value;
-    const confirma = document.getElementById('redefSenhaConfirma').value;
     const adminPass = document.getElementById('redefSenhaAdminPass').value;
     const statusEl = document.getElementById('redefSenhaStatus');
     const btn = document.getElementById('btnSalvarRedefSenha');
 
-    if (!novaSenha || novaSenha.length < 4) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ A nova senha deve ter no mínimo 4 caracteres.'; }
-        return;
-    }
-    if (novaSenha !== confirma) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ A nova senha e a confirmação não conferem.'; }
-        return;
-    }
     if (!adminPass) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Digite sua senha de Administrador para autorizar a operação.'; }
+        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Digite sua senha de acesso para autorizar a operação.'; }
         return;
     }
 
-    const session = (typeof sessaoDashboardAtual === 'function') ? sessaoDashboardAtual() : null;
-    const adminMatricula = (session && session.matricula) || '76';
-
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ Salvando...'; }
-    if (statusEl) { statusEl.style.color = 'var(--text)'; statusEl.textContent = '⏳ Redefinindo senha no servidor...'; }
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Enviando...'; }
+    if (statusEl) { statusEl.style.color = 'var(--text)'; statusEl.textContent = '⏳ Confirmando sessão e enviando o link de senha...'; }
 
     try {
-        const rpcRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/redefinir_senha_por_admin`, {
-            method: 'POST',
-            headers: {
-                apikey: SUPABASE_KEY,
-                Authorization: `Bearer ${await authTokenDashboard()}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                p_admin_matricula: adminMatricula,
-                p_admin_senha: adminPass,
-                p_target_id: id,
-                p_nova_senha: novaSenha
-            })
-        });
-
-        if (!rpcRes.ok) {
-            const errTxt = await rpcRes.text();
-            throw new Error(`Falha ao redefinir senha (${rpcRes.status}): ${errTxt}`);
+        if (typeof confirmarAdministradorAuthPainel === 'function') {
+            await confirmarAdministradorAuthPainel(adminPass);
+        } else {
+            throw new Error('Sessão de administrador indisponível. Recarregue o painel.');
         }
+        const colab = (typeof allColaboradoresInternos !== 'undefined' ? allColaboradoresInternos : []).find(c => String(c.id) === String(id));
+        const emailColab = String((colab && colab.email) || '').trim().toLowerCase();
+        if (!emailColab) throw new Error('Este colaborador não tem e-mail cadastrado. Atualize o e-mail antes de redefinir a senha.');
+        const redirectTo = (typeof window !== 'undefined' && window.location && window.location.origin)
+            ? (window.location.origin + '/')
+            : 'https://app-checklist-seguranca.vercel.app/';
+        const { error } = await sbAuth.auth.resetPasswordForEmail(emailColab, { redirectTo });
+        if (error) throw error;
 
-        await registrarAuditLogDashboard('update', 'colaboradores_checklist', id, `Colaborador ${id}`, 'Senha redefinida pelo Administrador no Painel');
+        await registrarAuditLogDashboard('update', 'colaboradores_checklist', id, `Colaborador ${id}`, 'Link de definição de senha Auth enviado pelo Administrador no Painel');
 
         if (statusEl) {
             statusEl.style.color = '#10b981';
-            statusEl.textContent = '✅ Senha redefinida com sucesso!';
+            statusEl.textContent = '✅ Link de senha enviado para o e-mail do colaborador.';
         }
 
         setTimeout(() => {
@@ -4952,30 +4933,26 @@ async function salvarEdicaoColaborador() {
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
 
         if (nivelMudou) {
-            const session = (typeof sessaoDashboardAtual === 'function') ? sessaoDashboardAtual() : null;
-            const adminMatricula = (session && session.matricula) || '76';
-
-            const rpcRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verificar_login`, {
-                method: 'POST',
-                headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ p_login: adminMatricula, p_senha: adminPass })
-            });
-            const adminData = await rpcRes.json().catch(() => null);
-            if (!rpcRes.ok || !Array.isArray(adminData) || adminData.length === 0) {
-                throw new Error('Senha de Administrador incorreta ao tentar alterar nível de acesso.');
+            if (typeof confirmarAdministradorAuthPainel === 'function') {
+                await confirmarAdministradorAuthPainel(adminPass);
+            } else {
+                throw new Error('Sessão de administrador indisponível. Recarregue o painel.');
             }
-            const adminRow = adminData[0];
-            const rpcNivel = await fetch(`${SUPABASE_URL}/rest/v1/rpc/alterar_nivel_acesso`, {
-                method: 'POST',
-                headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    p_admin_matricula: adminRow.matricula || adminRow.id,
-                    p_admin_senha_hash: adminRow.senha,
-                    p_target_id: id,
-                    p_novo_nivel: nivel
-                })
+            const rpcNivel = await fetch(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(id)}`, {
+                method: 'PATCH',
+                headers: {
+                    apikey: SUPABASE_KEY,
+                    Authorization: `Bearer ${await authTokenDashboard()}`,
+                    'Content-Type': 'application/json',
+                    Prefer: 'return=representation'
+                },
+                body: JSON.stringify({ nivel_acesso: nivel })
             });
             if (!rpcNivel.ok) throw new Error(`Falha ao alterar nível de acesso: ${await rpcNivel.text()}`);
+            const linhasNivel = await rpcNivel.json().catch(() => null);
+            if (!Array.isArray(linhasNivel) || linhasNivel.length === 0) {
+                throw new Error('O nível de acesso não foi atualizado no servidor.');
+            }
         }
 
         await registrarAuditLogDashboard('update', 'colaboradores_checklist', id, `${nome} (Mat. ${id})`, `Dados atualizados. Nível: ${nivel}`);
@@ -5116,12 +5093,16 @@ async function salvarNovoColaboradorInterno() {
     const statusEl = document.getElementById('novoColabStatus');
     const btn = document.getElementById('btnSalvarNovoColab');
 
-    if (!matricula || !nome || !senha) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Matrícula, Nome e Senha são obrigatórios.'; }
+    if (!matricula || !nome || !senha || !email) {
+        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Matrícula, Nome, E-mail e Senha são obrigatórios.'; }
         return;
     }
-    if (senha.length < 4) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ A senha deve ter pelo menos 4 caracteres.'; }
+    if (!email.includes('@')) {
+        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Informe um e-mail válido para o login.'; }
+        return;
+    }
+    if (senha.length < 6) {
+        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ A senha deve ter pelo menos 6 caracteres.'; }
         return;
     }
 
@@ -5129,6 +5110,9 @@ async function salvarNovoColaboradorInterno() {
     if (statusEl) { statusEl.style.color = 'var(--text)'; statusEl.textContent = '⏳ Criando cadastro...'; }
 
     try {
+        if (typeof sessaoAuthPainelConfirmada === 'function' && !(await sessaoAuthPainelConfirmada())) {
+            throw new Error('Sessão de e-mail expirada. Entre de novo para cadastrar.');
+        }
         const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/cadastrar_conta`, {
             method: 'POST',
             headers: {
@@ -5141,7 +5125,7 @@ async function salvarNovoColaboradorInterno() {
                 p_nome: nome,
                 p_funcao: funcao,
                 p_setor: setor,
-                p_email: email || '',
+                p_email: email,
                 p_senha: senha
             })
         });
@@ -5149,6 +5133,35 @@ async function salvarNovoColaboradorInterno() {
         if (!res.ok) {
             const errTxt = await res.text();
             throw new Error(errTxt);
+        }
+
+        const ativacaoRes = await fetch(`${SUPABASE_URL}/functions/v1/ativar-conta-auth`, {
+            method: 'POST',
+            headers: {
+                apikey: SUPABASE_KEY,
+                Authorization: `Bearer ${await authTokenDashboard()}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ login: email, senha: senha })
+        });
+        const ativacaoData = await ativacaoRes.json().catch(() => ({}));
+        if (!ativacaoRes.ok || !ativacaoData || ativacaoData.success !== true) {
+            throw new Error((ativacaoData && ativacaoData.error) || 'Cadastro criado, mas a conta de e-mail não foi ativada. Peça para a pessoa usar Definir ou recuperar senha.');
+        }
+        let avisoSenhaExistente = '';
+        if (ativacaoData.already_active) {
+            try {
+                const reset = await sbAuth.auth.resetPasswordForEmail(email, {
+                    redirectTo: (typeof window !== 'undefined' && window.location && window.location.origin)
+                        ? (window.location.origin + '/')
+                        : 'https://app-checklist-seguranca.vercel.app/'
+                });
+                avisoSenhaExistente = (reset && reset.error)
+                    ? ' A conta de e-mail já existia e o link de senha não foi enviado. Peça para usar Definir ou recuperar senha.'
+                    : ' A conta de e-mail já existia; enviamos um link para a pessoa definir a senha.';
+            } catch (_) {
+                avisoSenhaExistente = ' A conta de e-mail já existia e manteve a senha anterior. Peça para usar Definir ou recuperar senha.';
+            }
         }
 
         if (nivel === 'Admin') {
@@ -5167,7 +5180,7 @@ async function salvarNovoColaboradorInterno() {
 
         if (statusEl) {
             statusEl.style.color = '#10b981';
-            statusEl.textContent = '✅ Colaborador cadastrado com sucesso!';
+            statusEl.textContent = '✅ Colaborador cadastrado com sucesso!' + avisoSenhaExistente;
         }
 
         setTimeout(() => {

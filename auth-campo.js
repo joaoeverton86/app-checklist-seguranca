@@ -1,7 +1,6 @@
 // ============================================
-// AUTH DO APP DE CAMPO — Etapa C1 (convivência curta)
-// Login novo: e-mail + senha no Supabase Auth.
-// Login legado (matrícula / verificar_login) permanece só como ponte temporária.
+// AUTH DO APP DE CAMPO — Etapa C2
+// Login único: e-mail + senha no Supabase Auth.
 // A sessão Auth do campo usa chave própria, isolada do painel.
 // ============================================
 
@@ -12,7 +11,6 @@ var recuperacaoSenhaAuthCampoPendente = false;
 var recuperacaoSenhaAuthCampoAtiva = false;
 var observacaoAuthCampoIniciada = false;
 var syncCampoPausadaPorAuth = false;
-var modoLoginCampoAtual = 'auth';
 var promessaAuthCampoPronta = null;
 
 function urlCampoContemRecuperacaoSenhaAuth() {
@@ -120,8 +118,7 @@ async function obterSessaoAuthCampo() {
     }
 }
 
-// JWT do usuário autenticado, quando houver sessão Auth ativa.
-// Sem sessão Auth, devolve a anon key só durante a convivência C1.
+// JWT do usuário autenticado. Sem sessão Auth, não devolve a chave anônima.
 async function authTokenCampo() {
     try {
         if (recuperacaoSenhaAuthCampoAtiva) {
@@ -129,8 +126,8 @@ async function authTokenCampo() {
         }
         const sessao = await obterSessaoAuthCampo();
         if (sessao && sessao.access_token) return sessao.access_token;
-    } catch (_) { /* cai no fallback de convivência */ }
-    return (typeof getSupabaseKey === 'function') ? getSupabaseKey() : '';
+    } catch (_) { /* sessão Auth indisponível nesta carga */ }
+    return '';
 }
 
 async function cabecalhosSupabaseCampo(extras) {
@@ -162,31 +159,29 @@ async function garantirSessaoParaSincronizarCampo() {
     }
 
     const cliente = obterClienteAuthCampo();
-    if (sessaoVisual.auth_user_id) {
-        if (!cliente) {
-            marcarPausaSyncPorAuthCampo(true);
-            return { ok: false, motivo: 'auth_indisponivel', pedirRelogin: true };
-        }
-        let sessaoAuth = await obterSessaoAuthCampo();
-        if (!sessaoAuth || !sessaoAuth.access_token) {
-            try {
-                const renovada = await cliente.auth.refreshSession();
-                sessaoAuth = renovada && renovada.data ? renovada.data.session : null;
-            } catch (_) {
-                sessaoAuth = null;
-            }
-        }
-        if (!sessaoAuth || !sessaoAuth.access_token) {
-            marcarPausaSyncPorAuthCampo(true);
-            return { ok: false, motivo: 'auth_expirada', pedirRelogin: true };
-        }
-        marcarPausaSyncPorAuthCampo(false);
-        return { ok: true, modo: 'auth', token: sessaoAuth.access_token };
+    if (!sessaoVisual.auth_user_id) {
+        marcarPausaSyncPorAuthCampo(true);
+        return { ok: false, motivo: 'auth_expirada', pedirRelogin: true };
     }
-
-    // Convivência C1: sessão legado ainda sincroniza, com aviso para migrar ao Auth.
+    if (!cliente) {
+        marcarPausaSyncPorAuthCampo(true);
+        return { ok: false, motivo: 'auth_indisponivel', pedirRelogin: true };
+    }
+    let sessaoAuth = await obterSessaoAuthCampo();
+    if (!sessaoAuth || !sessaoAuth.access_token) {
+        try {
+            const renovada = await cliente.auth.refreshSession();
+            sessaoAuth = renovada && renovada.data ? renovada.data.session : null;
+        } catch (_) {
+            sessaoAuth = null;
+        }
+    }
+    if (!sessaoAuth || !sessaoAuth.access_token) {
+        marcarPausaSyncPorAuthCampo(true);
+        return { ok: false, motivo: 'auth_expirada', pedirRelogin: true };
+    }
     marcarPausaSyncPorAuthCampo(false);
-    return { ok: true, modo: 'legado' };
+    return { ok: true, modo: 'auth', token: sessaoAuth.access_token };
 }
 
 async function inicializarAuthCampo() {
@@ -197,7 +192,11 @@ async function inicializarAuthCampo() {
             aplicarPausaRecuperacaoSenhaAuthCampo();
             await confirmarOuInvalidarLinkRecuperacaoCampo();
         }
-        if (sessaoVisualCampoAtual() && sessaoVisualCampoAtual().auth_user_id) {
+        const sessaoVisual = sessaoVisualCampoAtual();
+        if (sessaoVisual && !sessaoVisual.auth_user_id) {
+            try { localStorage.removeItem(CHAVE_SESSAO_CAMPO); } catch (_) { /* storage indisponível */ }
+            try { await encerrarSessaoAuthCampo(); } catch (_) { /* sessão local já encerrada */ }
+        } else if (sessaoVisual && sessaoVisual.auth_user_id) {
             await garantirSessaoParaSincronizarCampo();
         }
         if (typeof atualizarAvisoSessaoAuthCampo === 'function') atualizarAvisoSessaoAuthCampo();
@@ -262,30 +261,23 @@ function mostrarErroLoginCampo(errorDiv, texto) {
     errorDiv.style.display = 'block';
 }
 
-function alternarModoLoginCampo(modo) {
-    modoLoginCampoAtual = (modo === 'legado') ? 'legado' : 'auth';
-    window.modoLoginCampoAtual = modoLoginCampoAtual;
-    const blocoAuth = document.getElementById('loginCampoBlocoAuth');
-    const blocoLegado = document.getElementById('loginCampoBlocoLegado');
-    const linkLegado = document.getElementById('loginCampoLinkLegado');
-    const linkAuth = document.getElementById('loginCampoLinkAuth');
-    if (blocoAuth) blocoAuth.style.display = modoLoginCampoAtual === 'auth' ? 'flex' : 'none';
-    if (blocoLegado) blocoLegado.style.display = modoLoginCampoAtual === 'legado' ? 'flex' : 'none';
-    if (linkLegado) linkLegado.style.display = modoLoginCampoAtual === 'auth' ? 'inline' : 'none';
-    if (linkAuth) linkAuth.style.display = modoLoginCampoAtual === 'legado' ? 'inline' : 'none';
-}
-
-async function buscarColaboradorPorEmailCampo(email) {
+async function buscarColaboradorPorEmailCampo(email, authUserId) {
     const emailLimpo = String(email || '').trim().toLowerCase();
-    if (!emailLimpo) return null;
+    if (!emailLimpo && !authUserId) return null;
     if (typeof buscarColaboradorOnline === 'function' && typeof navigator !== 'undefined' && navigator.onLine) {
-        const online = await buscarColaboradorOnline(emailLimpo);
+        const estadoConsulta = {};
+        const online = await buscarColaboradorOnline(emailLimpo, authUserId, estadoConsulta);
         if (online) return online;
+        if (estadoConsulta.concluida || estadoConsulta.recusado) return null;
     }
     try {
         if (typeof getAllFromIndexedDB === 'function') {
             const lista = await getAllFromIndexedDB('colaboradores');
-            return (lista || []).find(c => String(c.email || '').trim().toLowerCase() === emailLimpo) || null;
+            return (lista || []).find(c => {
+                if (String(c.email || '').trim().toLowerCase() !== emailLimpo) return false;
+                if (authUserId && c.auth_user_id && String(c.auth_user_id) !== String(authUserId)) return false;
+                return true;
+            }) || null;
         }
     } catch (_) { /* cache local indisponível */ }
     return null;
@@ -332,16 +324,16 @@ async function realizarLoginAuthCampo() {
         return false;
     }
     if (!email.includes('@')) {
-        mostrarErroLoginCampo(errorDiv, '❌ Use o e-mail cadastrado. A matrícula fica só no acesso temporário.');
+        mostrarErroLoginCampo(errorDiv, '❌ Use o e-mail cadastrado.');
         return false;
     }
     const cliente = obterClienteAuthCampo();
     if (!cliente) {
-        mostrarErroLoginCampo(errorDiv, '❌ Autenticação indisponível neste aparelho. Use o acesso temporário ou reconecte.');
+        mostrarErroLoginCampo(errorDiv, '❌ Autenticação indisponível neste aparelho. Reconecte e tente de novo.');
         return false;
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        mostrarErroLoginCampo(errorDiv, '❌ Sem internet. Reconecte para entrar com e-mail e senha, ou use o acesso temporário offline.');
+        mostrarErroLoginCampo(errorDiv, '❌ Sem internet. Reconecte para entrar com e-mail e senha.');
         return false;
     }
     if (typeof showToast === 'function') showToast('Verificando e-mail e senha...');
@@ -351,7 +343,7 @@ async function realizarLoginAuthCampo() {
         mostrarErroLoginCampo(errorDiv, '❌ E-mail ou senha incorretos. Se ainda não definiu a senha Auth, use "Definir ou recuperar senha".');
         return false;
     }
-    const colab = await buscarColaboradorPorEmailCampo(data.user.email || email);
+    const colab = await buscarColaboradorPorEmailCampo(data.user.email || email, data.user.id);
     if (!colab) {
         try { await cliente.auth.signOut({ scope: 'local' }); } catch (_) { /* sessão recusada */ }
         mostrarErroLoginCampo(errorDiv, '❌ Conta autenticada, mas sem cadastro no app de campo. Fale com o administrador.');
@@ -369,26 +361,6 @@ async function realizarLoginAuthCampo() {
         auth_modo: 'email'
     });
     return true;
-}
-
-async function tentarAtualizarSessaoAuthAposLoginLegado(loginVal, senha, colab) {
-    const email = String((colab && colab.email) || (String(loginVal || '').includes('@') ? loginVal : '') || '').trim().toLowerCase();
-    if (!email || !senha) return false;
-    const cliente = obterClienteAuthCampo();
-    if (!cliente || (typeof navigator !== 'undefined' && navigator.onLine === false)) return false;
-    try {
-        const { data, error } = await cliente.auth.signInWithPassword({ email: email, password: senha });
-        if (error || !data || !data.session || !data.user) return false;
-        const sessao = sessaoVisualCampoAtual() || {};
-        sessao.email = data.user.email || email;
-        sessao.auth_user_id = data.user.id;
-        sessao.auth_modo = 'email';
-        gravarSessaoVisualCampo(sessao);
-        marcarPausaSyncPorAuthCampo(false);
-        return true;
-    } catch (_) {
-        return false;
-    }
 }
 
 async function solicitarRecuperacaoSenhaAuthCampo() {
@@ -501,22 +473,11 @@ async function encerrarSessaoAuthCampo() {
 }
 
 function atualizarAvisoSessaoAuthCampo() {
-    const aviso = document.getElementById('avisoConvivenciaAuthCampo');
     const avisoExp = document.getElementById('avisoSessaoAuthExpiradaCampo');
     const sessao = sessaoVisualCampoAtual();
     if (avisoExp) {
         avisoExp.style.display = (sessao && syncCampoPausadaPorAuth) ? 'block' : 'none';
     }
-    if (!aviso) return;
-    if (!sessao || recuperacaoSenhaAuthCampoAtiva) {
-        aviso.style.display = 'none';
-        return;
-    }
-    if (sessao.auth_user_id && !syncCampoPausadaPorAuth) {
-        aviso.style.display = 'none';
-        return;
-    }
-    aviso.style.display = 'block';
 }
 
 function dispararSyncAposLoginCampo() {
@@ -546,18 +507,15 @@ function dispararSyncAposLoginCampo() {
 window.CHAVE_AUTH_CAMPO = CHAVE_AUTH_CAMPO;
 window.recuperacaoSenhaAuthCampoPendente = recuperacaoSenhaAuthCampoPendente;
 window.recuperacaoSenhaAuthCampoAtiva = recuperacaoSenhaAuthCampoAtiva;
-window.modoLoginCampoAtual = modoLoginCampoAtual;
 window.inicializarAuthCampo = inicializarAuthCampo;
 window.authTokenCampo = authTokenCampo;
 window.cabecalhosSupabaseCampo = cabecalhosSupabaseCampo;
 window.garantirSessaoParaSincronizarCampo = garantirSessaoParaSincronizarCampo;
 window.realizarLoginAuthCampo = realizarLoginAuthCampo;
-window.tentarAtualizarSessaoAuthAposLoginLegado = tentarAtualizarSessaoAuthAposLoginLegado;
 window.solicitarRecuperacaoSenhaAuthCampo = solicitarRecuperacaoSenhaAuthCampo;
 window.salvarNovaSenhaAuthCampo = salvarNovaSenhaAuthCampo;
 window.encerrarSessaoAuthCampo = encerrarSessaoAuthCampo;
 window.atualizarAvisoSessaoAuthCampo = atualizarAvisoSessaoAuthCampo;
-window.alternarModoLoginCampo = alternarModoLoginCampo;
 window.aplicarPausaRecuperacaoSenhaAuthCampo = aplicarPausaRecuperacaoSenhaAuthCampo;
 window.cancelarDefinicaoSenhaAuthCampo = cancelarDefinicaoSenhaAuthCampo;
 window.confirmarOuInvalidarLinkRecuperacaoCampo = confirmarOuInvalidarLinkRecuperacaoCampo;

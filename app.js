@@ -2,7 +2,7 @@
 // APP.JS - Checklist Segurança do Trabalho
 // ============================================
 
-const APP_VERSION = 'v303.60';
+const APP_VERSION = 'v303.64';
 
 function escapeHTML(str) {
     if (str === null || str === undefined) return '';
@@ -330,11 +330,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (sessionStr) {
         try {
             const session = JSON.parse(sessionStr);
-            updateNavigationForRole(session.role);
-            updateWelcomeBanner();
-            if (typeof window.atualizarAvisoSessaoAuthCampo === 'function') window.atualizarAvisoSessaoAuthCampo();
-            await seguirParaHomeOuChecklistDoPainel();
-            verificarEAtualizarPapelSessao();
+            if (!session || !session.auth_user_id) {
+                localStorage.removeItem('active_session');
+                showPage('pageLogin');
+            } else {
+                updateNavigationForRole(session.role);
+                updateWelcomeBanner();
+                if (typeof window.atualizarAvisoSessaoAuthCampo === 'function') window.atualizarAvisoSessaoAuthCampo();
+                await seguirParaHomeOuChecklistDoPainel();
+                verificarEAtualizarPapelSessao();
+            }
         } catch (e) {
             console.error('Erro ao restaurar sessão:', e);
             localStorage.removeItem('active_session');
@@ -3025,7 +3030,7 @@ async function uploadFotoParaSupabase(fotoId, blob) {
             })
             : {
                 'apikey': getSupabaseKey(),
-                'Authorization': `Bearer ${getSupabaseKey()}`,
+                'Authorization': `Bearer ${(typeof window.authTokenCampo === 'function' ? await window.authTokenCampo() : '')}`,
                 'Content-Type': 'image/jpeg',
                 'x-upsert': 'true'
             };
@@ -4308,7 +4313,7 @@ async function supabaseFetch(table, options = {}) {
 
     const method = options.method || 'GET';
     const endpoint = `${url}/rest/v1/${table}${options.query || ''}`;
-    const token = (typeof window.authTokenCampo === 'function') ? await window.authTokenCampo() : key;
+    const token = (typeof window.authTokenCampo === 'function') ? await window.authTokenCampo() : '';
     const headers = {
         'apikey': key,
         'Authorization': `Bearer ${token}`,
@@ -8545,6 +8550,7 @@ function converterParaAppFromSupabase(table, row) {
             senha: row.senha,
             nivelAcesso: row.nivel_acesso,
             email: row.email,
+            auth_user_id: row.auth_user_id || null,
             synced: true,
             supabase_synced: true
         };
@@ -9701,10 +9707,7 @@ async function sha256(message) {
 //
 // A conta em si nunca teve um passo de re-hash automático pra todo mundo de uma vez -
 // não dá pra converter um hash SHA-256 existente pra bcrypt sem saber a senha em texto
-// puro. Em vez disso, o RPC verificar_login() no Supabase faz a migração "preguiçosa":
-// aceita tanto o formato novo (bcrypt, prefixo "$2") quanto o antigo (SHA-256 legado) e,
-// se a senha bater no formato antigo, já regrava o hash em bcrypt na mesma chamada - cada
-// colaborador migra sozinho no próximo login online, sem precisar redefinir senha.
+// puro. O login do campo passou a ser só e-mail e senha no Supabase Auth.
 function bcryptDisponivel() {
     return typeof dcodeIO !== 'undefined' && !!dcodeIO.bcrypt;
 }
@@ -9726,48 +9729,10 @@ async function compararSenhaComHash(senhaDigitada, hashArmazenado) {
     return (await sha256(senhaDigitada)) === hashArmazenado;
 }
 
-async function loginOnlineSupabase(loginVal, senha) {
-    if (!isSupabaseConfigured()) return null;
-    const url = getSupabaseUrl() + '/rest/v1/rpc/verificar_login';
-    const key = getSupabaseKey();
-    try {
-        // Vai a senha em texto puro (protegida pelo HTTPS da própria chamada) - é o RPC no
-        // Postgres que faz a comparação com bcrypt, nunca o cliente. Mandar só um hash pré-
-        // calculado (como antes) não permitiria usar bcrypt de verdade aqui: bcrypt precisa
-        // da senha original pra extrair o sal já embutido no hash salvo e comparar de novo.
-        const res = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'apikey': key,
-                'Authorization': `Bearer ${key}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                p_login: loginVal,
-                p_senha: senha
-            })
-        });
-
-        if (res.status === 200) {
-            const data = await res.json();
-            if (Array.isArray(data) && data.length > 0) {
-                const row = data[0];
-                const appObj = converterParaAppFromSupabase('colaboradores_checklist', row);
-                if (appObj && appObj.id) {
-                    appObj.senha = row.senha; // Hash real (bcrypt) devolvido pelo RPC, salvo pra permitir login offline depois.
-                    await saveToIndexedDB('colaboradores', appObj, true);
-                    return appObj;
-                }
-            }
-        }
-    } catch (e) {
-        console.error('Erro ao verificar login online via RPC:', e);
-    }
-    return null;
-}
-
 async function cadastrarContaOnlineSupabase(payload) {
     if (!isSupabaseConfigured() || !navigator.onLine) return { success: false, offline: true };
+    const token = (typeof window.authTokenCampo === 'function') ? await window.authTokenCampo() : '';
+    if (!token) return { success: false, error: 'Entre com e-mail e senha para sincronizar o cadastro.' };
     const url = getSupabaseUrl() + '/rest/v1/rpc/cadastrar_conta';
     const key = getSupabaseKey();
     try {
@@ -9775,7 +9740,7 @@ async function cadastrarContaOnlineSupabase(payload) {
             method: 'POST',
             headers: {
                 'apikey': key,
-                'Authorization': `Bearer ${key}`,
+                'Authorization': `Bearer ${token}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
@@ -9784,8 +9749,6 @@ async function cadastrarContaOnlineSupabase(payload) {
                 p_matricula: payload.matricula,
                 p_funcao: payload.funcao,
                 p_setor: payload.setor,
-                // Aceita tanto texto puro (cadastro comum) quanto um hash bcrypt já pronto
-                // (conta criada offline, ver realizarCadastro) - o RPC detecta o formato.
                 p_senha: payload.senha
             })
         });
@@ -9803,48 +9766,80 @@ async function alterarNivelAcessoOnlineSupabase(targetId, novoNivel) {
     const sessionStr = localStorage.getItem('active_session');
     if (!sessionStr) return { success: false, error: 'Sessão não encontrada' };
     const session = JSON.parse(sessionStr);
-    const adminColab = await getFromIndexedDB('colaboradores', String(session.matricula || '').trim().toUpperCase());
-    if (!adminColab || !adminColab.senha) return { success: false, error: 'Credenciais do administrador não disponíveis localmente' };
+    if (!session || String(session.role || '') !== 'Admin') {
+        return { success: false, error: 'Somente administrador autenticado pode alterar o nível de acesso.' };
+    }
+    const token = (typeof window.authTokenCampo === 'function') ? await window.authTokenCampo() : '';
+    if (!token) return { success: false, error: 'Sessão de e-mail expirada. Entre de novo para alterar o nível de acesso.' };
 
-    const url = getSupabaseUrl() + '/rest/v1/rpc/alterar_nivel_acesso';
+    const url = getSupabaseUrl() + '/rest/v1/colaboradores_checklist?id=eq.' + encodeURIComponent(String(targetId || '').trim());
     const key = getSupabaseKey();
     try {
         const res = await fetch(url, {
-            method: 'POST',
-            headers: Object.assign(
-                (typeof window.cabecalhosSupabaseCampo === 'function')
-                    ? await window.cabecalhosSupabaseCampo({ 'Content-Type': 'application/json' })
-                    : { 'apikey': key, 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' }
-            ),
-            body: JSON.stringify({
-                p_admin_matricula: adminColab.matricula || adminColab.id,
-                p_admin_senha_hash: adminColab.senha,
-                p_target_id: targetId,
-                p_novo_nivel: novoNivel
-            })
+            method: 'PATCH',
+            headers: {
+                'apikey': key,
+                'Authorization': 'Bearer ' + token,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=representation'
+            },
+            body: JSON.stringify({ nivel_acesso: novoNivel })
         });
-        if (res.status === 200) {
-            const data = await res.json().catch(() => null);
-            return { success: data === true, error: data === true ? null : 'Requisição negada pelo servidor' };
+        if (!res.ok) return { success: false, error: `HTTP ${res.status}` };
+        const linhas = await res.json().catch(() => null);
+        if (!Array.isArray(linhas) || linhas.length === 0) {
+            return { success: false, error: 'O nível de acesso não foi atualizado no servidor.' };
         }
-        return { success: false, error: `HTTP ${res.status}` };
+        return { success: true };
     } catch (e) {
-        console.error('Erro ao alterar nível de acesso online via RPC:', e);
+        console.error('Erro ao alterar nível de acesso com a sessão Auth:', e);
         return { success: false, error: e.message };
     }
 }
 
-async function buscarColaboradorOnline(loginVal) {
+async function buscarColaboradorOnline(loginVal, authUserId, estadoConsulta) {
     if (!isSupabaseConfigured()) return null;
-    const loginUpper = loginVal.toUpperCase();
-    const loginLower = loginVal.toLowerCase();
+    const loginUpper = String(loginVal || '').toUpperCase();
+    const loginLower = String(loginVal || '').toLowerCase();
+    const marcar = (chave) => { if (estadoConsulta) estadoConsulta[chave] = true; };
     try {
+        if (authUserId) {
+            const resUid = await supabaseFetch('colaboradores_checklist', {
+                query: `?select=id,nome,funcao,setor,empresa,matricula,validade_aso,ativo,nivel_acesso,email,created_at,auth_user_id&auth_user_id=eq.${encodeURIComponent(authUserId)}`
+            });
+            if (resUid.success && Array.isArray(resUid.data) && resUid.data.length === 1) {
+                const appUid = converterParaAppFromSupabase('colaboradores_checklist', resUid.data[0]);
+                if (appUid && appUid.id) {
+                    if (!appUid.senha) {
+                        const localUid = await getFromIndexedDB('colaboradores', appUid.id);
+                        if (localUid && localUid.senha) appUid.senha = localUid.senha;
+                    }
+                    await saveToIndexedDB('colaboradores', appUid, true);
+                    marcar('concluida');
+                    return appUid;
+                }
+            }
+            if (resUid.success && Array.isArray(resUid.data) && resUid.data.length > 1) {
+                marcar('concluida');
+                marcar('recusado');
+                return null;
+            }
+        }
         const res = await supabaseFetch('colaboradores_checklist', {
             // 'senha' foi bloqueada para SELECT direto via API por segurança; selecionamos as demais colunas.
-            query: `?select=id,nome,funcao,setor,empresa,matricula,validade_aso,ativo,nivel_acesso,email,created_at&or=(matricula.eq.${encodeURIComponent(loginUpper)},email.eq.${encodeURIComponent(loginLower)})`
+            query: `?select=id,nome,funcao,setor,empresa,matricula,validade_aso,ativo,nivel_acesso,email,created_at,auth_user_id&or=(matricula.eq.${encodeURIComponent(loginUpper)},email.ilike.${encodeURIComponent(String(loginLower).replace(/%/g, '\\%').replace(/_/g, '\\_'))})`
         });
-        if (res.success && Array.isArray(res.data) && res.data.length > 0) {
-            const row = res.data[0];
+        if (!res.success) return null;
+        marcar('concluida');
+        if (Array.isArray(res.data) && res.data.length > 0) {
+            const emailBusca = String(loginVal || '').trim().toLowerCase();
+            const row = res.data.find(r => String(r.email || '').trim().toLowerCase() === emailBusca)
+                || (res.data.length === 1 ? res.data[0] : null);
+            if (!row) return null;
+            if (authUserId && row.auth_user_id && String(row.auth_user_id) !== String(authUserId)) {
+                marcar('recusado');
+                return null;
+            }
             const appObj = converterParaAppFromSupabase('colaboradores_checklist', row);
             if (appObj && appObj.id) {
                 if (!appObj.senha) {
@@ -9863,123 +9858,15 @@ async function buscarColaboradorOnline(loginVal) {
 }
 
 async function realizarLogin() {
-    if (typeof window.modoLoginCampoAtual === 'undefined' || window.modoLoginCampoAtual === 'auth') {
-        if (typeof window.realizarLoginAuthCampo === 'function') {
-            await window.realizarLoginAuthCampo();
-            return;
-        }
-    }
-
-    const matriculaInput = document.getElementById('loginMatricula');
-    const senhaInput = document.getElementById('loginSenha');
-    const errorDiv = document.getElementById('loginError');
-    
-    if (!matriculaInput || !senhaInput) return;
-    
-    const loginVal = matriculaInput.value.trim();
-    const senha = senhaInput.value;
-    
-    if (!loginVal || !senha) {
-        if (errorDiv) {
-            errorDiv.textContent = '❌ Por favor, preencha todos os campos.';
-            errorDiv.style.display = 'block';
-        }
+    if (typeof window.realizarLoginAuthCampo === 'function') {
+        await window.realizarLoginAuthCampo();
         return;
     }
-    
-    let authenticated = false;
-    let userRole = 'Tecnico';
-    let userName = '';
-    let userMatricula = '';
-    
-    const loginUpper = loginVal.toUpperCase();
-
-    // 1. Se estiver online e Supabase estiver configurado, verificar direto no banco via RPC (SECURITY DEFINER)
-    if (navigator.onLine && isSupabaseConfigured()) {
-        showToast('Verificando credenciais online...');
-        const onlineColab = await loginOnlineSupabase(loginVal, senha);
-        if (onlineColab) {
-            if (onlineColab.ativo === false || onlineColab.ativo === 'Não') {
-                if (errorDiv) {
-                    errorDiv.textContent = '❌ Este colaborador está inativo/desmobilizado.';
-                    errorDiv.style.display = 'block';
-                }
-                return;
-            }
-            authenticated = true;
-            userRole = normalizarNivelAcesso(onlineColab.nivelAcesso);
-            userName = onlineColab.nome;
-            userMatricula = onlineColab.matricula || onlineColab.id;
-        }
-    }
-    
-    // 2. Fallback local (IndexedDB) para offline ou se o login online falhou temporariamente
-    if (!authenticated) {
-        console.log('Tentando login local/offline...');
-        let colaboradores = await getAllFromIndexedDB('colaboradores');
-        let colab = colaboradores.find(c => String(c.matricula || '').trim().toUpperCase() === loginUpper);
-        if (!colab) {
-            const loginLower = loginVal.toLowerCase();
-            colab = colaboradores.find(c => String(c.email || '').trim().toLowerCase() === loginLower);
-        }
-        
-        if (colab) {
-            if (colab.ativo === false || colab.ativo === 'Não') {
-                if (errorDiv) {
-                    errorDiv.textContent = '❌ Este colaborador está inativo/desmobilizado.';
-                    errorDiv.style.display = 'block';
-                }
-                return;
-            }
-            
-            if (await compararSenhaComHash(senha, colab.senha)) {
-                authenticated = true;
-                userRole = normalizarNivelAcesso(colab.nivelAcesso);
-                userName = colab.nome;
-                userMatricula = colab.matricula || colab.id;
-            }
-        }
-    }
-    
-    if (authenticated) {
-        if (errorDiv) errorDiv.style.display = 'none';
-        
-        // Criar e salvar sessão no localStorage
-        const session = {
-            matricula: userMatricula,
-            role: userRole,
-            nome: userName,
-            loginTime: Date.now()
-        };
-        localStorage.setItem('active_session', JSON.stringify(session));
-
-        // Convivência C1: tenta abrir a sessão Auth com o e-mail do cadastro e a mesma senha.
-        // Se ainda não houver senha Auth, o técnico segue no login legado e vê o aviso.
-        let colabLegado = null;
-        try {
-            const lista = await getAllFromIndexedDB('colaboradores');
-            colabLegado = (lista || []).find(c => String(c.matricula || c.id || '').trim().toUpperCase() === String(userMatricula).trim().toUpperCase()) || null;
-        } catch (_) { colabLegado = null; }
-        if (typeof window.tentarAtualizarSessaoAuthAposLoginLegado === 'function') {
-            await window.tentarAtualizarSessaoAuthAposLoginLegado(loginVal, senha, colabLegado);
-        }
-        
-        // Limpar inputs
-        matriculaInput.value = '';
-        senhaInput.value = '';
-        
-        // Atualizar interface
-        updateNavigationForRole(userRole);
-        updateWelcomeBanner();
-        if (typeof window.atualizarAvisoSessaoAuthCampo === 'function') window.atualizarAvisoSessaoAuthCampo();
-        showToast(`Bem-vindo, ${userName}!`);
-        await seguirParaHomeOuChecklistDoPainel();
-        if (typeof window.dispararSyncAposLoginCampo === 'function') window.dispararSyncAposLoginCampo();
-    } else {
-        if (errorDiv) {
-            errorDiv.textContent = '❌ Matrícula/E-mail ou senha incorretos.';
-            errorDiv.style.display = 'block';
-        }
+    const errorDiv = document.getElementById('loginError');
+    if (errorDiv) {
+        errorDiv.style.color = '#ff7675';
+        errorDiv.textContent = '❌ Autenticação indisponível neste aparelho. Reconecte e tente de novo.';
+        errorDiv.style.display = 'block';
     }
 }
 
@@ -10137,7 +10024,7 @@ async function chamarEdgeFunction(nome, payload) {
             { 'Content-Type': 'application/json' },
             (typeof window.cabecalhosSupabaseCampo === 'function')
                 ? await window.cabecalhosSupabaseCampo()
-                : { 'apikey': getSupabaseKey(), 'Authorization': `Bearer ${getSupabaseKey()}` }
+                : { 'apikey': getSupabaseKey(), 'Authorization': `Bearer ${(typeof window.authTokenCampo === 'function' ? await window.authTokenCampo() : '')}` }
         ),
         body: JSON.stringify(payload)
     });
@@ -10298,13 +10185,8 @@ async function realizarLogout() {
 }
 
 function toggleLoginPassword() {
-    const ids = ['loginSenha', 'loginSenhaAuth'];
-    ids.forEach(function (id) {
-        const input = document.getElementById(id);
-        if (input && input.offsetParent !== null) {
-            input.type = input.type === 'password' ? 'text' : 'password';
-        }
-    });
+    const input = document.getElementById('loginSenhaAuth');
+    if (input) input.type = input.type === 'password' ? 'text' : 'password';
 }
 
 function normalizarNivelAcesso(val) {

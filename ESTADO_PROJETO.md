@@ -4,6 +4,43 @@
 
 ## Última entrega em revisão em 23/12/2026
 
+**Painel e app de campo v303.64** · recusa de identidade no login do campo
+
+- Se a consulta online concluir que o colaborador não pode entrar, o cache local não reabre o login.
+- Cache-busters: `dashboard.js?v=303.64`, `app.js?v=236`, `auth-campo.js?v=303.64`, service worker `cache-v240`.
+
+## Entrega anterior em revisão em 23/12/2026
+
+**Painel e app de campo v303.63** · correções da segunda revisão da Etapa C2
+
+- O login do campo recusa colaborador cujo `auth_user_id` pertence a outra conta, inclusive no cache local.
+- Perfil convidado com “Admin” no nome não sincroniza `colaboradores_checklist`.
+- Se o e-mail de senha falhar no cadastro de conta já existente, o painel não diz que o link foi enviado.
+- Cache-busters: `dashboard.js?v=303.63`, `modules/epi_estoque.js?v=303.16`, `app.js?v=235`, `auth-campo.js?v=303.63`, service worker `cache-v239`.
+
+## Entrega anterior em revisão em 23/12/2026
+
+**Painel e app de campo v303.62** · correções da revisão da Etapa C2
+
+- O login do painel busca o colaborador interno só por `auth_user_id`. Admin interno abre todas as abas e ignora convite restrito em `painel_usuarios`. Técnico sem convite entra como colaborador; se houver perfil restrito ativo, vale o convite.
+- Falha ao ler `painel_usuarios` interrompe o login, em vez de ampliar o acesso.
+- A sessão restaurada do painel confere o usuário Auth e espera o `signOut` local antes de liberar um login novo.
+- Troca de nível só confirma sucesso se o servidor devolver a linha alterada. Sync de checklist do admin não trata 401 como sucesso.
+- Cache-busters: `dashboard.js?v=303.62`, `modules/epi_estoque.js?v=303.15`, `modules/efetivo_ferias.js?v=303.4`, `app.js?v=234`, `auth-campo.js?v=303.62`, service worker `cache-v238`.
+
+## Entrega anterior em revisão em 23/12/2026
+
+**Painel e app de campo v303.61** · Etapa C2: login só com e-mail e senha Auth
+
+- O app de campo e o painel entram apenas com e-mail e senha do Supabase Auth. A ponte temporária por matrícula e o aviso de convivência saíram das duas telas.
+- Continua o botão **Definir ou recuperar senha**. O logout do painel permanece `signOut({ scope: 'local' })`.
+- Se a sessão expirar, a fila offline do campo permanece no IndexedDB e o técnico entra de novo com e-mail e senha.
+- Gravações de `epi_estoque` e a gestão de colaboradores no painel usam o JWT autenticado. Sync de `colaboradores_checklist` a partir do efetivo só ocorre para administrador; 403/42501 de não-admin não quebra a tela.
+- Cache-busters: `dashboard.js?v=303.61`, `modules/epi_estoque.js?v=303.14`, `modules/efetivo_ferias.js?v=303.3`, `modules/ghe_os.js?v=303.8`, `app.js?v=233`, `auth-campo.js?v=303.61`, service worker `cache-v237`.
+- RLS, Auth remoto e produção não foram alterados neste PR.
+
+## Entrega anterior em revisão em 23/12/2026
+
 **Painel e app de campo v303.60** · correções da revisão da Etapa C1
 
 - Link de recuperação inválido ou já usado mostra aviso e permite voltar ao login.

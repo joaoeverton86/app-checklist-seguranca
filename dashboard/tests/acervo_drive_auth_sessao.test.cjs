@@ -18,6 +18,11 @@ const nomes = [
     'sincronizarSessaoAuthPainel',
     'abrirLoginComEmailParaAnexos',
     'realizarLoginPainelExterno',
+    'recusarLoginPainelAuth',
+    'montarSessaoColaboradorPainel',
+    'montarSessaoPainelExterno',
+    'escolherColaboradorLoginPainel',
+    'colaboradorInternoEhAdminPainel',
     'realizarLogoutDashboard'
 ];
 
@@ -63,6 +68,7 @@ function criarSandbox(opcoes = {}) {
         console: { warn() {}, error() {} },
         SUPABASE_URL: 'https://supabase.fixture.invalid',
         SUPABASE_KEY: 'fixture-key',
+        authTokenDashboard: async () => 'fixture-token',
         sessoesApiAnexos: new Map(),
         sessaoApiAnexosUid: null,
         versaoSessaoApiAnexos: 0,
@@ -286,15 +292,20 @@ test('fetchApiAnexos recusa operação quando o painel está sem sessão ou sem 
 test('realizarLoginPainelExterno não restaura dashboard_session se logout ocorrer durante consulta de perfil', async () => {
     let resolverPerfil;
     const { ctx, estado } = criarSandbox({
-        onSupabaseFetch: () => new Promise((resolve) => {
-            resolverPerfil = () => resolve([{
+        onSupabaseFetch: (tabela) => {
+            if (tabela === 'colaboradores_checklist') {
+                return new Promise((resolve) => {
+                    resolverPerfil = () => resolve([]);
+                });
+            }
+            return [{
                 nome: 'João',
                 email: 'joao@cop.com',
                 ativo: true,
                 perfil_id: 'admin',
                 painel_perfis: { nome: 'Admin', ativo: true, ver_todos: true, modulos: [], modulos_edicao: [] }
-            }]);
-        })
+            }];
+        }
     });
     estado.elementos.dbLoginExternoEmail.value = 'joao@cop.com';
     estado.elementos.dbLoginExternoSenha.value = 'segredo';
@@ -314,9 +325,12 @@ test('realizarLoginPainelExterno não restaura dashboard_session se logout ocorr
 test('realizarLoginPainelExterno com perfil recusado não executa signOut se outra conta já entrou na nova geração', async () => {
     let resolverPerfil;
     const { ctx, estado } = criarSandbox({
-        onSupabaseFetch: () => new Promise((resolve) => {
-            resolverPerfil = () => resolve([]);
-        })
+        onSupabaseFetch: (tabela) => {
+            if (tabela !== 'colaboradores_checklist') return [];
+            return new Promise((resolve) => {
+                resolverPerfil = () => resolve([]);
+            });
+        }
     });
     estado.elementos.dbLoginExternoEmail.value = 'recusado@cop.com';
     estado.elementos.dbLoginExternoSenha.value = 'segredo';

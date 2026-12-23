@@ -44,14 +44,14 @@ test('tela pública do campo prioriza e-mail e senha e remove autocadastro', () 
     assert.match(html, /id="loginEmail"/);
     assert.match(html, /id="loginSenhaAuth"/);
     assert.match(html, /Definir ou recuperar senha/);
-    assert.match(html, /Acesso temporário com matrícula/);
+    assert.doesNotMatch(html, /Acesso temporário com matrícula/);
     assert.doesNotMatch(html, /Não tem conta\? Cadastre-se/);
     assert.doesNotMatch(html, /onclick="showPage\('pageSignUp'\)"/);
     assert.match(html, /supabase\.min\.js/);
-    assert.match(html, /auth-campo\.js\?v=303\.60/);
+    assert.match(html, /auth-campo\.js\?v=303\.61/);
     assert.match(html, /cancelarDefinicaoSenhaAuthCampo/);
     assert.match(html, /Voltar para o Login/);
-    assert.match(appCampo, /APP_VERSION = 'v303.60'/);
+    assert.match(appCampo, /APP_VERSION = 'v303.61'/);
     assert.match(appCampo, /pageId === 'pageSignUp'/);
     assert.match(authCampo, /signInWithPassword/);
     assert.match(authCampo, /resetPasswordForEmail/);
@@ -63,7 +63,7 @@ test('tela pública do campo prioriza e-mail e senha e remove autocadastro', () 
 });
 
 test('service worker guarda supabase-js local e sobe o cache do campo', () => {
-    assert.match(sw, /cache-v236/);
+    assert.match(sw, /cache-v237/);
     assert.match(sw, /\.\/supabase\.min\.js/);
     assert.match(sw, /\.\/auth-campo\.js/);
     assert.equal(fs.existsSync(path.join(raiz, 'supabase.min.js')), true);

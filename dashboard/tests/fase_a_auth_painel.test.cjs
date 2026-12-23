@@ -48,18 +48,18 @@ test('atalho TESTE e preenchimento de senha de teste saíram do login do painel'
     assert.doesNotMatch(fonte, /loginVal\.toUpperCase\(\) === 'TESTE'/);
 });
 
-test('lembrar login grava só matrícula e limpa senha legada no localStorage', () => {
+test('lembrar login grava só e-mail e limpa senha legada no localStorage', () => {
     const storage = armazenamento({
-        db_saved_login_cred: JSON.stringify({ matricula: '76', senha: 'nao-deve-permanecer' })
+        db_saved_login_cred: JSON.stringify({ email: 'admin@example.test', senha: 'nao-deve-permanecer' })
     });
     const senhaInput = { value: 'senha-digitada' };
-    const matInput = { value: '' };
+    const emailInput = { value: '' };
     const ctx = vm.createContext({
         localStorage: storage,
         document: {
             getElementById(id) {
-                if (id === 'dbLoginMatricula') return matInput;
-                if (id === 'dbLoginSenha') return senhaInput;
+                if (id === 'dbLoginExternoEmail') return emailInput;
+                if (id === 'dbLoginExternoSenha') return senhaInput;
                 if (id === 'dbLoginLembrar') return { checked: true };
                 return null;
             }
@@ -72,11 +72,11 @@ test('lembrar login grava só matrícula e limpa senha legada no localStorage', 
     ].join('\n'), ctx);
     ctx.carregarCredenciaisSalvasLoginDashboard();
     const salvo = JSON.parse(storage.getItem('db_saved_login_cred'));
-    assert.equal(salvo.matricula, '76');
+    assert.equal(salvo.email, 'admin@example.test');
     assert.equal(Object.prototype.hasOwnProperty.call(salvo, 'senha'), false);
     assert.equal(senhaInput.value, '');
-    assert.equal(matInput.value, '76');
-    assert.match(fonte, /JSON\.stringify\(\{ matricula: loginVal \}\)/);
+    assert.equal(emailInput.value, 'admin@example.test');
+    assert.match(fonte, /JSON\.stringify\(\{ email: emailAuth \}\)/);
     assert.doesNotMatch(fonte, /JSON\.stringify\(\{ matricula: loginVal, senha: senha \}\)/);
 });
 
@@ -100,7 +100,7 @@ test('sessão do painel fica em dashboard_session e ignora active_session do cam
 test('recuperação Auth pede e-mail, chama resetPasswordForEmail e trata o retorno para definir senha', async () => {
     assert.match(html, /id="modalRecuperacaoSenhaAuth"/);
     assert.match(html, /id="modalDefinirSenhaAuth"/);
-    assert.match(html, /Definir ou recuperar senha Auth/);
+    assert.match(html, /Definir ou recuperar senha/);
     assert.match(fonte, /resetPasswordForEmail/);
     assert.match(fonte, /PASSWORD_RECOVERY/);
     assert.match(fonte, /updateUser\(\{ password: senha \}\)/);
@@ -108,7 +108,7 @@ test('recuperação Auth pede e-mail, chama resetPasswordForEmail e trata o reto
     assert.match(fonte, /sbAuth\.auth\.onAuthStateChange\(function \(evento\) \{\s*if \(evento !== 'PASSWORD_RECOVERY'\) return;/);
     assert.match(fonte, /function aplicarPausaRecuperacaoSenhaAuth\(/);
     assert.match(fonte, /if \(recuperacaoSenhaAuthPainelAtiva\) return SUPABASE_KEY;/);
-    assert.match(fonte, /atualizarAvisoConvivenciaAuthPainel\(\);/);
+    assert.match(fonte, /function atualizarAvisoConvivenciaAuthPainel\(/);
 
     const status = { style: {}, textContent: '' };
     const emailInput = { value: 'pessoa@example.test' };
@@ -216,9 +216,9 @@ test('bloco de notas do painel ignora troca de active_session do campo', () => {
     assert.doesNotMatch(notas, /ev\.key === 'dashboard_session' \|\| ev\.key === 'active_session'/);
 });
 
-test('app de campo continua usando active_session e verificar_login', () => {
+test('app de campo continua usando active_session e entra só com Auth', () => {
     assert.match(appCampo, /localStorage\.getItem\('active_session'\)/);
-    assert.match(appCampo, /localStorage\.setItem\('active_session'/);
-    assert.match(appCampo, /rpc\/verificar_login/);
+    assert.match(appCampo, /gravarSessaoVisualCampo|realizarLoginAuthCampo/);
+    assert.doesNotMatch(appCampo, /rpc\/verificar_login/);
     assert.doesNotMatch(appCampo, /dashboard_session/);
 });

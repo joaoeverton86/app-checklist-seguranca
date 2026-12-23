@@ -6809,20 +6809,22 @@ async function salvarColaboradorEfetivo() {
             const resColab = await supabaseFetch('colaboradores_checklist', `?or=(matricula.eq.${encodeURIComponent(matricula)},id.eq.${encodeURIComponent(matricula)})`);
             if (Array.isArray(resColab) && resColab.length > 0) {
                 for (const item of resColab) {
-                    await fetch(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(item.id)}`, {
-                        method: 'PATCH',
-                        headers: {
-                            apikey: SUPABASE_KEY,
-                            Authorization: `Bearer ${await authTokenDashboard()}`,
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            ativo: ehAtivo,
-                            nome: row.nome,
-                            funcao: row.funcao,
-                            setor: row.setor
-                        })
-                    });
+                    if (typeof gravarColaboradorChecklistSeAdmin === 'function') {
+                        await gravarColaboradorChecklistSeAdmin(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(item.id)}`, {
+                            method: 'PATCH',
+                            headers: {
+                                apikey: SUPABASE_KEY,
+                                Authorization: `Bearer ${await authTokenDashboard()}`,
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                ativo: ehAtivo,
+                                nome: row.nome,
+                                funcao: row.funcao,
+                                setor: row.setor
+                            })
+                        });
+                    }
                     if (Array.isArray(allColaboradoresInternos)) {
                         const local = allColaboradoresInternos.find(c => String(c.id) === String(item.id));
                         if (local) {
@@ -7432,19 +7434,21 @@ async function confirmarTrocaFuncao() {
             const resColab = await supabaseFetch('colaboradores_checklist', `?or=(matricula.eq.${encodeURIComponent(matricula)},id.eq.${encodeURIComponent(matricula)})`);
             if (Array.isArray(resColab) && resColab.length > 0) {
                 for (const item of resColab) {
-                    await fetch(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(item.id)}`, {
-                        method: 'PATCH',
-                        headers: {
-                            apikey: SUPABASE_KEY,
-                            Authorization: `Bearer ${await authTokenDashboard()}`,
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            nome: colab.nome,
-                            funcao: funcaoNovo,
-                            setor: setorNovo
-                        })
-                    });
+                    if (typeof gravarColaboradorChecklistSeAdmin === 'function') {
+                        await gravarColaboradorChecklistSeAdmin(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(item.id)}`, {
+                            method: 'PATCH',
+                            headers: {
+                                apikey: SUPABASE_KEY,
+                                Authorization: `Bearer ${await authTokenDashboard()}`,
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                nome: colab.nome,
+                                funcao: funcaoNovo,
+                                setor: setorNovo
+                            })
+                        });
+                    }
                     if (Array.isArray(allColaboradoresInternos)) {
                         const local = allColaboradoresInternos.find(c => String(c.id) === String(item.id));
                         if (local) {

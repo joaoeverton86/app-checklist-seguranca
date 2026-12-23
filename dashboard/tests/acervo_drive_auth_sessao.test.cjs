@@ -18,6 +18,8 @@ const nomes = [
     'sincronizarSessaoAuthPainel',
     'abrirLoginComEmailParaAnexos',
     'realizarLoginPainelExterno',
+    'recusarLoginPainelAuth',
+    'montarSessaoColaboradorPainel',
     'realizarLogoutDashboard'
 ];
 
@@ -63,6 +65,7 @@ function criarSandbox(opcoes = {}) {
         console: { warn() {}, error() {} },
         SUPABASE_URL: 'https://supabase.fixture.invalid',
         SUPABASE_KEY: 'fixture-key',
+        authTokenDashboard: async () => 'fixture-token',
         sessoesApiAnexos: new Map(),
         sessaoApiAnexosUid: null,
         versaoSessaoApiAnexos: 0,

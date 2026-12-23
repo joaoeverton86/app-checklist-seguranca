@@ -4,6 +4,17 @@
 
 ## Última entrega em revisão em 23/12/2026
 
+**Painel e app de campo v303.61** · Etapa C2: login só com e-mail e senha Auth
+
+- O app de campo e o painel entram apenas com e-mail e senha do Supabase Auth. A ponte temporária por matrícula e o aviso de convivência saíram das duas telas.
+- Continua o botão **Definir ou recuperar senha**. O logout do painel permanece `signOut({ scope: 'local' })`.
+- Se a sessão expirar, a fila offline do campo permanece no IndexedDB e o técnico entra de novo com e-mail e senha.
+- Gravações de `epi_estoque` e a gestão de colaboradores no painel usam o JWT autenticado. Sync de `colaboradores_checklist` a partir do efetivo só ocorre para administrador; 403/42501 de não-admin não quebra a tela.
+- Cache-busters: `dashboard.js?v=303.61`, `modules/epi_estoque.js?v=303.14`, `modules/efetivo_ferias.js?v=303.3`, `modules/ghe_os.js?v=303.8`, `app.js?v=233`, `auth-campo.js?v=303.61`, service worker `cache-v237`.
+- RLS, Auth remoto e produção não foram alterados neste PR.
+
+## Entrega anterior em revisão em 23/12/2026
+
 **Painel e app de campo v303.60** · correções da revisão da Etapa C1
 
 - Link de recuperação inválido ou já usado mostra aviso e permite voltar ao login.

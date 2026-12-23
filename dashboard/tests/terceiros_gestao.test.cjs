@@ -51,6 +51,8 @@ const sandbox = {
     SUPABASE_URL: 'https://test.supabase.co',
     SUPABASE_KEY: 'test-key',
     authTokenDashboard: async () => 'test-token',
+    usuarioEhAdminChecklistPainel: () => true,
+    erroPermissaoChecklist: (status, texto) => status === 401 || status === 403 || /42501/.test(String(texto || '')),
     supabaseUpsert: async (table, rows) => {
         sandbox._upsertLogs.push({ table, rows });
         return true;

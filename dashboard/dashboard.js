@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.60';
+var VERSAO_PAINEL = 'v303.61';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -52,16 +52,16 @@ try {
     observacaoAuthPainelIniciada = true;
 } catch (_) { /* cliente Auth indisponível nesta carga */ }
 
-// Devolve o access_token da sessão Supabase Auth real, se existir, senão a anon key de
-// sempre (mesmo comportamento de hoje pras tabelas que ainda não têm RLS restrita). Não
-// falha nunca - qualquer erro ao consultar a sessão cai de volta pra anon key.
+// Devolve o access_token da sessão Supabase Auth. Sem sessão, não cai na chave anônima.
+// Durante a definição de senha pelo link de recuperação, a chave pública ainda é usada
+// só para concluir o fluxo Auth, sem abrir o painel.
 async function authTokenDashboard() {
     try {
         if (recuperacaoSenhaAuthPainelAtiva) return SUPABASE_KEY;
         const { data } = await sbAuth.auth.getSession();
-        return data?.session?.access_token || SUPABASE_KEY;
+        return data?.session?.access_token || '';
     } catch (e) {
-        return SUPABASE_KEY;
+        return '';
     }
 }
 
@@ -402,12 +402,10 @@ async function forcarAtualizacaoGeralDadosPainel() {
 window.forcarAtualizacaoGeralDadosPainel = forcarAtualizacaoGeralDadosPainel;
 
 // ============================================
-// LOGIN DO PAINEL — Fase A de convivência curta
+// LOGIN DO PAINEL — Etapa C2
 // A sessão visual do painel fica em 'dashboard_session', separada da chave
 // 'active_session' do app de campo. Login no celular não abre mais o painel.
-// A matrícula/senha legado (RPC verificar_login) permanece só como ponte
-// temporária até a pessoa ativar a senha do Supabase Auth.
-// A proteção de dados no banco (RLS) continua para as fases seguintes.
+// O único fluxo de entrada é e-mail e senha no Supabase Auth.
 // ============================================
 
 var CHAVE_SESSAO_PAINEL = 'dashboard_session';
@@ -470,14 +468,8 @@ function aplicarVisibilidadeLoginDashboard() {
         if (typeof atualizarCentralAlertasUsuario === 'function') {
             atualizarCentralAlertasUsuario();
         }
-        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
-            atualizarAvisoConvivenciaAuthPainel();
-        }
     } else {
         carregarCredenciaisSalvasLoginDashboard();
-        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
-            atualizarAvisoConvivenciaAuthPainel();
-        }
     }
 }
 
@@ -492,9 +484,9 @@ function limparSenhaSalvaLoginDashboard() {
             localStorage.removeItem('db_saved_login_cred');
             return;
         }
-        if (Object.prototype.hasOwnProperty.call(cred, 'senha')) {
-            const matricula = cred.matricula ? String(cred.matricula) : '';
-            if (matricula) localStorage.setItem('db_saved_login_cred', JSON.stringify({ matricula: matricula }));
+        const emailSalvo = String(cred.email || (String(cred.matricula || '').includes('@') ? cred.matricula : '') || '').trim().toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(cred, 'senha') || cred.matricula) {
+            if (emailSalvo) localStorage.setItem('db_saved_login_cred', JSON.stringify({ email: emailSalvo }));
             else localStorage.removeItem('db_saved_login_cred');
         }
     } catch (e) {
@@ -507,15 +499,16 @@ function carregarCredenciaisSalvasLoginDashboard() {
     limparSenhaSalvaLoginDashboard();
     try {
         const raw = localStorage.getItem('db_saved_login_cred');
-        const matInput = document.getElementById('dbLoginMatricula');
-        const senhaInput = document.getElementById('dbLoginSenha');
+        const emailInput = document.getElementById('dbLoginExternoEmail');
+        const senhaInput = document.getElementById('dbLoginExternoSenha');
         const lembrarCb = document.getElementById('dbLoginLembrar');
         if (lembrarCb) lembrarCb.checked = true;
         if (senhaInput) senhaInput.value = '';
         if (!raw) return;
         const cred = JSON.parse(raw);
-        if (cred && cred.matricula && matInput && !matInput.value) {
-            matInput.value = cred.matricula;
+        const emailSalvo = String((cred && (cred.email || cred.matricula)) || '').trim();
+        if (emailSalvo.includes('@') && emailInput && !emailInput.value) {
+            emailInput.value = emailSalvo;
         }
     } catch (e) {
         console.warn('Erro ao carregar credenciais salvas:', e);
@@ -576,6 +569,27 @@ function moduloPermitidoPainel(pageId) {
 }
 
 // Determina se o usuário pode realizar alterações/gravações no módulo
+function usuarioEhAdminChecklistPainel() {
+    const session = typeof sessaoDashboardAtual === 'function' ? sessaoDashboardAtual() : null;
+    if (!session) return false;
+    if (session.matricula === '76' || session.matricula === 'TESTE') return true;
+    return /admin/i.test(String(session.role || ''));
+}
+
+function erroPermissaoChecklist(status, texto) {
+    const corpo = String(texto || '');
+    return status === 401 || status === 403 || /42501|permission denied|row-level security/i.test(corpo);
+}
+
+async function gravarColaboradorChecklistSeAdmin(url, opcoes) {
+    if (!usuarioEhAdminChecklistPainel()) return { ok: true, pulado: true };
+    const res = await fetch(url, opcoes);
+    if (res.ok) return { ok: true, pulado: false, res };
+    const texto = await res.text();
+    if (erroPermissaoChecklist(res.status, texto)) return { ok: true, pulado: true, status: res.status };
+    throw new Error(`HTTP ${res.status}: ${texto}`);
+}
+
 function usuarioPodeGravarModulo(modulo) {
     const session = sessaoDashboardAtual();
     if (!session) return false;
@@ -693,160 +707,8 @@ function aplicarRestricaoModulosPainelNoMenu() {
     }
 }
 
-// Mesmo fluxo do realizarLogin() do app de celular, só que sem o fallback offline/
-// IndexedDB (o painel já depende de internet pra tudo o mais, então login offline não faz
-// sentido aqui) - chama o RPC verificar_login direto, sempre online.
 async function realizarLoginDashboard() {
-    const matriculaInput = document.getElementById('dbLoginMatricula');
-    const senhaInput = document.getElementById('dbLoginSenha');
-    const errorDiv = document.getElementById('dbLoginError');
-    const btn = document.getElementById('dbLoginBtn');
-    const lembrarCb = document.getElementById('dbLoginLembrar');
-    if (!matriculaInput || !senhaInput) return;
-
-    const loginVal = matriculaInput.value.trim();
-    const senha = senhaInput.value;
-    if (errorDiv) errorDiv.style.display = 'none';
-
-    if (!loginVal || !senha) {
-        if (errorDiv) { errorDiv.textContent = '❌ Preencha matrícula e senha.'; errorDiv.style.display = 'block'; }
-        return;
-    }
-
-    if (btn) { btn.disabled = true; btn.textContent = 'Verificando...'; }
-    try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verificar_login`, {
-            method: 'POST',
-            headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ p_login: loginVal, p_senha: senha })
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const colab = Array.isArray(data) && data.length > 0 ? data[0] : null;
-
-        if (!colab) {
-            if (errorDiv) { errorDiv.textContent = '❌ Matrícula ou senha incorretos.'; errorDiv.style.display = 'block'; }
-            return;
-        }
-        if (colab.ativo === false) {
-            if (errorDiv) { errorDiv.textContent = '❌ Este colaborador está inativo/desmobilizado.'; errorDiv.style.display = 'block'; }
-            return;
-        }
-
-        // Salvar ou remover credenciais salvas conforme preferência do usuário
-        if (lembrarCb && lembrarCb.checked) {
-            localStorage.setItem('db_saved_login_cred', JSON.stringify({ matricula: loginVal }));
-        } else if (lembrarCb && !lembrarCb.checked) {
-            localStorage.removeItem('db_saved_login_cred');
-        }
-
-        // Identifica perfil em painel_usuarios ou por regras do cargo
-        let perfilPainel = null;
-        let perfilData = null;
-        try {
-            const mat = (colab.matricula || colab.id || '').toUpperCase();
-            const mail = (colab.email || '').toLowerCase().trim();
-            const puRows = await supabaseFetch('painel_usuarios', `?select=*,painel_perfis(*)&or=(matricula.eq.${encodeURIComponent(mat)},email.ilike.${encodeURIComponent(mail)})`);
-            if (Array.isArray(puRows) && puRows.length > 0) {
-                perfilPainel = puRows[0];
-                perfilData = perfilPainel.painel_perfis || null;
-            }
-        } catch (e) {
-            console.warn('Verificação de perfil em painel_usuarios:', e);
-        }
-
-        const isSaude = (colab.matricula === '98' || colab.id === '98' || perfilPainel?.perfil_id === 'modulo_saude' || (colab.funcao && colab.funcao.toUpperCase().includes('ENFERMEIR')));
-
-        let roleFinal = (colab.nivel_acesso || '').toLowerCase().includes('admin') ? 'Admin' : 'Tecnico';
-        if (isSaude) {
-            roleFinal = 'Saúde (Enfermagem)';
-        } else if (perfilData?.nome) {
-            roleFinal = perfilData.nome;
-        }
-
-        // Guarda só o essencial pra sessão - nunca o hash da senha
-        const session = {
-            matricula: colab.matricula || colab.id,
-            role: roleFinal,
-            nome: colab.nome,
-            email: colab.email,
-            funcao: colab.funcao,
-            perfil_id: isSaude ? 'modulo_saude' : (perfilPainel?.perfil_id || null),
-            ver_todos: isSaude ? true : (perfilData ? !!perfilData.ver_todos : true),
-            modulos_edicao: isSaude ? ['saude'] : (perfilData?.modulos_edicao || null),
-            loginTime: Date.now(),
-            auth_pendente: true
-        };
-        gravarSessaoDashboard(session);
-
-        // Fase 3 (ver scratch/roteiro_apr_login_auditoria.txt) — sincroniza sessão Supabase Auth
-        // de forma aguardada (com limite de 8s para não travar o login), coordenada por geração
-        // contra logout/troca de conta e com fallback de e-mail para evitar falha silenciosa no Drive.
-        const emailAuth = resolverEmailLoginPainel(colab, perfilPainel, loginVal);
-        geracaoAuthPainel++;
-        modoAuthPainelAtual = 'login';
-        const minhaGeracao = geracaoAuthPainel;
-        ultimoErroSincronizacaoAuthPainel = null;
-        if (emailAuth) {
-            const tarefaAuth = sincronizarSessaoAuthPainel({ email: emailAuth, loginVal, senha, geracaoEsperada: minhaGeracao })
-                .then(resAuth => {
-                    if (geracaoAuthPainel === minhaGeracao && resAuth.ok && resAuth.uid) {
-                        try {
-                            const atual = JSON.parse(localStorage.getItem(CHAVE_SESSAO_PAINEL) || 'null');
-                            if (atual && String(atual.matricula || '') === String(session.matricula || '')) {
-                                atual.auth_user_id = resAuth.uid;
-                                atual.auth_pendente = false;
-                                gravarSessaoDashboard(atual);
-                            }
-                        } catch (_) { /* ignora erro de armazenamento */ }
-                        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
-                            atualizarAvisoConvivenciaAuthPainel();
-                        }
-                    } else if (geracaoAuthPainel === minhaGeracao && !resAuth.ok && !resAuth.cancelada) {
-                        ultimoErroSincronizacaoAuthPainel = resAuth.motivo || 'Sessão Auth não confirmada.';
-                        try {
-                            const atual = JSON.parse(localStorage.getItem(CHAVE_SESSAO_PAINEL) || 'null');
-                            if (atual && String(atual.matricula || '') === String(session.matricula || '')) {
-                                atual.auth_pendente = true;
-                                gravarSessaoDashboard(atual);
-                            }
-                        } catch (_) { /* ignora erro de armazenamento */ }
-                        if (typeof atualizarAvisoConvivenciaAuthPainel === 'function') {
-                            atualizarAvisoConvivenciaAuthPainel();
-                        }
-                    }
-                    return resAuth;
-                })
-                .catch(errAuth => {
-                    if (geracaoAuthPainel === minhaGeracao) {
-                        ultimoErroSincronizacaoAuthPainel = errAuth?.message || 'Falha ao sincronizar sessão Auth.';
-                    }
-                    console.warn('Sincronização Supabase Auth (Fase 3):', errAuth);
-                    return { ok: false, motivo: ultimoErroSincronizacaoAuthPainel };
-                })
-                .finally(() => {
-                    if (promessaSincronizacaoAuthPainel === tarefaAuth) promessaSincronizacaoAuthPainel = null;
-                });
-            promessaSincronizacaoAuthPainel = tarefaAuth;
-            await Promise.race([
-                tarefaAuth,
-                new Promise(resolve => setTimeout(resolve, TIMEOUT_ESPERA_AUTH_ANEXOS_MS))
-            ]);
-        } else {
-            promessaSincronizacaoAuthPainel = null;
-            ultimoErroSincronizacaoAuthPainel = 'Cadastro sem e-mail vinculado para autenticação do Drive.';
-        }
-
-        if (geracaoAuthPainel !== minhaGeracao) return;
-
-        aplicarVisibilidadeLoginDashboard();
-        init();
-    } catch (e) {
-        console.error('Erro ao verificar login do painel:', e);
-        if (errorDiv) { errorDiv.textContent = '❌ Falha ao verificar login: ' + e.message; errorDiv.style.display = 'block'; }
-    } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🔑 Entrar'; }
-    }
+    await realizarLoginPainelExterno();
 }
 
 function resolverEmailLoginPainel(colab, perfilPainel, loginVal) {
@@ -881,7 +743,7 @@ async function sincronizarSessaoAuthPainel({ email, loginVal, senha, geracaoEspe
         if (authErr) {
             const ativacaoRes = await fetch(`${SUPABASE_URL}/functions/v1/ativar-conta-auth`, {
                 method: 'POST',
-                headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+                headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await authTokenDashboard()}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ login: loginVal, senha })
             });
             if (invalidada()) return { ok: false, cancelada: true };
@@ -937,15 +799,50 @@ async function abrirLoginComEmailParaAnexos() {
     }
 }
 
-// Login separado pra quem foi CONVIDADO como visualizador do painel (painel_usuarios)
+async function recusarLoginPainelAuth(usaControleGeracao, geracaoExterna) {
+    const limparRecusado = async () => {
+        if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
+        try { await sbAuth.auth.signOut({ scope: 'local' }); } catch (_) { /* ignora erro ao limpar sessão recusada */ }
+    };
+    if (typeof enfileirarOperacaoAuthPainel === 'function') {
+        await enfileirarOperacaoAuthPainel(limparRecusado);
+    } else {
+        await limparRecusado();
+    }
+}
+
+function montarSessaoColaboradorPainel(colab, perfilPainel, authUser) {
+    const perfilData = perfilPainel && perfilPainel.painel_perfis ? perfilPainel.painel_perfis : null;
+    const isSaude = (colab.matricula === '98' || colab.id === '98' || perfilPainel?.perfil_id === 'modulo_saude' || (colab.funcao && String(colab.funcao).toUpperCase().includes('ENFERMEIR')));
+    let roleFinal = String(colab.nivel_acesso || '').toLowerCase().includes('admin') ? 'Admin' : 'Tecnico';
+    if (isSaude) roleFinal = 'Saúde (Enfermagem)';
+    else if (perfilData?.nome) roleFinal = perfilData.nome;
+    return {
+        matricula: colab.matricula || colab.id,
+        role: roleFinal,
+        nome: colab.nome,
+        email: (authUser && authUser.email) || colab.email || '',
+        funcao: colab.funcao,
+        perfil_id: isSaude ? 'modulo_saude' : (perfilPainel?.perfil_id || null),
+        ver_todos: isSaude ? true : (perfilData ? !!perfilData.ver_todos : true),
+        modulos_edicao: isSaude ? ['saude'] : (perfilData?.modulos_edicao || null),
+        auth_user_id: authUser.id,
+        auth_pendente: false,
+        loginTime: Date.now()
+    };
+}
+
+// Login único do painel: e-mail e senha no Supabase Auth.
+// Aceita colaborador interno e visualizador convidado.
 async function realizarLoginPainelExterno() {
     const emailInput = document.getElementById('dbLoginExternoEmail');
     const senhaInput = document.getElementById('dbLoginExternoSenha');
-    const errorDiv = document.getElementById('dbLoginExternoError');
+    const errorDiv = document.getElementById('dbLoginExternoError') || document.getElementById('dbLoginError');
     const btn = document.getElementById('dbLoginExternoBtn');
+    const lembrarCb = document.getElementById('dbLoginLembrar');
     if (!emailInput || !senhaInput) return;
 
-    const email = emailInput.value.trim();
+    const email = emailInput.value.trim().toLowerCase();
     const senha = senhaInput.value;
     if (errorDiv) errorDiv.style.display = 'none';
     if (!email || !senha) {
@@ -968,67 +865,86 @@ async function realizarLoginPainelExterno() {
             : await chamarSignIn();
         if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
         if (authErr || !authData?.user) {
-            if (errorDiv) { errorDiv.textContent = '❌ E-mail ou senha incorretos.'; errorDiv.style.display = 'block'; }
+            if (errorDiv) { errorDiv.textContent = '❌ E-mail ou senha incorretos. Se ainda não definiu a senha, use "Definir ou recuperar senha".'; errorDiv.style.display = 'block'; }
             return;
         }
 
-        const puRows = await supabaseFetch('painel_usuarios', `?select=*,painel_perfis(*)&auth_user_id=eq.${authData.user.id}`);
+        const emailAuth = String(authData.user.email || email).trim().toLowerCase();
+        let pu = null;
+        try {
+            const puRows = await supabaseFetch('painel_usuarios', `?select=*,painel_perfis(*)&auth_user_id=eq.${authData.user.id}`);
+            pu = Array.isArray(puRows) && puRows.length > 0 ? puRows[0] : null;
+        } catch (_) { pu = null; }
         if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
-        const pu = Array.isArray(puRows) && puRows.length > 0 ? puRows[0] : null;
-        if (!pu || pu.ativo === false || !pu.painel_perfis || pu.painel_perfis.ativo === false) {
-            const limparRecusado = async () => {
-                if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
-                try { await sbAuth.auth.signOut({ scope: 'local' }); } catch (_) { /* ignora erro ao limpar sessão recusada */ }
+
+        let session = null;
+        if (pu && pu.ativo !== false && pu.painel_perfis && pu.painel_perfis.ativo !== false) {
+            const isSaude = (pu.matricula === '98' || pu.perfil_id === 'modulo_saude' || (pu.nome && pu.nome.toUpperCase().includes('AMANDA')));
+            session = {
+                tipo: 'painel_externo',
+                auth_user_id: authData.user.id,
+                email: authData.user.email || pu.email || '',
+                matricula: pu.matricula || null,
+                role: isSaude ? 'Saúde (Enfermagem)' : (pu.painel_perfis.nome || 'Visualizador'),
+                nome: pu.nome,
+                perfil_id: pu.perfil_id,
+                ver_todos: isSaude ? true : !!pu.painel_perfis.ver_todos,
+                modulos: pu.painel_perfis.modulos || [],
+                modulos_edicao: isSaude ? ['saude'] : (pu.painel_perfis.modulos_edicao || []),
+                auth_pendente: false,
+                loginTime: Date.now()
             };
-            if (typeof enfileirarOperacaoAuthPainel === 'function') {
-                await enfileirarOperacaoAuthPainel(limparRecusado);
-            } else {
-                await limparRecusado();
-            }
+        } else {
+            let colab = null;
+            try {
+                const colabRows = await supabaseFetch(
+                    'colaboradores_checklist',
+                    `?select=id,nome,funcao,setor,matricula,ativo,nivel_acesso,email,auth_user_id&or=(auth_user_id.eq.${authData.user.id},email.ilike.${encodeURIComponent(emailAuth)})`
+                );
+                colab = Array.isArray(colabRows) && colabRows.length > 0 ? colabRows[0] : null;
+            } catch (_) { colab = null; }
             if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
-            if (errorDiv) { errorDiv.textContent = '❌ Conta sem acesso liberado no momento. Fale com o administrador do painel.'; errorDiv.style.display = 'block'; }
-            return;
+            if (!colab || colab.ativo === false) {
+                await recusarLoginPainelAuth(usaControleGeracao, geracaoExterna);
+                if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
+                if (errorDiv) { errorDiv.textContent = '❌ Conta autenticada, mas sem acesso liberado no painel. Fale com o administrador.'; errorDiv.style.display = 'block'; }
+                return;
+            }
+            let perfilPainel = null;
+            try {
+                const mat = String(colab.matricula || colab.id || '').toUpperCase();
+                const puPerfil = await supabaseFetch('painel_usuarios', `?select=*,painel_perfis(*)&or=(matricula.eq.${encodeURIComponent(mat)},email.ilike.${encodeURIComponent(emailAuth)})`);
+                if (Array.isArray(puPerfil) && puPerfil.length > 0) perfilPainel = puPerfil[0];
+            } catch (_) { perfilPainel = null; }
+            session = montarSessaoColaboradorPainel(colab, perfilPainel, authData.user);
         }
 
-        const isSaude = (pu.matricula === '98' || pu.perfil_id === 'modulo_saude' || (pu.nome && pu.nome.toUpperCase().includes('AMANDA')));
-        const session = {
-            tipo: 'painel_externo',
-            auth_user_id: authData.user.id,
-            email: authData.user.email || pu.email || '',
-            matricula: pu.matricula || null,
-            role: isSaude ? 'Saúde (Enfermagem)' : (pu.painel_perfis.nome || 'Visualizador'),
-            nome: pu.nome,
-            perfil_id: pu.perfil_id,
-            ver_todos: isSaude ? true : !!pu.painel_perfis.ver_todos,
-            modulos: pu.painel_perfis.modulos || [],
-            modulos_edicao: isSaude ? ['saude'] : (pu.painel_perfis.modulos_edicao || []),
-            loginTime: Date.now()
-        };
+        if (lembrarCb && lembrarCb.checked) {
+            localStorage.setItem('db_saved_login_cred', JSON.stringify({ email: emailAuth }));
+        } else if (lembrarCb && !lembrarCb.checked) {
+            localStorage.removeItem('db_saved_login_cred');
+        }
+
         if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
-        session.auth_pendente = false;
         gravarSessaoDashboard(session);
         if (typeof ultimoErroSincronizacaoAuthPainel !== 'undefined') ultimoErroSincronizacaoAuthPainel = null;
         if (typeof promessaSincronizacaoAuthPainel !== 'undefined') promessaSincronizacaoAuthPainel = null;
 
-        emailInput.value = '';
+        emailInput.value = emailAuth;
         senhaInput.value = '';
         init();
     } catch (e) {
-        console.error('Erro ao verificar login de visualizador do painel:', e);
+        console.error('Erro ao verificar login do painel:', e);
         if (errorDiv) { errorDiv.textContent = '❌ Falha ao verificar login: ' + e.message; errorDiv.style.display = 'block'; }
     } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🔑 Entrar como visualizador'; }
+        if (btn) { btn.disabled = false; btn.textContent = '🔑 Acessar com e-mail'; }
     }
 }
 
-// Alterna a telinha de login entre "colaborador (matrícula)" e "visualizador convidado (e-mail)"
+// Alterna a telinha de login: o formulário de e-mail permanece visível.
 function alternarFormLoginPainelExterno() {
     const form = document.getElementById('dbLoginPainelExternoForm');
-    const toggle = document.getElementById('dbLoginPainelExternoToggle');
-    if (!form) return;
-    const vaiAbrir = form.style.display === 'none' || !form.style.display;
-    form.style.display = vaiAbrir ? 'flex' : 'none';
-    if (toggle) toggle.style.display = vaiAbrir ? 'none' : 'block';
+    if (form) form.style.display = 'flex';
 }
 
 function abrirModalPrimeiroAcessoDashboard() {
@@ -1044,108 +960,11 @@ function fecharModalPrimeiroAcessoDashboard() {
 }
 
 async function realizarCadastroPrimeiroAcessoDashboard() {
-    const matriculaInput = document.getElementById('paMatricula');
-    const nomeInput = document.getElementById('paNome');
-    const emailInput = document.getElementById('paEmail');
-    const funcaoInput = document.getElementById('paFuncao');
-    const setorInput = document.getElementById('paSetor');
-    const senhaInput = document.getElementById('paSenha');
-    const senhaConfirmInput = document.getElementById('paSenhaConfirm');
     const statusEl = document.getElementById('paStatus');
-    const btn = document.getElementById('btnSalvarPrimeiroAcesso');
-
-    if (statusEl) statusEl.style.display = 'none';
-
-    const matricula = (matriculaInput?.value || '').trim().toUpperCase();
-    const nome = (nomeInput?.value || '').trim();
-    const email = (emailInput?.value || '').trim().toLowerCase();
-    const funcao = (funcaoInput?.value || '').trim().toUpperCase();
-    const setor = (setorInput?.value || '').trim().toUpperCase() || 'GERAL';
-    const senha = senhaInput?.value || '';
-    const senhaConfirm = senhaConfirmInput?.value || '';
-
-    if (!matricula || !nome || !email || !funcao || !senha) {
-        if (statusEl) {
-            statusEl.textContent = '❌ Preencha todos os campos obrigatórios (*).';
-            statusEl.style.color = 'var(--danger)';
-            statusEl.style.display = 'block';
-        }
-        return;
-    }
-
-    if (senha !== senhaConfirm) {
-        if (statusEl) {
-            statusEl.textContent = '❌ As senhas não conferem.';
-            statusEl.style.color = 'var(--danger)';
-            statusEl.style.display = 'block';
-        }
-        return;
-    }
-
-    if (senha.length < 4) {
-        if (statusEl) {
-            statusEl.textContent = '❌ A senha deve ter pelo menos 4 caracteres.';
-            statusEl.style.color = 'var(--danger)';
-            statusEl.style.display = 'block';
-        }
-        return;
-    }
-
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ Ativando conta...'; }
-
-    try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/cadastrar_conta`, {
-            method: 'POST',
-            headers: {
-                apikey: SUPABASE_KEY,
-                Authorization: `Bearer ${SUPABASE_KEY}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                p_nome: nome,
-                p_email: email,
-                p_matricula: matricula,
-                p_funcao: funcao,
-                p_setor: setor,
-                p_senha: senha
-            })
-        });
-
-        if (!res.ok) {
-            const errTxt = await res.text();
-            let msg = 'Falha ao cadastrar.';
-            try {
-                const errJson = JSON.parse(errTxt);
-                msg = errJson.message || errJson.error || msg;
-            } catch (e) {
-                msg = errTxt || msg;
-            }
-            throw new Error(msg);
-        }
-
-        if (statusEl) {
-            statusEl.textContent = '✅ Conta ativada com sucesso! Entrando...';
-            statusEl.style.color = 'var(--success, #16a34a)';
-            statusEl.style.display = 'block';
-        }
-
-        setTimeout(async () => {
-            fecharModalPrimeiroAcessoDashboard();
-            const loginMatricula = document.getElementById('dbLoginMatricula');
-            const loginSenha = document.getElementById('dbLoginSenha');
-            if (loginMatricula) loginMatricula.value = matricula;
-            if (loginSenha) loginSenha.value = senha;
-            await realizarLoginDashboard();
-        }, 900);
-    } catch (err) {
-        console.error('Erro no primeiro acesso:', err);
-        if (statusEl) {
-            statusEl.textContent = '❌ ' + (err.message || 'Erro ao realizar cadastro.');
-            statusEl.style.color = 'var(--danger)';
-            statusEl.style.display = 'block';
-        }
-    } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '💾 Cadastrar e Ativar Conta'; }
+    if (statusEl) {
+        statusEl.textContent = 'O autocadastro foi desativado. Peça ao administrador para liberar o acesso e use "Definir ou recuperar senha".';
+        statusEl.style.color = 'var(--danger)';
+        statusEl.style.display = 'block';
     }
 }
 
@@ -1199,28 +1018,7 @@ async function sessaoAuthPainelConfirmada() {
 
 async function atualizarAvisoConvivenciaAuthPainel() {
     const aviso = document.getElementById('avisoConvivenciaAuthPainel');
-    if (!aviso) return;
-    const session = sessaoDashboardAtual();
-    if (!session) {
-        aviso.style.display = 'none';
-        return;
-    }
-    const authOk = await sessaoAuthPainelConfirmada();
-    if (authOk && session.auth_user_id) {
-        aviso.style.display = 'none';
-        return;
-    }
-    const email = String(session.email || '').trim();
-    aviso.style.display = 'block';
-    aviso.innerHTML = '<strong>Sessão do Supabase Auth ainda não está ativa.</strong> '
-        + 'Você entrou pela matrícula durante a transição. O painel continua disponível, mas anexos, Drive e o próximo fechamento de segurança pedem a senha Auth. '
-        + (email
-            ? 'Use <em>Definir ou recuperar senha Auth</em> com o e-mail cadastrado, ou entre de novo pela opção <em>Acessar com e-mail</em>.'
-            : 'Peça ao administrador para vincular um e-mail a este cadastro antes de ativar a senha Auth.')
-        + '<div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">'
-        + '<button type="button" class="db-apply-btn" style="padding:6px 10px; font-size:12px;" onclick="abrirModalRecuperacaoSenhaAuth()">Definir ou recuperar senha Auth</button>'
-        + '<button type="button" class="db-clear-btn" style="padding:6px 10px; font-size:12px;" onclick="abrirLoginComEmailParaAnexos()">Acessar com e-mail</button>'
-        + '</div>';
+    if (aviso) aviso.style.display = 'none';
 }
 
 function abrirModalRecuperacaoSenhaAuth() {
@@ -1230,9 +1028,8 @@ function abrirModalRecuperacaoSenhaAuth() {
     if (status) { status.style.display = 'none'; status.textContent = ''; }
     if (emailInput && !emailInput.value) {
         const sessao = typeof sessaoDashboardAtual === 'function' ? sessaoDashboardAtual() : null;
-        const loginMat = document.getElementById('dbLoginMatricula');
         const loginExt = document.getElementById('dbLoginExternoEmail');
-        const sugerido = (sessao && sessao.email) || (loginExt && loginExt.value) || ((loginMat && String(loginMat.value || '').includes('@')) ? loginMat.value : '');
+        const sugerido = (sessao && sessao.email) || (loginExt && loginExt.value) || '';
         if (sugerido) emailInput.value = String(sugerido).trim();
     }
     if (modal) modal.style.display = 'flex';
@@ -20486,7 +20283,7 @@ async function salvarColaboradorEfetivo() {
             const resColab = await supabaseFetch('colaboradores_checklist', `?or=(matricula.eq.${encodeURIComponent(matricula)},id.eq.${encodeURIComponent(matricula)})`);
             if (Array.isArray(resColab) && resColab.length > 0) {
                 for (const item of resColab) {
-                    await fetch(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(item.id)}`, {
+                    await gravarColaboradorChecklistSeAdmin(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(item.id)}`, {
                         method: 'PATCH',
                         headers: {
                             apikey: SUPABASE_KEY,
@@ -20743,7 +20540,7 @@ async function confirmarTrocaFuncao() {
             const resColab = await supabaseFetch('colaboradores_checklist', `?or=(matricula.eq.${encodeURIComponent(matricula)},id.eq.${encodeURIComponent(matricula)})`);
             if (Array.isArray(resColab) && resColab.length > 0) {
                 for (const item of resColab) {
-                    await fetch(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(item.id)}`, {
+                    await gravarColaboradorChecklistSeAdmin(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(item.id)}`, {
                         method: 'PATCH',
                         headers: {
                             apikey: SUPABASE_KEY,
@@ -35472,7 +35269,7 @@ function calcularStatusCaEpi(item) {
 async function supabaseUpsertEstoque(rows) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/epi_estoque?on_conflict=epi_catalogo_id`, {
         method: 'POST',
-        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await authTokenDashboard()}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
         body: JSON.stringify(rows)
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
@@ -39103,59 +38900,54 @@ function fecharModalRedefinirSenha() {
     if (modal) modal.style.display = 'none';
 }
 
+async function confirmarAdministradorAuthPainel(senhaAdmin) {
+    const session = (typeof sessaoDashboardAtual === 'function') ? sessaoDashboardAtual() : null;
+    if (!session) throw new Error('Sessão não encontrada. Entre de novo com e-mail e senha.');
+    if (typeof sessaoAuthPainelConfirmada === 'function' && !(await sessaoAuthPainelConfirmada())) {
+        throw new Error('Sessão de e-mail expirada. Entre de novo para continuar.');
+    }
+    const papel = String(session.role || '');
+    if (!/admin/i.test(papel)) {
+        throw new Error('Somente administrador autenticado pode gerenciar colaboradores.');
+    }
+    const emailAdmin = String(session.email || '').trim().toLowerCase();
+    if (!emailAdmin) throw new Error('Sua conta não tem e-mail vinculado.');
+    if (!senhaAdmin) throw new Error('Digite sua senha de acesso para autorizar a operação.');
+    const { error } = await sbAuth.auth.signInWithPassword({ email: emailAdmin, password: senhaAdmin });
+    if (error) throw new Error('Senha de acesso incorreta.');
+    return session;
+}
+
 async function salvarNovaSenhaColaborador() {
     const id = document.getElementById('redefSenhaTargetId').value;
-    const novaSenha = document.getElementById('redefSenhaNova').value;
-    const confirma = document.getElementById('redefSenhaConfirma').value;
     const adminPass = document.getElementById('redefSenhaAdminPass').value;
     const statusEl = document.getElementById('redefSenhaStatus');
     const btn = document.getElementById('btnSalvarRedefSenha');
 
-    if (!novaSenha || novaSenha.length < 4) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ A nova senha deve ter no mínimo 4 caracteres.'; }
-        return;
-    }
-    if (novaSenha !== confirma) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ A nova senha e a confirmação não conferem.'; }
-        return;
-    }
     if (!adminPass) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Digite sua senha de Administrador para autorizar a operação.'; }
+        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Digite sua senha de acesso para autorizar a operação.'; }
         return;
     }
 
-    const session = (typeof sessaoDashboardAtual === 'function') ? sessaoDashboardAtual() : null;
-    const adminMatricula = (session && session.matricula) || '76';
-
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ Salvando...'; }
-    if (statusEl) { statusEl.style.color = 'var(--text)'; statusEl.textContent = '⏳ Redefinindo senha no servidor...'; }
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Enviando...'; }
+    if (statusEl) { statusEl.style.color = 'var(--text)'; statusEl.textContent = '⏳ Confirmando sessão e enviando o link de senha...'; }
 
     try {
-        const rpcRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/redefinir_senha_por_admin`, {
-            method: 'POST',
-            headers: {
-                apikey: SUPABASE_KEY,
-                Authorization: `Bearer ${await authTokenDashboard()}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                p_admin_matricula: adminMatricula,
-                p_admin_senha: adminPass,
-                p_target_id: id,
-                p_nova_senha: novaSenha
-            })
-        });
+        await confirmarAdministradorAuthPainel(adminPass);
+        const colab = (typeof allColaboradoresInternos !== 'undefined' ? allColaboradoresInternos : []).find(c => String(c.id) === String(id));
+        const emailColab = String((colab && colab.email) || '').trim().toLowerCase();
+        if (!emailColab) throw new Error('Este colaborador não tem e-mail cadastrado. Atualize o e-mail antes de redefinir a senha.');
+        const redirectTo = (typeof window !== 'undefined' && window.location && window.location.origin)
+            ? (window.location.origin + '/')
+            : 'https://app-checklist-seguranca.vercel.app/';
+        const { error } = await sbAuth.auth.resetPasswordForEmail(emailColab, { redirectTo });
+        if (error) throw error;
 
-        if (!rpcRes.ok) {
-            const errTxt = await rpcRes.text();
-            throw new Error(`Falha ao redefinir senha (${rpcRes.status}): ${errTxt}`);
-        }
-
-        await registrarAuditLogDashboard('update', 'colaboradores_checklist', id, `Colaborador ${id}`, 'Senha redefinida pelo Administrador no Painel');
+        await registrarAuditLogDashboard('update', 'colaboradores_checklist', id, `Colaborador ${id}`, 'Link de definição de senha Auth enviado pelo Administrador no Painel');
 
         if (statusEl) {
             statusEl.style.color = '#10b981';
-            statusEl.textContent = '✅ Senha redefinida com sucesso!';
+            statusEl.textContent = '✅ Link de senha enviado para o e-mail do colaborador.';
         }
 
         setTimeout(() => {
@@ -39169,7 +38961,7 @@ async function salvarNovaSenhaColaborador() {
             statusEl.textContent = '❌ Erro: ' + e.message;
         }
     } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '💾 Salvar Nova Senha'; }
+        if (btn) { btn.disabled = false; btn.textContent = '📩 Enviar link de senha'; }
     }
 }
 
@@ -39253,28 +39045,16 @@ async function salvarEdicaoColaborador() {
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
 
         if (nivelMudou) {
-            const session = (typeof sessaoDashboardAtual === 'function') ? sessaoDashboardAtual() : null;
-            const adminMatricula = (session && session.matricula) || '76';
-
-            const rpcRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verificar_login`, {
-                method: 'POST',
-                headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ p_login: adminMatricula, p_senha: adminPass })
-            });
-            const adminData = await rpcRes.json().catch(() => null);
-            if (!rpcRes.ok || !Array.isArray(adminData) || adminData.length === 0) {
-                throw new Error('Senha de Administrador incorreta ao tentar alterar nível de acesso.');
-            }
-            const adminRow = adminData[0];
-            const rpcNivel = await fetch(`${SUPABASE_URL}/rest/v1/rpc/alterar_nivel_acesso`, {
-                method: 'POST',
-                headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    p_admin_matricula: adminRow.matricula || adminRow.id,
-                    p_admin_senha_hash: adminRow.senha,
-                    p_target_id: id,
-                    p_novo_nivel: nivel
-                })
+            await confirmarAdministradorAuthPainel(adminPass);
+            const rpcNivel = await fetch(`${SUPABASE_URL}/rest/v1/colaboradores_checklist?id=eq.${encodeURIComponent(id)}`, {
+                method: 'PATCH',
+                headers: {
+                    apikey: SUPABASE_KEY,
+                    Authorization: `Bearer ${await authTokenDashboard()}`,
+                    'Content-Type': 'application/json',
+                    Prefer: 'return=representation'
+                },
+                body: JSON.stringify({ nivel_acesso: nivel })
             });
             if (!rpcNivel.ok) throw new Error(`Falha ao alterar nível de acesso: ${await rpcNivel.text()}`);
         }
@@ -39389,12 +39169,16 @@ async function salvarNovoColaboradorInterno() {
     const statusEl = document.getElementById('novoColabStatus');
     const btn = document.getElementById('btnSalvarNovoColab');
 
-    if (!matricula || !nome || !senha) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Matrícula, Nome e Senha são obrigatórios.'; }
+    if (!matricula || !nome || !senha || !email) {
+        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Matrícula, Nome, E-mail e Senha são obrigatórios.'; }
         return;
     }
-    if (senha.length < 4) {
-        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ A senha deve ter pelo menos 4 caracteres.'; }
+    if (!email.includes('@')) {
+        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ Informe um e-mail válido para o login.'; }
+        return;
+    }
+    if (senha.length < 6) {
+        if (statusEl) { statusEl.style.color = 'var(--danger)'; statusEl.textContent = '❌ A senha deve ter pelo menos 6 caracteres.'; }
         return;
     }
 
@@ -39402,6 +39186,9 @@ async function salvarNovoColaboradorInterno() {
     if (statusEl) { statusEl.style.color = 'var(--text)'; statusEl.textContent = '⏳ Criando cadastro...'; }
 
     try {
+        if (typeof sessaoAuthPainelConfirmada === 'function' && !(await sessaoAuthPainelConfirmada())) {
+            throw new Error('Sessão de e-mail expirada. Entre de novo para cadastrar.');
+        }
         const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/cadastrar_conta`, {
             method: 'POST',
             headers: {
@@ -39414,7 +39201,7 @@ async function salvarNovoColaboradorInterno() {
                 p_nome: nome,
                 p_funcao: funcao,
                 p_setor: setor,
-                p_email: email || '',
+                p_email: email,
                 p_senha: senha
             })
         });
@@ -39422,6 +39209,20 @@ async function salvarNovoColaboradorInterno() {
         if (!res.ok) {
             const errTxt = await res.text();
             throw new Error(errTxt);
+        }
+
+        const ativacaoRes = await fetch(`${SUPABASE_URL}/functions/v1/ativar-conta-auth`, {
+            method: 'POST',
+            headers: {
+                apikey: SUPABASE_KEY,
+                Authorization: `Bearer ${await authTokenDashboard()}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ login: email, senha: senha })
+        });
+        const ativacaoData = await ativacaoRes.json().catch(() => ({}));
+        if (!ativacaoRes.ok || !ativacaoData || ativacaoData.success !== true) {
+            throw new Error((ativacaoData && ativacaoData.error) || 'Cadastro criado, mas a conta de e-mail não foi ativada. Peça para a pessoa usar Definir ou recuperar senha.');
         }
 
         if (nivel === 'Admin') {
@@ -49031,17 +48832,35 @@ function init() {
         aplicarVisibilidadeLoginDashboard();
         return;
     }
+    if (!sessaoDashboardAtual().auth_user_id) {
+        limparSessaoDashboard();
+        aplicarVisibilidadeLoginDashboard();
+        return;
+    }
     aplicarVisibilidadeLoginDashboard();
-    restaurarGruposNavAbertos();
-    // Checklists é a página que já carrega ativa direto no HTML (ver comentário em
-    // restaurarGruposNavAbertos) - por isso o destaque da categoria correspondente
-    // ("Segurança do Trabalho") também precisa ser aplicado aqui na inicialização, e não
-    // só dentro de showDbPage() (que só roda quando o usuário clica em algum item).
-    destacarGrupoAtivo('checklists');
-    setReportFilter('mes');
-    loadData();
-    carregarConfiguracoesSistema();
-    iniciarAutoRefresh();
+    Promise.resolve(typeof sessaoAuthPainelConfirmada === 'function' ? sessaoAuthPainelConfirmada() : false)
+        .then((authOk) => {
+            if (!authOk) {
+                limparSessaoDashboard();
+                try { sbAuth.auth.signOut({ scope: 'local' }); } catch (_) { /* sessão local já encerrada */ }
+                aplicarVisibilidadeLoginDashboard();
+                return;
+            }
+            restaurarGruposNavAbertos();
+            // Checklists é a página que já carrega ativa direto no HTML (ver comentário em
+            // restaurarGruposNavAbertos) - por isso o destaque da categoria correspondente
+            // ("Segurança do Trabalho") também precisa ser aplicado aqui na inicialização, e não
+            // só dentro de showDbPage() (que só roda quando o usuário clica em algum item).
+            destacarGrupoAtivo('checklists');
+            setReportFilter('mes');
+            loadData();
+            carregarConfiguracoesSistema();
+            iniciarAutoRefresh();
+        })
+        .catch(() => {
+            limparSessaoDashboard();
+            aplicarVisibilidadeLoginDashboard();
+        });
 }
 
 document.addEventListener('DOMContentLoaded', init);

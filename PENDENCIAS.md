@@ -25,19 +25,11 @@
 | [PR #55](https://github.com/joaoeverton86/app-checklist-seguranca/pull/55) | Aberto, ambiente Docker e SSH do Orca | Avaliar separadamente a necessidade e os acessos antes da integração. |
 | [PR #1](https://github.com/joaoeverton86/app-checklist-seguranca/pull/1) | Rascunho antigo com gate `app_metadata` | Obsoleto frente ao login atual. A Fase A segue em convivência curta no painel, com `painel_usuarios`/`painel_perfis`. Encerrar o rascunho depois da revisão desta entrega. |
 
-## Etapa C1 · autenticação do app de campo · aberta em 23/12/2026
+## Etapa C2 · login só com Auth · aberta em 23/12/2026
 
-**Evidência disponível.** A v303.60 corrige a revisão da C1: recuperação inválida, sessão visual após senha nova, cor do erro de login e `signOut` local em toda limpeza do painel. A v303.59 coloca o login do campo em e-mail e senha Auth, mantém a matrícula como ponte de 3 a 5 dias e preserva a fila offline se a sessão expirar. SMTP e URLs de redirect do Auth para a raiz do app ainda precisam de conferência no painel do Auth. RLS do campo continua para a C2.
+**Evidência disponível.** A v303.61 remove a ponte de matrícula no campo e no painel. O banco já restringe as tabelas a usuário autenticado. Falta homologar no preview: login por e-mail, definir/recuperar senha, fila offline com sessão expirada, gravação de estoque autenticada e edição de efetivo por não-admin sem quebrar a tela.
 
-**Como concluir.** Revisar o PR, homologar no preview: login por e-mail, fallback por matrícula, definir/recuperar senha, uso offline, retorno da internet com fila pendente e logout do painel sem derrubar o celular. Confirmar no Auth a URL de retorno `https://app-checklist-seguranca.vercel.app/`. Não aplicar C2 nem alterar o banco nesta etapa.
-
-**Registro de conclusão.** Anotar versão, resultado da homologação e se o e-mail de recuperação chegou, sem senhas nem dados pessoais.
-
-## Fase A · autenticação do painel · aberta em 22/12/2026
-
-**Evidência disponível.** A v303.58 isola a sessão do painel, remove o atalho `TESTE`, deixa de salvar senha e oferece recuperação Auth, com pausa do painel no retorno do link. O login por matrícula permanece como ponte. Natan e Amanda ainda precisam definir senha Auth. O e-mail da conta de Saúde segue não confirmado no Auth. SMTP e URLs de redirect do Auth não foram conferidos nesta etapa.
-
-**Como concluir.** Revisar o PR, homologar login por matrícula, login por e-mail, recuperação e o aviso de sessão Auth pendente. Confirmar no painel do Auth as URLs de retorno do `/dashboard/` e o envio de e-mail. Só então planejar o corte do login legado. RLS permanece para as Fases B e C.
+**Como concluir.** Revisar o PR, homologar os fluxos acima e confirmar as URLs de retorno do Auth. Não fazer merge nem alterar o Supabase neste PR.
 
 **Registro de conclusão.** Anotar versão, resultado da homologação e se o e-mail de recuperação chegou, sem senhas nem dados pessoais.
 

@@ -6,6 +6,7 @@ Recorte inicial das mudanças integradas à branch principal. As datas são de i
 
 | Versão | Data | Entrega |
 | --- | --- | --- |
+| v303.60 | 23/12/2026 | Correções da revisão da C1: link de recuperação inválido deixa de prender o app, a senha nova encerra a sessão visual anterior, o erro de login volta ao vermelho e o painel usa `signOut` local também na limpeza em segundo plano. |
 | v303.59 | 23/12/2026 | Etapa C1: o app de campo passa a entrar com e-mail e senha no Supabase Auth, com `supabase-js` local, JWT nas consultas e no envio de fotos, recuperação de senha e fallback temporário por matrícula. A sincronização espera a sessão e, se o token expirar, pausa o envio sem apagar a fila offline. O logout do painel usa `scope: 'local'` para não derrubar o celular. |
 | v303.58 | 22/12/2026 | Correções da revisão da Fase A: recuperação Auth capturada a tempo, painel pausado durante a troca de senha, aviso de convivência atualizado após login atrasado e bloco de notas isolado da sessão do campo. |
 | v303.57 | 22/12/2026 | Fase A: sessão do painel isolada do campo, atalho `TESTE` removido, senha deixa de ser salva no navegador e o painel ganha recuperação/definição de senha do Supabase Auth, mantendo o login por matrícula como ponte temporária. |

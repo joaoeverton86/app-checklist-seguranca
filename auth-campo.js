@@ -195,6 +195,7 @@ async function inicializarAuthCampo() {
         obterClienteAuthCampo();
         if (recuperacaoSenhaAuthCampoPendente || urlCampoContemRecuperacaoSenhaAuth()) {
             aplicarPausaRecuperacaoSenhaAuthCampo();
+            await confirmarOuInvalidarLinkRecuperacaoCampo();
         }
         if (sessaoVisualCampoAtual() && sessaoVisualCampoAtual().auth_user_id) {
             await garantirSessaoParaSincronizarCampo();
@@ -213,6 +214,52 @@ function aplicarPausaRecuperacaoSenhaAuthCampo() {
     try {
         if (typeof showPage === 'function') showPage('pageDefinirSenhaAuthCampo');
     } catch (_) { /* tela ainda não montada */ }
+}
+
+function limparUrlRecuperacaoSenhaAuthCampo() {
+    try {
+        if (typeof history !== 'undefined' && history.replaceState && window.location) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+    } catch (_) { /* ignora limpeza de hash */ }
+}
+
+async function confirmarOuInvalidarLinkRecuperacaoCampo() {
+    await new Promise(resolve => setTimeout(resolve, 400));
+    if (await sessaoAuthCampoConfirmada()) return true;
+    const status = document.getElementById('definirSenhaAuthCampoStatus');
+    if (status) {
+        status.style.display = 'block';
+        status.style.color = '#ff7675';
+        status.textContent = 'Este link de senha é inválido ou já foi usado. Volte ao login e peça um novo link.';
+    }
+    return false;
+}
+
+async function cancelarDefinicaoSenhaAuthCampo() {
+    recuperacaoSenhaAuthCampoAtiva = false;
+    recuperacaoSenhaAuthCampoPendente = false;
+    window.recuperacaoSenhaAuthCampoAtiva = false;
+    window.recuperacaoSenhaAuthCampoPendente = false;
+    limparUrlRecuperacaoSenhaAuthCampo();
+    try {
+        const cliente = obterClienteAuthCampo();
+        if (cliente) await cliente.auth.signOut({ scope: 'local' });
+    } catch (_) { /* sessão de recuperação já encerrada */ }
+    if (sessaoVisualCampoAtual()) {
+        if (typeof seguirParaHomeOuChecklistDoPainel === 'function') {
+            await seguirParaHomeOuChecklistDoPainel();
+            return;
+        }
+    }
+    if (typeof showPage === 'function') showPage('pageLogin');
+}
+
+function mostrarErroLoginCampo(errorDiv, texto) {
+    if (!errorDiv) return;
+    errorDiv.style.color = '#ff7675';
+    errorDiv.textContent = texto;
+    errorDiv.style.display = 'block';
 }
 
 function alternarModoLoginCampo(modo) {
@@ -276,61 +323,43 @@ async function realizarLoginAuthCampo() {
     const errorDiv = document.getElementById('loginError');
     const email = String(emailInput && emailInput.value || '').trim().toLowerCase();
     const senha = String(senhaInput && senhaInput.value || '');
-    if (errorDiv) errorDiv.style.display = 'none';
+    if (errorDiv) {
+        errorDiv.style.display = 'none';
+        errorDiv.style.color = '#ff7675';
+    }
     if (!email || !senha) {
-        if (errorDiv) {
-            errorDiv.textContent = '❌ Informe o e-mail e a senha.';
-            errorDiv.style.display = 'block';
-        }
+        mostrarErroLoginCampo(errorDiv, '❌ Informe o e-mail e a senha.');
         return false;
     }
     if (!email.includes('@')) {
-        if (errorDiv) {
-            errorDiv.textContent = '❌ Use o e-mail cadastrado. A matrícula fica só no acesso temporário.';
-            errorDiv.style.display = 'block';
-        }
+        mostrarErroLoginCampo(errorDiv, '❌ Use o e-mail cadastrado. A matrícula fica só no acesso temporário.');
         return false;
     }
     const cliente = obterClienteAuthCampo();
     if (!cliente) {
-        if (errorDiv) {
-            errorDiv.textContent = '❌ Autenticação indisponível neste aparelho. Use o acesso temporário ou reconecte.';
-            errorDiv.style.display = 'block';
-        }
+        mostrarErroLoginCampo(errorDiv, '❌ Autenticação indisponível neste aparelho. Use o acesso temporário ou reconecte.');
         return false;
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        if (errorDiv) {
-            errorDiv.textContent = '❌ Sem internet. Reconecte para entrar com e-mail e senha, ou use o acesso temporário offline.';
-            errorDiv.style.display = 'block';
-        }
+        mostrarErroLoginCampo(errorDiv, '❌ Sem internet. Reconecte para entrar com e-mail e senha, ou use o acesso temporário offline.');
         return false;
     }
     if (typeof showToast === 'function') showToast('Verificando e-mail e senha...');
     const { data, error } = await cliente.auth.signInWithPassword({ email: email, password: senha });
     if (senhaInput) senhaInput.value = '';
     if (error || !data || !data.user || !data.session || !data.session.access_token) {
-        if (errorDiv) {
-            errorDiv.textContent = '❌ E-mail ou senha incorretos. Se ainda não definiu a senha Auth, use "Definir ou recuperar senha".';
-            errorDiv.style.display = 'block';
-        }
+        mostrarErroLoginCampo(errorDiv, '❌ E-mail ou senha incorretos. Se ainda não definiu a senha Auth, use "Definir ou recuperar senha".');
         return false;
     }
     const colab = await buscarColaboradorPorEmailCampo(data.user.email || email);
     if (!colab) {
         try { await cliente.auth.signOut({ scope: 'local' }); } catch (_) { /* sessão recusada */ }
-        if (errorDiv) {
-            errorDiv.textContent = '❌ Conta autenticada, mas sem cadastro no app de campo. Fale com o administrador.';
-            errorDiv.style.display = 'block';
-        }
+        mostrarErroLoginCampo(errorDiv, '❌ Conta autenticada, mas sem cadastro no app de campo. Fale com o administrador.');
         return false;
     }
     if (colab.ativo === false || colab.ativo === 'Não') {
         try { await cliente.auth.signOut({ scope: 'local' }); } catch (_) { /* colaborador inativo */ }
-        if (errorDiv) {
-            errorDiv.textContent = '❌ Este colaborador está inativo/desmobilizado.';
-            errorDiv.style.display = 'block';
-        }
+        mostrarErroLoginCampo(errorDiv, '❌ Este colaborador está inativo/desmobilizado.');
         return false;
     }
     if (emailInput) emailInput.value = '';
@@ -433,17 +462,17 @@ async function salvarNovaSenhaAuthCampo() {
         recuperacaoSenhaAuthCampoPendente = false;
         window.recuperacaoSenhaAuthCampoAtiva = false;
         window.recuperacaoSenhaAuthCampoPendente = false;
-        try {
-            if (typeof history !== 'undefined' && history.replaceState && window.location) {
-                history.replaceState(null, '', window.location.pathname + window.location.search);
-            }
-        } catch (_) { /* ignora limpeza de hash */ }
+        limparUrlRecuperacaoSenhaAuthCampo();
         const emailLogin = document.getElementById('loginEmail');
         try {
             const { data } = await cliente.auth.getUser();
             if (emailLogin && data && data.user && data.user.email) emailLogin.value = data.user.email;
         } catch (_) { /* e-mail será digitado de novo no login */ }
         try { await cliente.auth.signOut({ scope: 'local' }); } catch (_) { /* entra de novo com a senha nova */ }
+        try { localStorage.removeItem(CHAVE_SESSAO_CAMPO); } catch (_) { /* storage indisponível */ }
+        if (typeof updateNavigationForRole === 'function') updateNavigationForRole(null);
+        if (typeof updateWelcomeBanner === 'function') updateWelcomeBanner();
+        if (typeof atualizarAvisoSessaoAuthCampo === 'function') atualizarAvisoSessaoAuthCampo();
         if (status) {
             status.style.color = '#2ecc71';
             status.textContent = 'Senha definida. Entre com o e-mail e a nova senha.';
@@ -530,6 +559,8 @@ window.encerrarSessaoAuthCampo = encerrarSessaoAuthCampo;
 window.atualizarAvisoSessaoAuthCampo = atualizarAvisoSessaoAuthCampo;
 window.alternarModoLoginCampo = alternarModoLoginCampo;
 window.aplicarPausaRecuperacaoSenhaAuthCampo = aplicarPausaRecuperacaoSenhaAuthCampo;
+window.cancelarDefinicaoSenhaAuthCampo = cancelarDefinicaoSenhaAuthCampo;
+window.confirmarOuInvalidarLinkRecuperacaoCampo = confirmarOuInvalidarLinkRecuperacaoCampo;
 window.dispararSyncAposLoginCampo = dispararSyncAposLoginCampo;
 window.sessaoAuthCampoConfirmada = sessaoAuthCampoConfirmada;
 window.urlRetornoRecuperacaoSenhaAuthCampo = urlRetornoRecuperacaoSenhaAuthCampo;

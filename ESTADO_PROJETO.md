@@ -4,6 +4,16 @@
 
 ## Última entrega em revisão em 23/12/2026
 
+**Painel e app de campo v303.60** · correções da revisão da Etapa C1
+
+- Link de recuperação inválido ou já usado mostra aviso e permite voltar ao login.
+- Depois de definir a senha, a sessão visual anterior é encerrada e o técnico entra de novo com e-mail.
+- Erro de login volta a aparecer em vermelho depois da mensagem verde de senha definida.
+- Toda limpeza Auth do painel usa `signOut({ scope: 'local' })`, inclusive quando o logout cruza a sincronização em segundo plano.
+- Cache-busters: `dashboard.js?v=303.60`, `app.js?v=232`, `auth-campo.js?v=303.60`, service worker `cache-v236`.
+
+## Entrega anterior em revisão em 23/12/2026
+
 **Painel e app de campo v303.59** · Etapa C1 de autenticação do campo em convivência curta
 
 - O app de campo passa a priorizar login por e-mail e senha no Supabase Auth (`signInWithPassword`), com `supabase-js` vendorizado em `supabase.min.js` e cache no service worker (`cache-v235`).

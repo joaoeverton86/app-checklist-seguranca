@@ -2,7 +2,7 @@
 // APP.JS - Checklist Segurança do Trabalho
 // ============================================
 
-const APP_VERSION = 'v303.59';
+const APP_VERSION = 'v303.60';
 
 function escapeHTML(str) {
     if (str === null || str === undefined) return '';

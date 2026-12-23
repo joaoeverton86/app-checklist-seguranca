@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.59';
+var VERSAO_PAINEL = 'v303.60';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -869,7 +869,7 @@ async function sincronizarSessaoAuthPainel({ email, loginVal, senha, geracaoEspe
     return enfileirarOperacaoAuthPainel(async () => {
         const desfazerSeLogout = async () => {
             if (typeof modoAuthPainelAtual === 'string' && modoAuthPainelAtual === 'logout') {
-                try { await sbAuth.auth.signOut(); } catch (_) { /* ignora erro no signOut de limpeza */ }
+                try { await sbAuth.auth.signOut({ scope: 'local' }); } catch (_) { /* ignora erro no signOut de limpeza */ }
             }
         };
         if (invalidada()) return { ok: false, cancelada: true };
@@ -922,7 +922,7 @@ async function abrirLoginComEmailParaAnexos() {
     ultimoErroSincronizacaoAuthPainel = null;
     limparSessaoDashboard();
     await enfileirarOperacaoAuthPainel(async () => {
-        try { await sbAuth.auth.signOut(); } catch (_) { /* ignora se já desconectado */ }
+        try { await sbAuth.auth.signOut({ scope: 'local' }); } catch (_) { /* ignora se já desconectado */ }
     });
     if (typeof pararAutoRefresh === 'function') pararAutoRefresh();
     if (typeof aplicarVisibilidadeLoginDashboard === 'function') aplicarVisibilidadeLoginDashboard();
@@ -978,7 +978,7 @@ async function realizarLoginPainelExterno() {
         if (!pu || pu.ativo === false || !pu.painel_perfis || pu.painel_perfis.ativo === false) {
             const limparRecusado = async () => {
                 if (usaControleGeracao && geracaoAuthPainel !== geracaoExterna) return;
-                try { await sbAuth.auth.signOut(); } catch (_) { /* ignora erro ao limpar sessão recusada */ }
+                try { await sbAuth.auth.signOut({ scope: 'local' }); } catch (_) { /* ignora erro ao limpar sessão recusada */ }
             };
             if (typeof enfileirarOperacaoAuthPainel === 'function') {
                 await enfileirarOperacaoAuthPainel(limparRecusado);
@@ -1337,7 +1337,7 @@ async function salvarNovaSenhaAuthPainel() {
             errorDiv.style.color = 'var(--success, #16a34a)';
             errorDiv.textContent = 'Senha Auth definida. Entre com o e-mail e a nova senha.';
         }
-        try { await sbAuth.auth.signOut(); } catch (_) { /* a pessoa entra de novo com a senha nova */ }
+        try { await sbAuth.auth.signOut({ scope: 'local' }); } catch (_) { /* a pessoa entra de novo com a senha nova */ }
         limparSessaoDashboard();
         aplicarVisibilidadeLoginDashboard();
     } catch (e) {

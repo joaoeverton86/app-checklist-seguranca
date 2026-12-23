@@ -27,7 +27,7 @@
 
 ## Etapa C1 · autenticação do app de campo · aberta em 23/12/2026
 
-**Evidência disponível.** A v303.59 coloca o login do campo em e-mail e senha Auth, mantém a matrícula como ponte de 3 a 5 dias e preserva a fila offline se a sessão expirar. SMTP e URLs de redirect do Auth para a raiz do app ainda precisam de conferência no painel do Auth. RLS do campo continua para a C2.
+**Evidência disponível.** A v303.60 corrige a revisão da C1: recuperação inválida, sessão visual após senha nova, cor do erro de login e `signOut` local em toda limpeza do painel. A v303.59 coloca o login do campo em e-mail e senha Auth, mantém a matrícula como ponte de 3 a 5 dias e preserva a fila offline se a sessão expirar. SMTP e URLs de redirect do Auth para a raiz do app ainda precisam de conferência no painel do Auth. RLS do campo continua para a C2.
 
 **Como concluir.** Revisar o PR, homologar no preview: login por e-mail, fallback por matrícula, definir/recuperar senha, uso offline, retorno da internet com fila pendente e logout do painel sem derrubar o celular. Confirmar no Auth a URL de retorno `https://app-checklist-seguranca.vercel.app/`. Não aplicar C2 nem alterar o banco nesta etapa.
 

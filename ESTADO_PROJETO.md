@@ -2,7 +2,18 @@
 
 [Início](README.md) · [Pendências](PENDENCIAS.md) · [Roadmap](ROADMAP.md) · [Histórico](CHANGELOG.md) · [Arquitetura](ARQUITETURA.md)
 
-## Última entrega em revisão em 22/12/2026
+## Última entrega em revisão em 23/12/2026
+
+**Painel e app de campo v303.59** · Etapa C1 de autenticação do campo em convivência curta
+
+- O app de campo passa a priorizar login por e-mail e senha no Supabase Auth (`signInWithPassword`), com `supabase-js` vendorizado em `supabase.min.js` e cache no service worker (`cache-v235`).
+- A sessão Auth do campo fica em `sb-campo-auth-token`, isolada da chave padrão usada pelo painel. Consultas e upload de fotos `nc-fotos` enviam o JWT quando essa sessão está ativa.
+- O login por matrícula permanece só como ponte temporária, com aviso discreto. O autocadastro público saiu da tela. A recuperação usa `resetPasswordForEmail` e trata o retorno `PASSWORD_RECOVERY` / `type=recovery`.
+- A sincronização inicial espera a sessão. Se o token expirar e a renovação falhar, o envio pausa, a fila do IndexedDB permanece e o técnico precisa entrar de novo para sincronizar.
+- O logout do painel usa `signOut({ scope: 'local' })`, para sair no computador sem derrubar a sessão do mesmo usuário no celular.
+- RLS, Auth remoto e produção não foram alterados nesta etapa. Cache-busters: `dashboard.js?v=303.59`, `app.js?v=231`, `auth-campo.js?v=303.59`.
+
+## Entrega anterior em revisão em 22/12/2026
 
 **Painel v303.58** · correções da revisão da Fase A
 

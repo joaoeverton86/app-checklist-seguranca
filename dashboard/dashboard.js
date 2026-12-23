@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.58';
+var VERSAO_PAINEL = 'v303.59';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -1158,7 +1158,7 @@ async function realizarLogoutDashboard() {
     if (typeof ultimoErroSincronizacaoAuthPainel !== 'undefined') ultimoErroSincronizacaoAuthPainel = null;
     limparSessaoDashboard();
     const fazerSignOut = async () => {
-        try { await sbAuth.auth.signOut(); } catch (e) { /* sem sessão Auth pra encerrar, ou já expirada - tudo bem */ }
+        try { await sbAuth.auth.signOut({ scope: 'local' }); } catch (e) { /* sem sessão Auth pra encerrar, ou já expirada - tudo bem */ }
     };
     if (typeof enfileirarOperacaoAuthPainel === 'function') {
         await enfileirarOperacaoAuthPainel(fazerSignOut);

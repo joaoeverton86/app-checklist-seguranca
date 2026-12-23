@@ -2,7 +2,7 @@
 // APP.JS - Checklist Segurança do Trabalho
 // ============================================
 
-const APP_VERSION = 'v2.0';
+const APP_VERSION = 'v303.59';
 
 function escapeHTML(str) {
     if (str === null || str === undefined) return '';
@@ -298,6 +298,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     localStorage.setItem('app_version', APP_VERSION);
     
     await initApp();
+    if (typeof window.inicializarAuthCampo === 'function') {
+        try { await window.inicializarAuthCampo(); } catch (authInitErr) {
+            console.error('Erro ao iniciar autenticação do campo:', authInitErr);
+        }
+    }
     // Protegido por try/catch: um erro em qualquer chamada aqui não pode impedir a
     // restauração da sessão logo abaixo (já aconteceu antes com iniciarSyncPeriodica).
     try {
@@ -317,28 +322,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     cleanDuplicateCadastros();
     updatePendingBadge();
 
-    if (navigator.onLine) {
-        if (isSupabaseConfigured()) {
-            setTimeout(function() {
-                sincronizarComSupabase().then(() => {
-                    renderEquipmentGrids();
-                    if (currentPage === 'pageCadastro') switchGestaoTab(gestaoTab);
-                    refreshHomePageContent();
-                    updatePendingBadge();
-                });
-                sincronizarTreinamentosStatusIncremental();
-                sincronizarEpiEntregasIncremental();
-                sincronizarEpiEstoqueCampo();
-            }, 500);
-        }
-    }
-
     const sessionStr = localStorage.getItem('active_session');
-    if (sessionStr) {
+    if (window.recuperacaoSenhaAuthCampoPendente || window.recuperacaoSenhaAuthCampoAtiva) {
+        if (typeof window.aplicarPausaRecuperacaoSenhaAuthCampo === 'function') {
+            window.aplicarPausaRecuperacaoSenhaAuthCampo();
+        }
+    } else if (sessionStr) {
         try {
             const session = JSON.parse(sessionStr);
             updateNavigationForRole(session.role);
             updateWelcomeBanner();
+            if (typeof window.atualizarAvisoSessaoAuthCampo === 'function') window.atualizarAvisoSessaoAuthCampo();
             await seguirParaHomeOuChecklistDoPainel();
             verificarEAtualizarPapelSessao();
         } catch (e) {
@@ -348,6 +342,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     } else {
         showPage('pageLogin');
+    }
+
+    // A sincronização inicial espera a sessão. Sem login, o app não consulta o banco como anônimo.
+    if (navigator.onLine && isSupabaseConfigured() && localStorage.getItem('active_session')
+        && !(window.recuperacaoSenhaAuthCampoPendente || window.recuperacaoSenhaAuthCampoAtiva)) {
+        setTimeout(function() {
+            const iniciar = (typeof window.dispararSyncAposLoginCampo === 'function')
+                ? window.dispararSyncAposLoginCampo
+                : function () {
+                    sincronizarComSupabase().then(() => {
+                        renderEquipmentGrids();
+                        if (currentPage === 'pageCadastro') switchGestaoTab(gestaoTab);
+                        refreshHomePageContent();
+                        updatePendingBadge();
+                    });
+                };
+            iniciar();
+        }, 500);
     }
 
     if ('serviceWorker' in navigator) {
@@ -596,14 +608,24 @@ function updateConnectionStatus() {
     if (navigator.onLine) {
         if (status) status.className = 'connection-status online';
         if (isSupabaseConfigured()) {
-            if (typeof sincronizarFilaPendente === 'function') {
-                sincronizarFilaPendente().then(() => {
+            const seguirSync = function () {
+                if (typeof sincronizarFilaPendente === 'function') {
+                    sincronizarFilaPendente().then(() => {
+                        sincronizarComSupabase().then(updatePendingBadge);
+                        if (typeof sincronizarEpiEntregasIncremental === 'function') sincronizarEpiEntregasIncremental();
+                        if (typeof sincronizarTreinamentosStatusIncremental === 'function') sincronizarTreinamentosStatusIncremental();
+                    });
+                } else {
                     sincronizarComSupabase().then(updatePendingBadge);
-                    if (typeof sincronizarEpiEntregasIncremental === 'function') sincronizarEpiEntregasIncremental();
-                    if (typeof sincronizarTreinamentosStatusIncremental === 'function') sincronizarTreinamentosStatusIncremental();
-                });
+                }
+            };
+            if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+                window.garantirSessaoParaSincronizarCampo().then(function (gate) {
+                    if (gate && gate.ok) seguirSync();
+                    else updatePendingBadge();
+                }).catch(function () { updatePendingBadge(); });
             } else {
-                sincronizarComSupabase().then(updatePendingBadge);
+                seguirSync();
             }
         } else {
             updatePendingBadge();
@@ -731,9 +753,15 @@ async function updatePendingBadge() {
 // ============================================
 
 function showPage(pageId) {
+    // Autocadastro público saiu da C1. Contas novas passam pelo administrador.
+    if (pageId === 'pageSignUp') {
+        showPage('pageLogin');
+        return;
+    }
+
     // Router guard
     const sessionStr = localStorage.getItem('active_session');
-    const publicPages = ['pageLogin', 'pageSignUp', 'pageForgotPassword'];
+    const publicPages = ['pageLogin', 'pageForgotPassword', 'pageDefinirSenhaAuthCampo'];
     if (!sessionStr && !publicPages.includes(pageId)) {
         showPage('pageLogin');
         return;
@@ -2983,18 +3011,27 @@ function ampliarFoto(src) {
 
 async function uploadFotoParaSupabase(fotoId, blob) {
     if (!isSupabaseConfigured()) return null;
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) return null;
+    }
     const url = getSupabaseUrl();
-    const key = getSupabaseKey();
     const path = fotoId + '.jpg';
     try {
-        const res = await fetch(`${url}/storage/v1/object/nc-fotos/${path}`, {
-            method: 'POST',
-            headers: {
-                'apikey': key,
-                'Authorization': `Bearer ${key}`,
+        const headersAuth = (typeof window.cabecalhosSupabaseCampo === 'function')
+            ? await window.cabecalhosSupabaseCampo({
                 'Content-Type': 'image/jpeg',
                 'x-upsert': 'true'
-            },
+            })
+            : {
+                'apikey': getSupabaseKey(),
+                'Authorization': `Bearer ${getSupabaseKey()}`,
+                'Content-Type': 'image/jpeg',
+                'x-upsert': 'true'
+            };
+        const res = await fetch(`${url}/storage/v1/object/nc-fotos/${path}`, {
+            method: 'POST',
+            headers: headersAuth,
             body: blob
         });
         if (!res.ok) {
@@ -3017,6 +3054,10 @@ async function uploadFotoParaSupabase(fotoId, blob) {
 
 async function sincronizarFotosPendentes() {
     if (!isSupabaseConfigured() || !navigator.onLine) return;
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) return;
+    }
     try {
         const checklists = await getAllFromIndexedDB('checklists');
         for (const checklist of checklists) {
@@ -3104,6 +3145,14 @@ async function sincronizarFilaPendente() {
     if (!isSupabaseConfigured() || !navigator.onLine) {
         updatePendingBadge();
         return;
+    }
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) {
+            // Sem sessão válida: pausa o envio e preserva a fila no IndexedDB.
+            updatePendingBadge();
+            return;
+        }
     }
     if (filaSyncEmAndamento) {
         console.log('⏳ Fila pendente já em processamento - adiando ciclo concorrente.');
@@ -4259,9 +4308,10 @@ async function supabaseFetch(table, options = {}) {
 
     const method = options.method || 'GET';
     const endpoint = `${url}/rest/v1/${table}${options.query || ''}`;
+    const token = (typeof window.authTokenCampo === 'function') ? await window.authTokenCampo() : key;
     const headers = {
         'apikey': key,
-        'Authorization': `Bearer ${key}`,
+        'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json',
         'Prefer': options.prefer || 'return=representation'
     };
@@ -4514,22 +4564,31 @@ function iniciarSyncPeriodica() {
     syncIntervalId = setInterval(function() {
         if (navigator.onLine) {
             if (isSupabaseConfigured()) {
-                sincronizarComSupabase().then(() => {
-                    if (currentPage === 'pageCadastro') loadGestao();
-                    else if (currentPage === 'pageReports') loadReports();
-                    else if (currentPage === 'pageHistory') loadHistory();
-                    refreshHomePageContent();
-                    updatePendingBadge();
-                });
-                // Fora do motor padrão de propósito: treinamentos_status é uma view
-                // só-leitura (o app de campo nunca escreve nela) e grande demais (dezenas
-                // de milhares de linhas de histórico por trás) pra baixar por inteiro a
-                // cada ciclo, então sincroniza de forma incremental - ver função abaixo.
-                sincronizarTreinamentosStatusIncremental();
-                // Mesmo raciocínio pra epi_entregas (6.500+ linhas e só cresce), com a
-                // diferença de que essa aqui também reenvia entregas locais pendentes.
-                sincronizarEpiEntregasIncremental();
-                sincronizarEpiEstoqueCampo();
+                const seguir = function () {
+                    sincronizarComSupabase().then(() => {
+                        if (currentPage === 'pageCadastro') loadGestao();
+                        else if (currentPage === 'pageReports') loadReports();
+                        else if (currentPage === 'pageHistory') loadHistory();
+                        refreshHomePageContent();
+                        updatePendingBadge();
+                    });
+                    // Fora do motor padrão de propósito: treinamentos_status é uma view
+                    // só-leitura (o app de campo nunca escreve nela) e grande demais (dezenas
+                    // de milhares de linhas de histórico por trás) pra baixar por inteiro a
+                    // cada ciclo, então sincroniza de forma incremental - ver função abaixo.
+                    sincronizarTreinamentosStatusIncremental();
+                    // Mesmo raciocínio pra epi_entregas (6.500+ linhas e só cresce), com a
+                    // diferença de que essa aqui também reenvia entregas locais pendentes.
+                    sincronizarEpiEntregasIncremental();
+                    sincronizarEpiEstoqueCampo();
+                };
+                if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+                    window.garantirSessaoParaSincronizarCampo().then(function (gate) {
+                        if (gate && gate.ok) seguir();
+                    }).catch(function () { /* sessão ainda não confirmada */ });
+                } else {
+                    seguir();
+                }
             }
         }
     }, 15 * 60 * 1000);
@@ -4573,6 +4632,10 @@ async function sincronizarChecklistItemSettings() {
 // colaboradores ativos) a cada ciclo, como o motor padrão faria com as outras tabelas.
 async function sincronizarTreinamentosStatusIncremental() {
     if (!isSupabaseConfigured() || !navigator.onLine) return;
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) return;
+    }
     try {
         const lastSync = localStorage.getItem('last_sync_treinamentos_status');
         let query = '?select=*';
@@ -4628,6 +4691,10 @@ async function sincronizarTreinamentosStatusIncremental() {
 // pull incremental do que mudou em outros aparelhos.
 async function sincronizarEpiEntregasIncremental() {
     if (!isSupabaseConfigured() || !navigator.onLine) return;
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) return;
+    }
     try {
         const locais = await getAllFromIndexedDB('epi_entregas');
         for (const local of locais) {
@@ -4884,6 +4951,10 @@ var sincronizacaoEstoqueEpiCampoEmAndamento = null;
 
 async function sincronizarEpiEstoqueCampo() {
     if (!isSupabaseConfigured() || !navigator.onLine) return;
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) return;
+    }
     if (sincronizacaoEstoqueEpiCampoEmAndamento) return sincronizacaoEstoqueEpiCampoEmAndamento;
     sincronizacaoEstoqueEpiCampoEmAndamento = (async () => {
     try {
@@ -5177,6 +5248,10 @@ function claimPendenteDaOperacaoCampo(estoqueAntes, estoqueDepois, deltaEsperado
 // desde o último ciclo é seguro e não perde NCs já mescladas antes.
 async function sincronizarNaoConformidadesIncremental() {
     if (!isSupabaseConfigured() || !navigator.onLine) return;
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) return;
+    }
     try {
         const lastSync = localStorage.getItem('last_sync_nao_conformidades');
         let query = '?select=*';
@@ -8725,6 +8800,10 @@ async function sincronizarSenhasPendentes() {
 
 async function sincronizarComSupabase(forcar = false) {
     if (!isSupabaseConfigured()) return;
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) return;
+    }
     if (syncEmAndamento) {
         console.log('⏳ Sincronização já em andamento - ignorando chamada concorrente.');
         return;
@@ -9732,11 +9811,11 @@ async function alterarNivelAcessoOnlineSupabase(targetId, novoNivel) {
     try {
         const res = await fetch(url, {
             method: 'POST',
-            headers: {
-                'apikey': key,
-                'Authorization': `Bearer ${key}`,
-                'Content-Type': 'application/json'
-            },
+            headers: Object.assign(
+                (typeof window.cabecalhosSupabaseCampo === 'function')
+                    ? await window.cabecalhosSupabaseCampo({ 'Content-Type': 'application/json' })
+                    : { 'apikey': key, 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' }
+            ),
             body: JSON.stringify({
                 p_admin_matricula: adminColab.matricula || adminColab.id,
                 p_admin_senha_hash: adminColab.senha,
@@ -9784,6 +9863,13 @@ async function buscarColaboradorOnline(loginVal) {
 }
 
 async function realizarLogin() {
+    if (typeof window.modoLoginCampoAtual === 'undefined' || window.modoLoginCampoAtual === 'auth') {
+        if (typeof window.realizarLoginAuthCampo === 'function') {
+            await window.realizarLoginAuthCampo();
+            return;
+        }
+    }
+
     const matriculaInput = document.getElementById('loginMatricula');
     const senhaInput = document.getElementById('loginSenha');
     const errorDiv = document.getElementById('loginError');
@@ -9867,19 +9953,15 @@ async function realizarLogin() {
         };
         localStorage.setItem('active_session', JSON.stringify(session));
 
-        // Fase 2: Ativação transparente no Supabase Auth em segundo plano (se online)
-        // Permite que operadores e motoristas ganhem identidade oficial no Supabase Auth
-        // sem atrito nem necessidade de e-mail formal prévio.
-        if (navigator.onLine && isSupabaseConfigured()) {
-            fetch(`${getSupabaseUrl()}/functions/v1/ativar-conta-auth`, {
-                method: 'POST',
-                headers: {
-                    apikey: getSupabaseKey(),
-                    Authorization: `Bearer ${getSupabaseKey()}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ login: loginVal, senha })
-            }).catch(() => null);
+        // Convivência C1: tenta abrir a sessão Auth com o e-mail do cadastro e a mesma senha.
+        // Se ainda não houver senha Auth, o técnico segue no login legado e vê o aviso.
+        let colabLegado = null;
+        try {
+            const lista = await getAllFromIndexedDB('colaboradores');
+            colabLegado = (lista || []).find(c => String(c.matricula || c.id || '').trim().toUpperCase() === String(userMatricula).trim().toUpperCase()) || null;
+        } catch (_) { colabLegado = null; }
+        if (typeof window.tentarAtualizarSessaoAuthAposLoginLegado === 'function') {
+            await window.tentarAtualizarSessaoAuthAposLoginLegado(loginVal, senha, colabLegado);
         }
         
         // Limpar inputs
@@ -9889,8 +9971,10 @@ async function realizarLogin() {
         // Atualizar interface
         updateNavigationForRole(userRole);
         updateWelcomeBanner();
+        if (typeof window.atualizarAvisoSessaoAuthCampo === 'function') window.atualizarAvisoSessaoAuthCampo();
         showToast(`Bem-vindo, ${userName}!`);
         await seguirParaHomeOuChecklistDoPainel();
+        if (typeof window.dispararSyncAposLoginCampo === 'function') window.dispararSyncAposLoginCampo();
     } else {
         if (errorDiv) {
             errorDiv.textContent = '❌ Matrícula/E-mail ou senha incorretos.';
@@ -9900,6 +9984,9 @@ async function realizarLogin() {
 }
 
 async function realizarCadastroConta() {
+    showSignUpError('❌ O autocadastro foi desativado. Peça ao administrador para liberar o acesso.');
+    showPage('pageLogin');
+    return;
     const nome = document.getElementById('signUpNome').value.trim();
     const email = document.getElementById('signUpEmail').value.trim();
     const matricula = document.getElementById('signUpMatricula').value.trim();
@@ -10046,11 +10133,12 @@ async function chamarEdgeFunction(nome, payload) {
     const url = `${getSupabaseUrl()}/functions/v1/${nome}`;
     const res = await fetch(url, {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'apikey': getSupabaseKey(),
-            'Authorization': `Bearer ${getSupabaseKey()}`
-        },
+        headers: Object.assign(
+            { 'Content-Type': 'application/json' },
+            (typeof window.cabecalhosSupabaseCampo === 'function')
+                ? await window.cabecalhosSupabaseCampo()
+                : { 'apikey': getSupabaseKey(), 'Authorization': `Bearer ${getSupabaseKey()}` }
+        ),
         body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => ({}));
@@ -10195,21 +10283,28 @@ function cancelarRecuperacao() {
     showPage('pageLogin');
 }
 
-function realizarLogout() {
+async function realizarLogout() {
     if (confirm('Deseja realmente sair da sua conta?')) {
         localStorage.removeItem('active_session');
+        if (typeof window.encerrarSessaoAuthCampo === 'function') {
+            await window.encerrarSessaoAuthCampo();
+        }
         updateNavigationForRole(null);
         updateWelcomeBanner();
+        if (typeof window.atualizarAvisoSessaoAuthCampo === 'function') window.atualizarAvisoSessaoAuthCampo();
         showPage('pageLogin');
         showToast('Sessão encerrada.');
     }
 }
 
 function toggleLoginPassword() {
-    const input = document.getElementById('loginSenha');
-    if (input) {
-        input.type = input.type === 'password' ? 'text' : 'password';
-    }
+    const ids = ['loginSenha', 'loginSenhaAuth'];
+    ids.forEach(function (id) {
+        const input = document.getElementById(id);
+        if (input && input.offsetParent !== null) {
+            input.type = input.type === 'password' ? 'text' : 'password';
+        }
+    });
 }
 
 function normalizarNivelAcesso(val) {

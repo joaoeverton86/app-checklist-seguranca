@@ -5151,12 +5151,14 @@ async function salvarNovoColaboradorInterno() {
         let avisoSenhaExistente = '';
         if (ativacaoData.already_active) {
             try {
-                await sbAuth.auth.resetPasswordForEmail(email, {
+                const reset = await sbAuth.auth.resetPasswordForEmail(email, {
                     redirectTo: (typeof window !== 'undefined' && window.location && window.location.origin)
                         ? (window.location.origin + '/')
                         : 'https://app-checklist-seguranca.vercel.app/'
                 });
-                avisoSenhaExistente = ' A conta de e-mail já existia; enviamos um link para a pessoa definir a senha.';
+                avisoSenhaExistente = (reset && reset.error)
+                    ? ' A conta de e-mail já existia e o link de senha não foi enviado. Peça para usar Definir ou recuperar senha.'
+                    : ' A conta de e-mail já existia; enviamos um link para a pessoa definir a senha.';
             } catch (_) {
                 avisoSenhaExistente = ' A conta de e-mail já existia e manteve a senha anterior. Peça para usar Definir ou recuperar senha.';
             }

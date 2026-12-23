@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.62';
+var VERSAO_PAINEL = 'v303.63';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -572,8 +572,9 @@ function moduloPermitidoPainel(pageId) {
 function usuarioEhAdminChecklistPainel() {
     const session = typeof sessaoDashboardAtual === 'function' ? sessaoDashboardAtual() : null;
     if (!session) return false;
+    if (session.tipo === 'painel_externo') return false;
     if (session.matricula === '76' || session.matricula === 'TESTE') return true;
-    return /admin/i.test(String(session.role || ''));
+    return String(session.role || '') === 'Admin';
 }
 
 function erroPermissaoChecklist(status, texto) {
@@ -38932,7 +38933,7 @@ async function confirmarAdministradorAuthPainel(senhaAdmin) {
         throw new Error('Sessão de e-mail expirada. Entre de novo para continuar.');
     }
     const papel = String(session.role || '');
-    if (!/admin/i.test(papel)) {
+    if (session.tipo === 'painel_externo' || papel !== 'Admin') {
         throw new Error('Somente administrador autenticado pode gerenciar colaboradores.');
     }
     const emailAdmin = String(session.email || '').trim().toLowerCase();
@@ -39256,12 +39257,14 @@ async function salvarNovoColaboradorInterno() {
         let avisoSenhaExistente = '';
         if (ativacaoData.already_active) {
             try {
-                await sbAuth.auth.resetPasswordForEmail(email, {
+                const reset = await sbAuth.auth.resetPasswordForEmail(email, {
                     redirectTo: (typeof window !== 'undefined' && window.location && window.location.origin)
                         ? (window.location.origin + '/')
                         : 'https://app-checklist-seguranca.vercel.app/'
                 });
-                avisoSenhaExistente = ' A conta de e-mail já existia; enviamos um link para a pessoa definir a senha.';
+                avisoSenhaExistente = (reset && reset.error)
+                    ? ' A conta de e-mail já existia e o link de senha não foi enviado. Peça para usar Definir ou recuperar senha.'
+                    : ' A conta de e-mail já existia; enviamos um link para a pessoa definir a senha.';
             } catch (_) {
                 avisoSenhaExistente = ' A conta de e-mail já existia e manteve a senha anterior. Peça para usar Definir ou recuperar senha.';
             }

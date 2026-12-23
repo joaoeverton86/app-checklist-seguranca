@@ -234,7 +234,7 @@ test('1. Verificações estáticas, rota Opção 2 no menu lateral, cache-buster
     assert.match(html, /modules\/ia_mapa_mental\.js\?v=2/, 'ia_mapa_mental.js?v=2 deve estar carregado');
     assert.match(html, /modules\/ia_aprendizado\.js\?v=5/, 'ia_aprendizado.js?v=5 deve estar carregado');
     assert.ok(html.includes('dashboard.js?v=' + fs.readFileSync(require('node:path').join(__dirname, '../dashboard.js'), 'utf8').match(/var VERSAO_PAINEL = 'v([0-9.]+)'/)[1]), 'Cache-buster do núcleo deve acompanhar o marcador do painel');
-    assert.match(html, /modules\/epi_estoque\.js\?v=303\.15/, 'epi_estoque.js?v=303.15 deve estar atualizado');
+    assert.match(html, /modules\/epi_estoque\.js\?v=303\.16/, 'epi_estoque.js?v=303.16 deve estar atualizado');
     assert.match(html, /modules\/apr_cipa\.js\?v=300\.2/, 'apr_cipa.js?v=300.2 acompanha a faixa de escrita na impressão da APR');
 
     const posMapa = html.indexOf('modules/ia_mapa_mental.js?v=2');

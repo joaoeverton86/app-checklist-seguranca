@@ -2,7 +2,7 @@
 // APP.JS - Checklist Segurança do Trabalho
 // ============================================
 
-const APP_VERSION = 'v303.62';
+const APP_VERSION = 'v303.63';
 
 function escapeHTML(str) {
     if (str === null || str === undefined) return '';
@@ -9817,6 +9817,7 @@ async function buscarColaboradorOnline(loginVal, authUserId) {
                     return appUid;
                 }
             }
+            if (resUid.success && Array.isArray(resUid.data) && resUid.data.length > 1) return null;
         }
         const res = await supabaseFetch('colaboradores_checklist', {
             // 'senha' foi bloqueada para SELECT direto via API por segurança; selecionamos as demais colunas.
@@ -9827,6 +9828,7 @@ async function buscarColaboradorOnline(loginVal, authUserId) {
             const row = res.data.find(r => String(r.email || '').trim().toLowerCase() === emailBusca)
                 || (res.data.length === 1 ? res.data[0] : null);
             if (!row) return null;
+            if (authUserId && row.auth_user_id && String(row.auth_user_id) !== String(authUserId)) return null;
             const appObj = converterParaAppFromSupabase('colaboradores_checklist', row);
             if (appObj && appObj.id) {
                 if (!appObj.senha) {

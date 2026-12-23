@@ -94,6 +94,12 @@ test('sync de colaboradores_checklist só segue para admin e ignora 403/42501', 
     vm.runInContext(extrairFuncao(painel, 'usuarioEhAdminChecklistPainel'), ctxNaoAdmin);
     assert.equal(ctxNaoAdmin.usuarioEhAdminChecklistPainel(), false);
 
+    const ctxPerfilAdmin = vm.createContext({
+        sessaoDashboardAtual: () => ({ role: 'Admin CNH', tipo: 'painel_externo', perfil_id: 'admin_condutores_cnh' })
+    });
+    vm.runInContext(extrairFuncao(painel, 'usuarioEhAdminChecklistPainel'), ctxPerfilAdmin);
+    assert.equal(ctxPerfilAdmin.usuarioEhAdminChecklistPainel(), false);
+
     let chamouFetch = false;
     const ctxSkip = vm.createContext({
         usuarioEhAdminChecklistPainel: () => false,
@@ -110,8 +116,8 @@ test('painel e campo não enviam a chave anônima nas gravações autenticadas r
     assert.doesNotMatch(painel, /Authorization: `Bearer \$\{SUPABASE_KEY\}`/);
     assert.doesNotMatch(epi, /Authorization: `Bearer \$\{SUPABASE_KEY\}`/);
     assert.doesNotMatch(appCampo, /Authorization': `Bearer \$\{getSupabaseKey\(\)\}`/);
-    assert.match(htmlPainel, /dashboard\.js\?v=303\.62/);
-    assert.match(htmlPainel, /modules\/epi_estoque\.js\?v=303\.15/);
+    assert.match(htmlPainel, /dashboard\.js\?v=303\.63/);
+    assert.match(htmlPainel, /modules\/epi_estoque\.js\?v=303\.16/);
     assert.match(htmlPainel, /modules\/efetivo_ferias\.js\?v=303\.4/);
     assert.match(htmlPainel, /modules\/ghe_os\.js\?v=303\.8/);
     assert.match(painel, /escolherColaboradorLoginPainel/);
@@ -239,4 +245,9 @@ test('sessão restaurada confere o usuário Auth e a troca de nível exige linha
     assert.match(extrairFuncao(appCampo, 'alterarNivelAcessoOnlineSupabase'), /linhas\.length === 0/);
     assert.doesNotMatch(extrairFuncao(appCampo, 'alterarNivelAcessoOnlineSupabase'), /toUpperCase/);
     assert.match(efetivo, /if \(podeSync && typeof allColaboradoresInternos/);
+    assert.match(appCampo, /row\.auth_user_id && String\(row\.auth_user_id\) !== String\(authUserId\)/);
+    assert.match(authCampo, /c\.auth_user_id && String\(c\.auth_user_id\) !== String\(authUserId\)/);
+    assert.match(painel, /reset && reset\.error/);
+    assert.match(epi, /reset && reset\.error/);
+    assert.match(extrairFuncao(painel, 'usuarioEhAdminChecklistPainel'), /session\.role \|\| ''\) === 'Admin'/);
 });

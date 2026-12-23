@@ -271,7 +271,11 @@ async function buscarColaboradorPorEmailCampo(email, authUserId) {
     try {
         if (typeof getAllFromIndexedDB === 'function') {
             const lista = await getAllFromIndexedDB('colaboradores');
-            return (lista || []).find(c => String(c.email || '').trim().toLowerCase() === emailLimpo) || null;
+            return (lista || []).find(c => {
+                if (String(c.email || '').trim().toLowerCase() !== emailLimpo) return false;
+                if (authUserId && c.auth_user_id && String(c.auth_user_id) !== String(authUserId)) return false;
+                return true;
+            }) || null;
         }
     } catch (_) { /* cache local indisponível */ }
     return null;

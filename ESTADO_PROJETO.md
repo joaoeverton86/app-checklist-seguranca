@@ -4,6 +4,15 @@
 
 ## Última entrega em revisão em 23/12/2026
 
+**Painel e app de campo v303.63** · correções da segunda revisão da Etapa C2
+
+- O login do campo recusa colaborador cujo `auth_user_id` pertence a outra conta, inclusive no cache local.
+- Perfil convidado com “Admin” no nome não sincroniza `colaboradores_checklist`.
+- Se o e-mail de senha falhar no cadastro de conta já existente, o painel não diz que o link foi enviado.
+- Cache-busters: `dashboard.js?v=303.63`, `modules/epi_estoque.js?v=303.16`, `app.js?v=235`, `auth-campo.js?v=303.63`, service worker `cache-v239`.
+
+## Entrega anterior em revisão em 23/12/2026
+
 **Painel e app de campo v303.62** · correções da revisão da Etapa C2
 
 - O login do painel busca o colaborador interno só por `auth_user_id`. Admin interno abre todas as abas e ignora convite restrito em `painel_usuarios`. Técnico sem convite entra como colaborador; se houver perfil restrito ativo, vale o convite.

@@ -1,9 +1,11 @@
-const CACHE_NAME = 'cache-v234';
+const CACHE_NAME = 'cache-v236';
 const SHELL_URLS = [
     './',
     './index.html',
     './checklist-pendencias.js',
     './app.js',
+    './auth-campo.js',
+    './supabase.min.js',
     './bloco-anotacoes-mobile.js',
     './bloco-anotacoes.css',
     './dashboard/modules/bloco_anotacoes.js',

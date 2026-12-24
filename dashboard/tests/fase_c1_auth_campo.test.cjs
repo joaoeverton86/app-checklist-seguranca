@@ -51,7 +51,7 @@ test('tela pública do campo prioriza e-mail e senha e remove autocadastro', () 
     assert.match(html, /auth-campo\.js\?v=303\.64/);
     assert.match(html, /cancelarDefinicaoSenhaAuthCampo/);
     assert.match(html, /Voltar para o Login/);
-    assert.match(appCampo, /APP_VERSION = 'v303.64'/);
+    assert.match(appCampo, /APP_VERSION = 'v303.65'/);
     assert.match(appCampo, /pageId === 'pageSignUp'/);
     assert.match(authCampo, /signInWithPassword/);
     assert.match(authCampo, /resetPasswordForEmail/);
@@ -63,7 +63,7 @@ test('tela pública do campo prioriza e-mail e senha e remove autocadastro', () 
 });
 
 test('service worker guarda supabase-js local e sobe o cache do campo', () => {
-    assert.match(sw, /cache-v240/);
+    assert.match(sw, /cache-v241/);
     assert.match(sw, /\.\/supabase\.min\.js/);
     assert.match(sw, /\.\/auth-campo\.js/);
     assert.equal(fs.existsSync(path.join(raiz, 'supabase.min.js')), true);

@@ -2755,7 +2755,9 @@ async function executarScannerDesviosObra() {
 
     try {
         if (!allChecklists || allChecklists.length === 0) {
-            allChecklists = await supabaseFetch('checklists', '?select=*') || [];
+            allChecklists = typeof carregarChecklistsPainel === 'function'
+                ? await carregarChecklistsPainel(false)
+                : (await supabaseFetch('checklists', '?select=' + (typeof CHECKLISTS_PAINEL_SELECT_LEVE === 'string' ? CHECKLISTS_PAINEL_SELECT_LEVE : 'id,date,patrimonio,nome,empresa,operador,observacoes,responsavel,sst,status_checklist,prazo_adequacao,conformes,nao_conformes,na,total,equipment,drive_file_url,drive_synced_at,origem,created_at')) || []);
         }
         if (!allExtintores || allExtintores.length === 0) {
             allExtintores = await supabaseFetch('extintores', '?select=*') || [];

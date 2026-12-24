@@ -280,12 +280,14 @@ async function supabaseUpsertEstoque(rows) {
     return true;
 }
 
+var EPI_ENTREGAS_SELECT_LEVE = 'id,matricula,nome,funcao,setor,epi_catalogo_id,quantidade,data_entrega,tipo_entrega,motivo_reposicao,entregue_por,observacoes,origem,created_at';
+
 async function loadEpiData() {
     try {
         const [catalogo, estoque, entregas] = await Promise.all([
             supabaseFetchCacheado('epi_catalogo', '?select=*'),
             supabaseFetchCacheado('epi_estoque', '?select=*'),
-            supabaseFetchCacheado('epi_entregas', '?select=*')
+            supabaseFetchCacheado('epi_entregas', '?select=' + EPI_ENTREGAS_SELECT_LEVE)
         ]);
         allEpiCatalogo = (catalogo || []).map(c => ({
             ...c,
@@ -2449,6 +2451,25 @@ async function abrirFichaEpiColaborador(matricula, forcarBranco, dataInicio, dat
         .filter(e => !dataInicio || (e.data_entrega && e.data_entrega >= dataInicio))
         .filter(e => !dataFim || (e.data_entrega && e.data_entrega <= dataFim))
         .sort((a, b) => (a.data_entrega || '').localeCompare(b.data_entrega || ''));
+
+    // Assinatura PNG base64 não é baixada na listagem geral das 6.500+ entregas:
+    // busca sob demanda apenas as assinaturas deste colaborador ao gerar a ficha.
+    if (!forcarBranco && entregas.length > 0 && entregas.some(e => e.assinatura === undefined) && typeof supabaseFetch === 'function') {
+        try {
+            const rowsAssin = await supabaseFetch(
+                'epi_entregas',
+                '?select=id,assinatura&matricula=eq.' + encodeURIComponent(String(matricula)) + '&assinatura=not.is.null'
+            );
+            const mapaAssin = new Map((Array.isArray(rowsAssin) ? rowsAssin : []).map(r => [String(r.id), r.assinatura]));
+            entregas.forEach(e => {
+                if (e.assinatura === undefined) {
+                    e.assinatura = mapaAssin.get(String(e.id)) || null;
+                }
+            });
+        } catch (errAssin) {
+            console.warn('Aviso ao carregar assinaturas da ficha de EPI:', errAssin);
+        }
+    }
 
     const periodoLabel = dataInicio && dataFim
         ? (dataInicio === dataFim ? formatSimpleDate(dataInicio) : `${formatSimpleDate(dataInicio)} a ${formatSimpleDate(dataFim)}`)

@@ -257,16 +257,21 @@ function onTreinamentosFiltroAnoMesChange() {
     agendarRenderTreinamentosPanel();
 }
 
+var TREINAMENTOS_REALIZADOS_SELECT_LEVE = 'id,matricula,nome,funcao,setor,status_colaborador,treinamento_cod,treinamento_nome,carga_horaria,data_treinamento,meses_validade,data_proxima_reciclagem';
+var TREINAMENTOS_REALIZADOS_SELECT_SESSAO = 'id,numero_turma,hora_inicio,hora_termino,local_realizacao,encarregado_responsavel,instrutor_nome,instrutor_qualificacao,instrutor_registro,responsavel_tecnico_nome,responsavel_tecnico_qualificacao,responsavel_tecnico_registro';
+var TREINAMENTOS_STATUS_SELECT_LEVE = 'matricula,nome,status_colaborador,treinamento_cod,treinamento_nome,carga_horaria,data_treinamento,meses_validade,data_proxima_reciclagem';
+var DDS_REALIZADOS_SELECT_LEVE = 'id,data_dds,frente_responsavel,tema,turno,horario_inicio,duracao_min,matricula,nome,funcao,setor,emociograma,acao_tratativa,carga_horaria,observacoes';
+
 async function loadTreinamentosData() {
     const statusEl = document.getElementById('treinamentosImportStatus');
     try {
         const [realizados, catalogo, status, cronograma, convocados, ddsRealizados, ddsFechamento, ddsTemas, ddsFrentesConfig, ddsHistorico, ddsFrentesAlias, relatorioConfig, regras] = await Promise.all([
-            supabaseFetchCacheado('treinamentos_realizados', '?select=*'),
+            supabaseFetchCacheado('treinamentos_realizados', '?select=' + TREINAMENTOS_REALIZADOS_SELECT_LEVE),
             supabaseFetchCacheado('treinamentos_catalogo', '?select=*'),
-            supabaseFetchCacheado('treinamentos_status', '?select=*'),
+            supabaseFetchCacheado('treinamentos_status', '?select=' + TREINAMENTOS_STATUS_SELECT_LEVE),
             supabaseFetchCacheado('treinamentos_cronograma', '?select=*'),
             supabaseFetchCacheado('treinamentos_convocados', '?select=*'),
-            supabaseFetchCacheado('dds_realizados', '?select=*'),
+            supabaseFetchCacheado('dds_realizados', '?select=' + DDS_REALIZADOS_SELECT_LEVE),
             supabaseFetchCacheado('dds_fechamento_semanal', '?select=*'),
             supabaseFetchCacheado('dds_temas_cronograma', '?select=*'),
             supabaseFetchCacheado('dds_frentes_config', '?select=*'),
@@ -1548,6 +1553,17 @@ function baixarCSV(nomeArquivo, headers, linhas) {
 async function exportarTreinamentosCSV() {
     if (allTreinamentosRealizados.length === 0) { treinamentosLoaded = true; await loadTreinamentosData(); }
     if (allTreinamentosRealizados.length === 0) { alert('Nenhum treinamento encontrado pra exportar.'); return; }
+    let obsPorId = null;
+    if (allTreinamentosRealizados.some(r => r && r.observacoes === undefined) && typeof supabaseFetch === 'function') {
+        try {
+            const rowsObs = await supabaseFetch('treinamentos_realizados', '?select=id,observacoes&observacoes=not.is.null');
+            if (Array.isArray(rowsObs)) {
+                obsPorId = new Map(rowsObs.map(o => [String(o.id), o.observacoes || '']));
+            }
+        } catch (errObs) {
+            console.warn('Aviso ao carregar observações para exportação CSV:', errObs);
+        }
+    }
     // Coluna ID vai primeiro e não existe na planilha original do usuário - é assim que
     // importarTreinamentosCSV() reconhece "isso veio de uma exportação, reusa o id como
     // está" em vez de recalcular matricula_cod_data do zero (o que criaria uma linha
@@ -1570,7 +1586,7 @@ async function exportarTreinamentosCSV() {
             r.data_treinamento ? formatSimpleDate(r.data_treinamento) : '',
             r.meses_validade != null ? r.meses_validade : '',
             r.data_proxima_reciclagem ? formatSimpleDate(r.data_proxima_reciclagem) : '',
-            r.observacoes || ''
+            r.observacoes !== undefined ? (r.observacoes || '') : (obsPorId ? (obsPorId.get(String(r.id)) || '') : '')
         ]);
     baixarCSV('treinamentos_realizados.csv', headers, linhas);
 }
@@ -5983,19 +5999,53 @@ function carregarSessaoRegistro() {
         registroSessaoAtual.map(r => r.nome).join(', ');
     atualizarVisibilidadeProvaWrap(cat);
 
-    document.getElementById('registroForm_turma').value = base.numero_turma || '';
-    document.getElementById('registroForm_horaInicio').value = base.hora_inicio || '';
-    document.getElementById('registroForm_horaTermino').value = base.hora_termino || '';
-    document.getElementById('registroForm_local').value = base.local_realizacao || '';
-    document.getElementById('registroForm_encResponsavel').value =
-        base.encarregado_responsavel || (respFiltro && respFiltro !== REGISTRO_SEM_ENCARREGADO ? respFiltro : '');
     const defaultsHistorico = sanitizarCronogramaDefaultsSessao(CRONOGRAMA_DEFAULTS_SESSAO);
-    document.getElementById('registroForm_instrutorNome').value = base.instrutor_nome || defaultsHistorico.instrutor_nome || 'SILVANO DEODATO DOS SANTOS';
-    document.getElementById('registroForm_instrutorQualificacao').value = base.instrutor_qualificacao || defaultsHistorico.instrutor_qualificacao || 'TEC. SEG. TRABALHO';
-    document.getElementById('registroForm_instrutorRegistro').value = base.instrutor_registro || defaultsHistorico.instrutor_registro || '0074058/MG';
-    document.getElementById('registroForm_respTecnicoNome').value = base.responsavel_tecnico_nome || defaultsHistorico.responsavel_tecnico_nome || 'JOÃO EVERTON DE SOUZA LIMEIRA';
-    document.getElementById('registroForm_respTecnicoQualificacao').value = base.responsavel_tecnico_qualificacao || defaultsHistorico.responsavel_tecnico_qualificacao || 'ENG. SEG. TRABALHO';
-    document.getElementById('registroForm_respTecnicoRegistro').value = base.responsavel_tecnico_registro || defaultsHistorico.responsavel_tecnico_registro || 'CREA: 0522078320';
+    const aplicarCamposSessaoNoForm = (base) => {
+        document.getElementById('registroForm_turma').value = base.numero_turma || '';
+        document.getElementById('registroForm_horaInicio').value = base.hora_inicio || '';
+        document.getElementById('registroForm_horaTermino').value = base.hora_termino || '';
+        document.getElementById('registroForm_local').value = base.local_realizacao || '';
+        document.getElementById('registroForm_encResponsavel').value =
+            base.encarregado_responsavel || (respFiltro && respFiltro !== REGISTRO_SEM_ENCARREGADO ? respFiltro : '');
+        document.getElementById('registroForm_instrutorNome').value = base.instrutor_nome || defaultsHistorico.instrutor_nome || 'SILVANO DEODATO DOS SANTOS';
+        document.getElementById('registroForm_instrutorQualificacao').value = base.instrutor_qualificacao || defaultsHistorico.instrutor_qualificacao || 'TEC. SEG. TRABALHO';
+        document.getElementById('registroForm_instrutorRegistro').value = base.instrutor_registro || defaultsHistorico.instrutor_registro || '0074058/MG';
+        document.getElementById('registroForm_respTecnicoNome').value = base.responsavel_tecnico_nome || defaultsHistorico.responsavel_tecnico_nome || 'JOÃO EVERTON DE SOUZA LIMEIRA';
+        document.getElementById('registroForm_respTecnicoQualificacao').value = base.responsavel_tecnico_qualificacao || defaultsHistorico.responsavel_tecnico_qualificacao || 'ENG. SEG. TRABALHO';
+        document.getElementById('registroForm_respTecnicoRegistro').value = base.responsavel_tecnico_registro || defaultsHistorico.responsavel_tecnico_registro || 'CREA: 0522078320';
+    };
+    aplicarCamposSessaoNoForm(base);
+
+    if (base.instrutor_nome === undefined && base.numero_turma === undefined && typeof supabaseFetch === 'function') {
+        const codSnap = codigo;
+        const dataSnap = data;
+        const idsSessao = registroSessaoAtual.map(r => r.id).filter(Boolean);
+        const queryDet = idsSessao.length > 0
+            ? '?id=eq.' + encodeURIComponent(String(idsSessao[0])) + '&select=' + TREINAMENTOS_REALIZADOS_SELECT_SESSAO + '&limit=1'
+            : '?treinamento_cod=eq.' + encodeURIComponent(String(codSnap)) + '&data_treinamento=eq.' + encodeURIComponent(String(dataSnap)) + '&select=' + TREINAMENTOS_REALIZADOS_SELECT_SESSAO + '&limit=1';
+        supabaseFetch('treinamentos_realizados', queryDet).then(rowsDet => {
+            if (!Array.isArray(rowsDet) || rowsDet.length === 0) return;
+            const det = rowsDet[0];
+            registroSessaoAtual.forEach(r => {
+                Object.assign(r, {
+                    numero_turma: det.numero_turma ?? null,
+                    hora_inicio: det.hora_inicio ?? null,
+                    hora_termino: det.hora_termino ?? null,
+                    local_realizacao: det.local_realizacao ?? null,
+                    encarregado_responsavel: det.encarregado_responsavel ?? null,
+                    instrutor_nome: det.instrutor_nome ?? null,
+                    instrutor_qualificacao: det.instrutor_qualificacao ?? null,
+                    instrutor_registro: det.instrutor_registro ?? null,
+                    responsavel_tecnico_nome: det.responsavel_tecnico_nome ?? null,
+                    responsavel_tecnico_qualificacao: det.responsavel_tecnico_qualificacao ?? null,
+                    responsavel_tecnico_registro: det.responsavel_tecnico_registro ?? null
+                });
+            });
+            if (registroCodigoAtual === codSnap && registroDataAtual === dataSnap && !registroModoNovo) {
+                aplicarCamposSessaoNoForm(det);
+            }
+        }).catch(errDet => console.warn('Aviso ao hidratar detalhes da sessão de treinamento:', errDet));
+    }
 
     const prevObjEl = document.getElementById('registroTemaObjetivoPreview');
     const prevContEl = document.getElementById('registroTemaConteudoPreview');
@@ -9797,7 +9847,7 @@ async function atualizarStatusTreinamentosAposPresenca() {
     prontidaoDadosCalculadosCache = null;
     invalidarCacheTabela('treinamentos_realizados');
     invalidarCacheTabela('treinamentos_status');
-    const statusAtualizado = await supabaseFetch('treinamentos_status', '?select=*');
+    const statusAtualizado = await supabaseFetch('treinamentos_status', '?select=' + TREINAMENTOS_STATUS_SELECT_LEVE);
     if (!Array.isArray(statusAtualizado)) throw new Error('Resposta inválida ao atualizar os indicadores de treinamentos.');
     allTreinamentosStatus = statusAtualizado;
 }
@@ -11288,6 +11338,30 @@ function toggleValidosColaborador(matSafe, event) {
     }
 }
 
+async function hidratarInstrutoresColaborador(matricula, concluidos) {
+    if (!matricula || !Array.isArray(concluidos) || concluidos.length === 0) return false;
+    if (!concluidos.some(tr => tr && tr.instrutor_nome === undefined)) return false;
+    if (typeof supabaseFetch !== 'function') return false;
+    try {
+        const rows = await supabaseFetch(
+            'treinamentos_realizados',
+            '?select=id,instrutor_nome&matricula=eq.' + encodeURIComponent(String(matricula)) + '&instrutor_nome=not.is.null'
+        );
+        const mapa = new Map((Array.isArray(rows) ? rows : []).map(r => [String(r.id), r.instrutor_nome || null]));
+        let alterou = false;
+        concluidos.forEach(tr => {
+            if (tr && tr.instrutor_nome === undefined) {
+                tr.instrutor_nome = mapa.get(String(tr.id)) || null;
+                if (tr.instrutor_nome) alterou = true;
+            }
+        });
+        return alterou;
+    } catch (e) {
+        console.warn('Aviso ao carregar instrutores do colaborador:', e);
+        return false;
+    }
+}
+
 function abrirDossieColaborador(matricula) {
     const todos = prontidaoDadosCalculadosCache || calcularProntidaoEquipes();
     const c = todos.find(x => String(x.matricula) === String(matricula));
@@ -11296,6 +11370,13 @@ function abrirDossieColaborador(matricula) {
         return;
     }
     dossieColaboradorAtual = c;
+    if (Array.isArray(c.historicoCompleto) && c.historicoCompleto.some(tr => tr && tr.instrutor_nome === undefined)) {
+        hidratarInstrutoresColaborador(c.matricula, c.historicoCompleto).then(alterou => {
+            if (alterou && dossieColaboradorAtual && String(dossieColaboradorAtual.matricula) === String(c.matricula)) {
+                abrirDossieColaborador(c.matricula);
+            }
+        });
+    }
 
     // 1. Preenche Ficha de Dados do Colaborador
     const infoCard = document.getElementById('dossieColaboradorInfoCard');
@@ -11689,7 +11770,7 @@ function imprimirProntidaoEquipe() {
     abrirDocumentoHtmlParaImpressao(html, 'Relatório de Prontidão da Equipe - NR-01');
 }
 
-function imprimirProntuarioIndividual(matricula) {
+async function imprimirProntuarioIndividual(matricula) {
     const todos = prontidaoDadosCalculadosCache || calcularProntidaoEquipes();
     const c = todos.find(x => String(x.matricula) === String(matricula));
     if (!c) {
@@ -11697,8 +11778,9 @@ function imprimirProntuarioIndividual(matricula) {
         return;
     }
 
-    const dataHoraEmissao = new Date().toLocaleString('pt-BR');
     const concluidos = c.historicoCompleto || [];
+    await hidratarInstrutoresColaborador(c.matricula, concluidos);
+    const dataHoraEmissao = new Date().toLocaleString('pt-BR');
     const pendencias = c.pendenciasExigidas || [];
 
     const html = `

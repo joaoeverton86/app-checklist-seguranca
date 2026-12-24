@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.64';
+var VERSAO_PAINEL = 'v303.66';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -388,7 +388,7 @@ async function forcarAtualizacaoGeralDadosPainel() {
         epiLoaded = false;
         acidentesLoaded = false;
         saudeLoaded = false;
-        await loadData();
+        await loadData({ forcar: true, motivo: 'manual' });
         const paginaAtivaBtn = document.querySelector('.db-nav-item.active');
         const paginaAtiva = paginaAtivaBtn ? paginaAtivaBtn.id.replace('nav', '').toLowerCase() : 'checklists';
         if (typeof showDbPage === 'function') showDbPage(paginaAtiva);
@@ -1924,7 +1924,140 @@ function clearFilters() {
 // CARREGAMENTO DE DADOS
 // ============================================
 
+var CHECKLISTS_PAINEL_SELECT_LEVE = 'id,date,patrimonio,nome,empresa,operador,observacoes,responsavel,sst,status_checklist,prazo_adequacao,conformes,nao_conformes,na,total,equipment,drive_file_url,drive_synced_at,origem,created_at';
+var CHECKLISTS_PAINEL_SELECT_DETALHE = 'id,items,signature,signature_responsavel';
+var NAO_CONFORMIDADES_SELECT_LEVE = 'id,checklist_id,date,patrimonio,item_text,nr,risco,observacao,created_at';
+var _ultimoLoadDataEm = 0;
+var _ultimoPullCompletoLeveChecklistsEm = 0;
+var _checklistsDetalheEmCurso = new Map();
+
+function sanitizarItemsChecklistPainel(items) {
+    if (!items || typeof items !== 'object' || Array.isArray(items)) return {};
+    const limpo = {};
+    for (const [k, v] of Object.entries(items)) {
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+            const copia = {};
+            for (const [prop, val] of Object.entries(v)) {
+                if (prop === 'fotoBase64' || prop === 'fotoBlob') continue;
+                copia[prop] = val;
+            }
+            limpo[k] = copia;
+        } else {
+            limpo[k] = v;
+        }
+    }
+    return limpo;
+}
+
+function mesclarChecklistsPainelPreservandoDetalhes(novos, atuais) {
+    const detalhesPorId = new Map();
+    (atuais || []).forEach(c => {
+        if (!c || c.id == null) return;
+        if (c._detalheCarregado || c.items || c.signature || c.signature_responsavel) {
+            detalhesPorId.set(String(c.id), c);
+        }
+    });
+    return (novos || []).map(c => {
+        if (!c || c.id == null) return c;
+        const prev = detalhesPorId.get(String(c.id));
+        if (!prev) return c;
+        return {
+            ...c,
+            items: c.items !== undefined ? sanitizarItemsChecklistPainel(c.items) : prev.items,
+            signature: c.signature !== undefined ? c.signature : prev.signature,
+            signature_responsavel: c.signature_responsavel !== undefined ? c.signature_responsavel : prev.signature_responsavel,
+            _detalheCarregado: !!(c._detalheCarregado || prev._detalheCarregado)
+        };
+    });
+}
+
+async function carregarChecklistsPainel(forcar = false) {
+    const queryLeve = '?select=' + CHECKLISTS_PAINEL_SELECT_LEVE;
+    const cacheKey = 'db_cache_checklists' + queryLeve;
+    const ttlRevalidacao = (typeof CACHE_TTL_MS === 'number' && CACHE_TTL_MS > 0) ? CACHE_TTL_MS : (60 * 60 * 1000);
+    const dentroJanelaRevalidacao = _ultimoPullCompletoLeveChecklistsEm > 0
+        && (Date.now() - _ultimoPullCompletoLeveChecklistsEm) < ttlRevalidacao;
+
+    if (!forcar && dentroJanelaRevalidacao && Array.isArray(allChecklists) && allChecklists.length > 0) {
+        let maxCreatedAt = null;
+        for (let i = 0; i < allChecklists.length; i++) {
+            const ct = allChecklists[i] && allChecklists[i].created_at;
+            if (ct && (!maxCreatedAt || ct > maxCreatedAt)) maxCreatedAt = ct;
+        }
+        if (maxCreatedAt) {
+            const novos = await supabaseFetch('checklists', queryLeve + '&created_at=gt.' + encodeURIComponent(maxCreatedAt));
+            if (Array.isArray(novos) && novos.length > 0) {
+                const porId = new Map(allChecklists.map(c => [String(c.id), c]));
+                novos.forEach(n => {
+                    if (!n || n.id == null) return;
+                    const idStr = String(n.id);
+                    const existente = porId.get(idStr);
+                    porId.set(idStr, existente ? mesclarChecklistsPainelPreservandoDetalhes([n], [existente])[0] : n);
+                });
+                const combinado = Array.from(porId.values());
+                if (typeof dashCacheSet === 'function') {
+                    await dashCacheSet(cacheKey, combinado);
+                }
+                return combinado;
+            }
+            return allChecklists;
+        }
+    }
+
+    const forcarRefreshLeve = forcar || (_ultimoPullCompletoLeveChecklistsEm > 0 && !dentroJanelaRevalidacao);
+    const fetcher = typeof supabaseFetchCacheado === 'function'
+        ? supabaseFetchCacheado('checklists', queryLeve, forcarRefreshLeve)
+        : supabaseFetch('checklists', queryLeve);
+    const rows = await fetcher;
+    _ultimoPullCompletoLeveChecklistsEm = Date.now();
+    return mesclarChecklistsPainelPreservandoDetalhes(Array.isArray(rows) ? rows : [], allChecklists);
+}
+
+async function garantirDetalheChecklistPainel(checklistOuId) {
+    const c = (typeof checklistOuId === 'object' && checklistOuId !== null)
+        ? checklistOuId
+        : (allChecklists || []).find(x => String(x.id) === String(checklistOuId));
+    if (!c || c.id == null) return null;
+    if (c._detalheCarregado) return c;
+    if (c.items && typeof c.items === 'object' && Object.keys(c.items).length > 0 && (c.signature !== undefined || c.signature_responsavel !== undefined)) {
+        c.items = sanitizarItemsChecklistPainel(c.items);
+        c._detalheCarregado = true;
+        return c;
+    }
+
+    const idKey = String(c.id);
+    if (_checklistsDetalheEmCurso.has(idKey)) {
+        return _checklistsDetalheEmCurso.get(idKey);
+    }
+
+    const promessa = (async () => {
+        try {
+            const rows = await supabaseFetch('checklists', '?id=eq.' + encodeURIComponent(idKey) + '&select=' + CHECKLISTS_PAINEL_SELECT_DETALHE + '&limit=1');
+            if (Array.isArray(rows) && rows.length > 0) {
+                const det = rows[0];
+                c.items = sanitizarItemsChecklistPainel(det.items || {});
+                c.signature = det.signature || null;
+                c.signature_responsavel = det.signature_responsavel || null;
+                c._detalheCarregado = true;
+            }
+        } catch (err) {
+            console.warn('Erro ao carregar detalhe do checklist sob demanda:', err);
+        } finally {
+            _checklistsDetalheEmCurso.delete(idKey);
+        }
+        return c;
+    })();
+
+    _checklistsDetalheEmCurso.set(idKey, promessa);
+    return promessa;
+}
+window.carregarChecklistsPainel = carregarChecklistsPainel;
+window.garantirDetalheChecklistPainel = garantirDetalheChecklistPainel;
+window.CHECKLISTS_PAINEL_SELECT_LEVE = CHECKLISTS_PAINEL_SELECT_LEVE;
+
 async function loadData() {
+    const opcoes = arguments[0] || {};
+    const forcar = !!(opcoes && opcoes.forcar);
     setStatus('Carregando dados...');
     // Card de composição do efetivo (item B1, mesclado com a branch
     // fix/visao-geral-cobertura-efetivo): busca só os totais, com sessão Auth
@@ -1932,18 +2065,27 @@ async function loadData() {
     // A função vive no módulo efetivo_ferias.js (carregado depois daqui).
     void window.carregarCardComposicaoGeral?.();
     try {
-        const [checklists, cadastros, extintores, inspecoes, relatos] = await Promise.all([
-            supabaseFetch('checklists', '?select=*'),
-            supabaseFetch('cadastros', '?select=*'),
-            supabaseFetch('extintores', '?select=*'),
-            supabaseFetch('inspecoes_extintores', '?select=*'),
-            supabaseFetch('relatos', '?select=*')
+        const buscar = (tabela, query) => (typeof supabaseFetchCacheado === 'function'
+            ? supabaseFetchCacheado(tabela, query, forcar)
+            : supabaseFetch(tabela, query));
+
+        const [checklists, cadastros, extintores, inspecoes, relatos, naoConformidades] = await Promise.all([
+            carregarChecklistsPainel(forcar),
+            buscar('cadastros', '?select=*'),
+            buscar('extintores', '?select=*'),
+            buscar('inspecoes_extintores', '?select=*'),
+            buscar('relatos', '?select=*'),
+            buscar('nao_conformidades', '?select=' + NAO_CONFORMIDADES_SELECT_LEVE).catch(() => allNaoConformidades || [])
         ]);
         allChecklists = checklists;
         allCadastros = cadastros;
         allExtintores = extintores;
         allInspecoesExtintores = inspecoes;
         allRelatos = relatos;
+        if (Array.isArray(naoConformidades)) {
+            allNaoConformidades = naoConformidades;
+        }
+        _ultimoLoadDataEm = Date.now();
         populateFilterOptions();
         renderAll();
         renderExtintorPanel();
@@ -1954,7 +2096,7 @@ async function loadData() {
         setStatus('Atualizado às ' + new Date().toLocaleTimeString('pt-BR'));
     } catch (err) {
         console.error('Erro ao carregar dados do Supabase:', err);
-        setStatus('❌ Falha ao carregar dados. Tentando de novo em 5 min...');
+        setStatus('❌ Falha ao carregar dados. Tentando novamente no próximo ciclo...');
     }
 }
 
@@ -2334,14 +2476,27 @@ function renderCharts(checklistsPeriodo, filterChecklistArray) {
 
     // Top 10 itens com mais não conformidade
     const itemCounts = {};
+    const idsSemItems = new Set();
     checklistsPeriodo.forEach(c => {
-        if (!c.items) return;
-        for (const [itemId, data] of Object.entries(c.items)) {
-            if (itemId === '_form' || !data || data.status !== 'NC') continue;
-            const nome = (typeof ITEM_NAMES !== 'undefined' && ITEM_NAMES[itemId]) || data.customText || itemId;
-            itemCounts[nome] = (itemCounts[nome] || 0) + 1;
+        if (c && c.items && typeof c.items === 'object') {
+            for (const [itemId, data] of Object.entries(c.items)) {
+                if (itemId === '_form' || !data || data.status !== 'NC') continue;
+                const nome = (typeof ITEM_NAMES !== 'undefined' && ITEM_NAMES[itemId]) || data.customText || itemId;
+                itemCounts[nome] = (itemCounts[nome] || 0) + 1;
+            }
+        } else if (c && c.id != null) {
+            idsSemItems.add(String(c.id).trim());
         }
     });
+    if (idsSemItems.size > 0 && typeof allNaoConformidades !== 'undefined' && Array.isArray(allNaoConformidades)) {
+        allNaoConformidades.forEach(nc => {
+            if (!nc || nc.checklist_id == null) return;
+            if (!idsSemItems.has(String(nc.checklist_id).trim())) return;
+            const nome = String(nc.item_text || '').trim();
+            if (!nome) return;
+            itemCounts[nome] = (itemCounts[nome] || 0) + 1;
+        });
+    }
     const itemsSorted = Object.entries(itemCounts).sort((a, b) => b[1] - a[1]).slice(0, 10);
     const itemsLabels = itemsSorted.map(i => wrapChartLabel(i[0]));
     ajustarAlturaBarrasHorizontais('chartItensNC', itemsLabels);
@@ -3081,16 +3236,20 @@ function renderHistoricoChecklists() {
         const expandido = historicoExpandido[c.id];
 
         let detalheHtml = '';
-        if (expandido && c.items) {
-            const ncs = Object.entries(c.items).filter(([k, v]) => k !== '_form' && v && v.status === 'NC');
-            detalheHtml = ncs.length === 0
-                ? '<div style="margin-top:8px; font-size:11.5px; color:var(--text-light);">Nenhum item não conforme neste checklist.</div>'
-                : '<div style="margin-top:8px; display:flex; flex-direction:column; gap:4px;">' +
-                    ncs.map(([itemId, data]) => {
-                        const nomeItem = (typeof ITEM_NAMES !== 'undefined' && ITEM_NAMES[itemId]) || data.customText || itemId;
-                        return `<div style="font-size:11.5px; padding:4px 8px; background:#fef2f2; border-radius:6px;">❌ ${escapeHTML(nomeItem)}${data.obs ? ' — ' + escapeHTML(data.obs) : ''}</div>`;
-                    }).join('') +
-                  '</div>';
+        if (expandido) {
+            if (c.items) {
+                const ncs = Object.entries(c.items).filter(([k, v]) => k !== '_form' && v && v.status === 'NC');
+                detalheHtml = ncs.length === 0
+                    ? '<div style="margin-top:8px; font-size:11.5px; color:var(--text-light);">Nenhum item não conforme neste checklist.</div>'
+                    : '<div style="margin-top:8px; display:flex; flex-direction:column; gap:4px;">' +
+                        ncs.map(([itemId, data]) => {
+                            const nomeItem = (typeof ITEM_NAMES !== 'undefined' && ITEM_NAMES[itemId]) || data.customText || itemId;
+                            return `<div style="font-size:11.5px; padding:4px 8px; background:#fef2f2; border-radius:6px;">❌ ${escapeHTML(nomeItem)}${data.obs ? ' — ' + escapeHTML(data.obs) : ''}</div>`;
+                        }).join('') +
+                      '</div>';
+            } else {
+                detalheHtml = '<div style="margin-top:8px; font-size:11.5px; color:var(--text-light);">⏳ Carregando itens do checklist...</div>';
+            }
         }
 
         let botoesAcaoHtml = '';
@@ -3136,6 +3295,14 @@ function renderHistoricoChecklists() {
 function toggleHistoricoItem(id) {
     historicoExpandido[id] = !historicoExpandido[id];
     renderHistoricoChecklists();
+    if (historicoExpandido[id]) {
+        const c = allChecklists.find(x => String(x.id) === String(id));
+        if (c && !c._detalheCarregado) {
+            garantirDetalheChecklistPainel(c).then(() => {
+                if (historicoExpandido[id]) renderHistoricoChecklists();
+            });
+        }
+    }
 }
 
 // ============================================
@@ -3400,6 +3567,9 @@ function obterNomeArquivoChecklistPadrao(c) {
 async function gerarPdfChecklistBlob(c) {
     if (typeof window.jspdf === 'undefined' && typeof jspdf === 'undefined') {
         throw new Error('Biblioteca jsPDF não carregada. Por favor, recarregue a página.');
+    }
+    if (c && !c._detalheCarregado && typeof garantirDetalheChecklistPainel === 'function') {
+        await garantirDetalheChecklistPainel(c);
     }
     const { jsPDF } = window.jspdf || jspdf;
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -5774,12 +5944,12 @@ async function loadTreinamentosData() {
     const statusEl = document.getElementById('treinamentosImportStatus');
     try {
         const [realizados, catalogo, status, cronograma, convocados, ddsRealizados, ddsFechamento, ddsTemas, ddsFrentesConfig, ddsHistorico, ddsFrentesAlias, relatorioConfig, regras] = await Promise.all([
-            supabaseFetchCacheado('treinamentos_realizados', '?select=*'),
+            supabaseFetchCacheado('treinamentos_realizados', '?select=id,matricula,nome,funcao,setor,status_colaborador,treinamento_cod,treinamento_nome,carga_horaria,data_treinamento,meses_validade,data_proxima_reciclagem'),
             supabaseFetchCacheado('treinamentos_catalogo', '?select=*'),
-            supabaseFetchCacheado('treinamentos_status', '?select=*'),
+            supabaseFetchCacheado('treinamentos_status', '?select=matricula,nome,status_colaborador,treinamento_cod,treinamento_nome,carga_horaria,data_treinamento,meses_validade,data_proxima_reciclagem'),
             supabaseFetchCacheado('treinamentos_cronograma', '?select=*'),
             supabaseFetchCacheado('treinamentos_convocados', '?select=*'),
-            supabaseFetchCacheado('dds_realizados', '?select=*'),
+            supabaseFetchCacheado('dds_realizados', '?select=id,data_dds,frente_responsavel,tema,turno,horario_inicio,duracao_min,matricula,nome,funcao,setor,emociograma,acao_tratativa,carga_horaria,observacoes'),
             supabaseFetchCacheado('dds_fechamento_semanal', '?select=*'),
             supabaseFetchCacheado('dds_temas_cronograma', '?select=*'),
             supabaseFetchCacheado('dds_frentes_config', '?select=*'),
@@ -35307,7 +35477,7 @@ async function loadEpiData() {
         const [catalogo, estoque, entregas] = await Promise.all([
             supabaseFetchCacheado('epi_catalogo', '?select=*'),
             supabaseFetchCacheado('epi_estoque', '?select=*'),
-            supabaseFetchCacheado('epi_entregas', '?select=*')
+            supabaseFetchCacheado('epi_entregas', '?select=id,matricula,nome,funcao,setor,epi_catalogo_id,quantidade,data_entrega,tipo_entrega,motivo_reposicao,entregue_por,observacoes,origem,created_at')
         ]);
         allEpiCatalogo = (catalogo || []).map(c => ({
             ...c,
@@ -48922,15 +49092,15 @@ function iniciarAutoRefresh() {
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = setInterval(() => {
         if (typeof document !== 'undefined' && document.hidden) return;
-        loadData();
+        loadData({ forcar: false, motivo: 'timer' });
     }, REFRESH_INTERVAL_MS);
 }
 
 // Painel é público e fica aberto por longos períodos (às vezes esquecido numa aba/
-// monitor em segundo plano) - sem pausar aqui, o auto-refresh de 5 em 5 minutos nunca
-// para, mesmo com ninguém olhando, e sozinho pode consumir vários GB de egress do plano
-// gratuito do Supabase ao longo de um mês. `refreshTimer = null` sinaliza "pausado" pro
-// listener de visibilitychange abaixo.
+// monitor em segundo plano) - sem pausar aqui, o auto-refresh nunca para, mesmo com
+// ninguém olhando, e sozinho pode consumir vários GB de egress do plano gratuito do
+// Supabase ao longo de um mês. `refreshTimer = null` sinaliza "pausado" pro listener
+// de visibilitychange abaixo.
 function pararAutoRefresh() {
     if (refreshTimer) {
         clearInterval(refreshTimer);
@@ -48989,12 +49159,13 @@ function rerenderGraficosDaPaginaAtiva() {
 
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-        // Timer pausado (refreshTimer null) = a aba esteve escondida - busca dado fresco
-        // na hora (pode ter passado horas) e retoma o ciclo normal de 5 em 5 minutos. Só
-        // faz isso com sessão ativa - sem essa checagem, voltar numa aba com a tela de
-        // login (ex: depois de um logout) reativava o auto-refresh sozinho.
+        // Só dispara loadData ao voltar para a aba se já passou pelo menos REFRESH_INTERVAL_MS
+        // desde a última carga bem-sucedida, evitando re-downloads a cada troca rápida de aba.
         if (!refreshTimer && sessaoDashboardAtual()) {
-            loadData();
+            const decorrido = _ultimoLoadDataEm ? (Date.now() - _ultimoLoadDataEm) : Infinity;
+            if (decorrido >= REFRESH_INTERVAL_MS) {
+                loadData({ forcar: false, motivo: 'visibility' });
+            }
             iniciarAutoRefresh();
         }
         rerenderGraficosDaPaginaAtiva();
@@ -55130,7 +55301,7 @@ async function executarScannerDesviosObra() {
 
     try {
         if (!allChecklists || allChecklists.length === 0) {
-            allChecklists = await supabaseFetch('checklists', '?select=*') || [];
+            allChecklists = await carregarChecklistsPainel(false) || [];
         }
         if (!allExtintores || allExtintores.length === 0) {
             allExtintores = await supabaseFetch('extintores', '?select=*') || [];

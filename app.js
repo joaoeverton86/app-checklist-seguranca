@@ -2,7 +2,7 @@
 // APP.JS - Checklist Segurança do Trabalho
 // ============================================
 
-const APP_VERSION = 'v303.64';
+const APP_VERSION = 'v303.66';
 
 function escapeHTML(str) {
     if (str === null || str === undefined) return '';
@@ -2967,8 +2967,8 @@ async function onFotoItemSelecionada(itemId, inputEl) {
 
         if (!checklistData[itemId]) checklistData[itemId] = {};
         checklistData[itemId].fotoLocalId = fotoId;
-        checklistData[itemId].fotoBlob = blob;
-        checklistData[itemId].fotoBase64 = base64;
+        delete checklistData[itemId].fotoBlob;
+        delete checklistData[itemId].fotoBase64;
         delete checklistData[itemId].fotoUrl;
 
         renderFotoPreviewItem(itemId, blob);
@@ -3005,6 +3005,8 @@ function removerFotoItem(itemId) {
     if (checklistData[itemId]) {
         delete checklistData[itemId].fotoLocalId;
         delete checklistData[itemId].fotoUrl;
+        delete checklistData[itemId].fotoBase64;
+        delete checklistData[itemId].fotoBlob;
     }
     const container = document.getElementById('fotoPreview-' + itemId);
     if (container) container.innerHTML = '';
@@ -3089,6 +3091,124 @@ async function sincronizarFotosPendentes() {
 }
 
 // ============================================
+// BLINDAGEM DE EGRESS — CHECKLISTS (CAMPO)
+// ============================================
+const CHECKLISTS_CAMPO_SELECT_LEVE = 'id,date,patrimonio,nome,empresa,operador,observacoes,responsavel,sst,status_checklist,prazo_adequacao,conformes,nao_conformes,na,total,equipment,drive_file_url,drive_synced_at,origem,created_at';
+const CHECKLISTS_CAMPO_SELECT_DETALHE = 'id,items,signature,signature_responsavel';
+const CHECKLISTS_CAMPO_REVALIDACAO_LEVE_MS = 60 * 60 * 1000;
+const EPI_ENTREGAS_CAMPO_SELECT_LEVE = 'id,matricula,nome,funcao,setor,epi_catalogo_id,quantidade,data_entrega,tipo_entrega,motivo_reposicao,entregue_por,observacoes,origem,created_at';
+
+function checklistEhApenasCabecalhoLeve(c) {
+    return !!(c && c._detalheCarregado === false);
+}
+
+function converterCabecalhoChecklistParaPatch(item) {
+    return {
+        date: item.date || '',
+        patrimonio: String(item.patrimonio || '').toUpperCase(),
+        nome: item.nome || item.equipment?.name || '',
+        empresa: item.empresa || '',
+        operador: item.operador || '',
+        observacoes: item.observacoes || '',
+        responsavel: item.responsavel || '',
+        sst: item.sst || '',
+        status_checklist: normalizarStatusChecklist(item.statusChecklist, item),
+        prazo_adequacao: item.prazoAdequacao || ''
+    };
+}
+
+async function enviarChecklistParaSupabaseSeguro(checklist) {
+    if (checklistEhApenasCabecalhoLeve(checklist)) {
+        const res = await supabaseFetch('checklists', {
+            method: 'PATCH',
+            query: '?id=eq.' + encodeURIComponent(String(checklist.id).trim()),
+            body: converterCabecalhoChecklistParaPatch(checklist)
+        });
+        return { res, apenasCabecalho: true };
+    }
+    const spObj = converterParaSupabase('checklists', checklist);
+    const res = await supabaseFetch('checklists', {
+        method: 'POST',
+        query: '?on_conflict=id',
+        prefer: 'resolution=merge-duplicates',
+        body: spObj
+    });
+    return { res, apenasCabecalho: false };
+}
+
+function sanitizarItemsChecklistParaNuvem(items) {
+    if (!items || typeof items !== 'object' || Array.isArray(items)) return {};
+    const limpo = {};
+    for (const [k, v] of Object.entries(items)) {
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+            const copia = {};
+            for (const [prop, val] of Object.entries(v)) {
+                if (prop === 'fotoBase64' || prop === 'fotoBlob') continue;
+                copia[prop] = val;
+            }
+            limpo[k] = copia;
+        } else {
+            limpo[k] = v;
+        }
+    }
+    return limpo;
+}
+
+function mesclarChecklistLeveComLocal(remoto, local) {
+    if (!local) return remoto;
+    const localTemDetalhe = local._detalheCarregado === true
+        || !!local.signature
+        || !!local.signatureResponsavel
+        || (local.items && typeof local.items === 'object' && Object.keys(local.items).some(k => k !== '_form' && !k.startsWith('nc_import_')));
+    const localTemNcs = local.items && typeof local.items === 'object' && Object.keys(local.items).length > 0;
+    return {
+        ...remoto,
+        items: localTemDetalhe
+            ? sanitizarItemsChecklistParaNuvem(local.items)
+            : (localTemNcs ? sanitizarItemsChecklistParaNuvem(local.items) : (remoto.items || {})),
+        signature: local.signature || remoto.signature || null,
+        signatureResponsavel: local.signatureResponsavel || remoto.signatureResponsavel || null,
+        _detalheCarregado: localTemDetalhe || remoto._detalheCarregado === true
+    };
+}
+
+async function garantirDetalheChecklistCampo(checklist) {
+    if (!checklist || !checklist.id) return checklist;
+    const jaTemLocal = checklist._detalheCarregado === true
+        || checklist.synced === false
+        || checklist.supabase_synced === false
+        || !!checklist.signature
+        || !!checklist.signatureResponsavel
+        || (checklist.items && typeof checklist.items === 'object' && Object.keys(checklist.items).some(k => k !== '_form' && !k.startsWith('nc_import_')));
+    if (jaTemLocal) {
+        if (checklist.items) checklist.items = sanitizarItemsChecklistParaNuvem(checklist.items);
+        return checklist;
+    }
+    if (!isSupabaseConfigured() || !navigator.onLine) return checklist;
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) return checklist;
+    }
+    try {
+        const res = await supabaseFetch('checklists', {
+            query: '?id=eq.' + encodeURIComponent(String(checklist.id).trim()) + '&select=' + CHECKLISTS_CAMPO_SELECT_DETALHE + '&limit=1'
+        });
+        if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
+            const det = res.data[0];
+            checklist.items = sanitizarItemsChecklistParaNuvem(det.items || checklist.items || {});
+            checklist.signature = det.signature || checklist.signature || null;
+            checklist.signatureResponsavel = det.signature_responsavel || checklist.signatureResponsavel || null;
+            checklist._detalheCarregado = true;
+            checklist.stats = recalcularStatsChecklist(checklist);
+            await saveToIndexedDB('checklists', checklist, true);
+        }
+    } catch (e) {
+        console.warn('Aviso ao carregar detalhe sob demanda do checklist:', e);
+    }
+    return checklist;
+}
+
+// ============================================
 // FILA DE SINCRONIZAÇÃO OFFLINE (SYNC QUEUE)
 // ============================================
 
@@ -3109,10 +3229,15 @@ async function enfileirarChecklistParaSync(checklist) {
             }
         }
 
+        const checklistLimpo = {
+            ...checklist,
+            items: sanitizarItemsChecklistParaNuvem(checklist.items)
+        };
+
         const queueItem = {
             id: String(checklist.id).trim(),
             tipo: 'checklist',
-            data: checklist,
+            data: checklistLimpo,
             fotosPendentes: fotosPendentes,
             criadoEm: new Date().toISOString(),
             tentativas: 0,
@@ -3242,14 +3367,8 @@ async function sincronizarFilaPendente() {
                         await saveToIndexedDB('checklists', checklist, true);
                     }
 
-                    // 2. Inserir checklist em public.checklists
-                    const spObj = converterParaSupabase('checklists', checklist);
-                    const resChecklist = await supabaseFetch('checklists', {
-                        method: 'POST',
-                        query: '?on_conflict=id',
-                        prefer: 'resolution=merge-duplicates',
-                        body: spObj
-                    });
+                    // 2. Inserir ou atualizar cabeçalho leve do checklist em public.checklists
+                    const { res: resChecklist, apenasCabecalho } = await enviarChecklistParaSupabaseSeguro(checklist);
 
                     if (!resChecklist.success) {
                         console.warn(`❌ [SyncQueue] Erro ao sincronizar checklist ${item.id} no Supabase:`, resChecklist.error);
@@ -3259,8 +3378,8 @@ async function sincronizarFilaPendente() {
                         continue; // Mantém na fila para próxima tentativa
                     }
 
-                    // 3. Inserir Não Conformidades em public.nao_conformidades (sem duplicar)
-                    if (checklist.items) {
+                    // 3. Inserir Não Conformidades em public.nao_conformidades (somente quando o detalhe completo está presente)
+                    if (!apenasCabecalho && checklist.items) {
                         const ncRows = [];
                         const nomesVistos = new Set();
                         for (const [k, v] of Object.entries(checklist.items)) {
@@ -3581,6 +3700,7 @@ async function salvarInterdicaoUrgente() {
         stats: { conformes: 0, naoConformes: 1, na: 0, total: 1 },
         signature: sigSST,
         signatureResponsavel: sigResp,
+        _detalheCarregado: true,
         synced: false
     };
     
@@ -3771,10 +3891,11 @@ async function saveChecklist() {
             icon: currentEquipment?.icon || '📦',
             nr: currentEquipment?.nr || ''
         },
-        items: checklistData,
+        items: sanitizarItemsChecklistParaNuvem(checklistData),
         stats: { conformes, naoConformes, na, total: items.length },
         signature: getSignatureImage(),
         signatureResponsavel: getSignatureResponsavelImage(),
+        _detalheCarregado: true,
         synced: false
     };
     
@@ -3787,8 +3908,9 @@ async function saveChecklist() {
     // Se for uma reinspeção concluída, atualizar o status do checklist original para "reinspecionado"
     if (currentReinspectionOriginalId) {
         try {
-            const originalChecklist = await getFromIndexedDB('checklists', currentReinspectionOriginalId);
+            let originalChecklist = await getFromIndexedDB('checklists', currentReinspectionOriginalId);
             if (originalChecklist) {
+                originalChecklist = await garantirDetalheChecklistCampo(originalChecklist);
                 originalChecklist.statusChecklist = 'reinspecionado';
                 originalChecklist.synced = false;
                 originalChecklist.supabase_synced = false;
@@ -4643,7 +4765,7 @@ async function sincronizarTreinamentosStatusIncremental() {
     }
     try {
         const lastSync = localStorage.getItem('last_sync_treinamentos_status');
-        let query = '?select=*';
+        let query = '?select=id,matricula,nome,funcao,setor,status_colaborador,treinamento_cod,treinamento_nome,carga_horaria,data_treinamento,meses_validade,data_proxima_reciclagem,created_at';
         if (lastSync) {
             query += '&created_at=gt.' + encodeURIComponent(lastSync);
         }
@@ -4730,7 +4852,7 @@ async function sincronizarEpiEntregasIncremental() {
         }
 
         const lastSync = localStorage.getItem('last_sync_epi_entregas');
-        let query = '?select=*';
+        let query = '?select=' + EPI_ENTREGAS_CAMPO_SELECT_LEVE;
         if (lastSync) {
             query += '&created_at=gt.' + encodeURIComponent(lastSync);
         }
@@ -4743,6 +4865,7 @@ async function sincronizarEpiEntregasIncremental() {
             const appObj = converterParaAppFromSupabase('epi_entregas', row);
             const localAtual = locais.find(l => String(l.id) === String(appObj.id));
             if (localAtual && (localAtual.estoqueBaixado || localAtual.estoque_baixado)) appObj.estoqueBaixado = true;
+            if (localAtual && localAtual.assinatura && !appObj.assinatura) appObj.assinatura = localAtual.assinatura;
             await saveToIndexedDB('epi_entregas', appObj, true);
             if (row.created_at && (!maxCreatedAt || row.created_at > maxCreatedAt)) {
                 maxCreatedAt = row.created_at;
@@ -5922,9 +6045,26 @@ function recalcularStatsChecklist(checklist) {
     let naoConformes = 0;
     let na = 0;
 
+    const statsExistente = checklist.stats ? {
+        conformes: parseInt(checklist.stats.conformes) || 0,
+        naoConformes: parseInt(checklist.stats.naoConformes) || 0,
+        na: parseInt(checklist.stats.na) || 0
+    } : null;
+    const totalExistente = statsExistente ? (statsExistente.conformes + statsExistente.naoConformes + statsExistente.na) : 0;
+
+    if (checklist._detalheCarregado === false && totalExistente > 0) {
+        return {
+            conformes: statsExistente.conformes,
+            naoConformes: statsExistente.naoConformes,
+            na: statsExistente.na,
+            total: totalExistente
+        };
+    }
+
     if (checklist.items && typeof checklist.items === 'object') {
         const keys = Object.keys(checklist.items).filter(k => k !== '_form');
-        if (keys.length > 0) {
+        const apenasNcImport = keys.length > 0 && keys.every(k => k.startsWith('nc_import_'));
+        if (keys.length > 0 && !(apenasNcImport && totalExistente > keys.length)) {
             keys.forEach(k => {
                 const item = checklist.items[k];
                 if (item && item.status) {
@@ -5937,13 +6077,16 @@ function recalcularStatsChecklist(checklist) {
         }
     }
 
-    if (checklist.stats) {
-        conformes = parseInt(checklist.stats.conformes) || 0;
-        naoConformes = parseInt(checklist.stats.naoConformes) || 0;
-        na = parseInt(checklist.stats.na) || 0;
+    if (statsExistente) {
+        return {
+            conformes: statsExistente.conformes,
+            naoConformes: statsExistente.naoConformes,
+            na: statsExistente.na,
+            total: totalExistente
+        };
     }
 
-    return { conformes, naoConformes, na, total: conformes + naoConformes + na };
+    return { conformes: 0, naoConformes: 0, na: 0, total: 0 };
 }
 
 async function viewChecklist(id) {
@@ -5956,6 +6099,7 @@ async function viewChecklist(id) {
     }
     if (!checklist) return;
 
+    checklist = await garantirDetalheChecklistCampo(checklist);
     checklist.stats = recalcularStatsChecklist(checklist);
 
     const container = document.getElementById('checklistDetailContent');
@@ -5963,7 +6107,7 @@ async function viewChecklist(id) {
     
     let itemsHtml = '';
     let hasNC = false;
-    for (const [itemId, data] of Object.entries(checklist.items)) {
+    for (const [itemId, data] of Object.entries(checklist.items || {})) {
         if (itemId === '_form') continue;
         const item = checklist.equipment?.items?.find(i => i.id === itemId);
         const itemText = item?.text || ITEM_NAMES[itemId] || data.customText || itemId;
@@ -6098,6 +6242,7 @@ async function viewChecklist(id) {
 
         <div class="card">
             <div class="card-title">📋 Itens Verificados</div>
+            ${checklist._detalheCarregado === false ? `<div style="background: #fef9e7; border: 1px solid #f9e79f; color: #7d6608; border-radius: 8px; padding: 8px 10px; font-size: 11.5px; margin-bottom: 10px;">📡 Sem conexão: exibindo resumo e não conformidades já sincronizadas. Os itens completos e assinaturas serão carregados automaticamente ao reconectar.</div>` : ''}
             <p style="font-size: 11px; color: var(--text-light); margin-bottom: 10px;">Altere o status dos itens para acompanhar a resolução</p>
             ${itemsHtml}
         </div>
@@ -6347,7 +6492,8 @@ async function reinspecionarChecklist(id) {
         showToast('Checklist não encontrado.');
         return;
     }
-    
+
+    original = await garantirDetalheChecklistCampo(original);
     currentReinspectionOriginalId = original.id;
     
     let equipment = encontrarEquipamentoParaChecklist(original);
@@ -6809,7 +6955,7 @@ async function renderDashboardCharts() {
     });
 
     const itemCounts = {};
-    checklistsMes.forEach(c => { for (const [itemId, data] of Object.entries(c.items)) { if (itemId === '_form') continue; if (data.status === 'NC') { const n = ITEM_NAMES[itemId] || data.customText || itemId; itemCounts[n] = (itemCounts[n] || 0) + 1; } } });
+    checklistsMes.forEach(c => { for (const [itemId, data] of Object.entries(c.items || {})) { if (itemId === '_form') continue; if (data.status === 'NC') { const n = ITEM_NAMES[itemId] || data.customText || itemId; itemCounts[n] = (itemCounts[n] || 0) + 1; } } });
     const itemsSorted = Object.entries(itemCounts).sort((a, b) => b[1] - a[1]).slice(0, 10);
     if (itemsSorted.length > 0) {
         document.getElementById('chartCardItens').style.display = 'block';
@@ -6996,7 +7142,7 @@ async function showStatusDetails(status) {
             
             // Itens não conformes
             let itensNC = [];
-            for (const [itemId, itemData] of Object.entries(c.items)) {
+            for (const [itemId, itemData] of Object.entries(c.items || {})) {
                 if (itemId === '_form') continue;
                 if (itemData.status === 'NC') {
                     const itemNome = ITEM_NAMES[itemId] || itemData.customText || itemId;
@@ -7358,7 +7504,7 @@ async function loadReports() {
         statusCounts[stNorm] = (statusCounts[stNorm] || 0) + 1;
 
         // Contar não conformidades por item
-        for (const [itemId, data] of Object.entries(c.items)) {
+        for (const [itemId, data] of Object.entries(c.items || {})) {
             if (itemId === '_form') continue;
             if (data.status === 'NC') {
                 const itemNameRaw = ITEM_NAMES[itemId] || data.customText || itemId;
@@ -7890,7 +8036,7 @@ async function loadTopRisks() {
     
     const itemCounts = {};
     checklists.forEach(c => {
-        for (const [itemId, data] of Object.entries(c.items)) {
+        for (const [itemId, data] of Object.entries(c.items || {})) {
             if (itemId === '_form') continue;
             if (data.status === 'NC') {
                 const itemNameRaw = ITEM_NAMES[itemId] || data.customText || itemId;
@@ -7946,7 +8092,7 @@ async function exportToCSV() {
         csv += '\n\nItens Não Conformes\n';
         csv += 'Data;Patrimônio;Item;Observação\n';
         checklists.forEach(c => {
-            for (const [itemId, data] of Object.entries(c.items)) {
+            for (const [itemId, data] of Object.entries(c.items || {})) {
                 if (itemId === '_form') continue;
                 if (data.status === 'NC') {
                     const itemNameRaw = ITEM_NAMES[itemId] || data.customText || itemId;
@@ -7997,8 +8143,9 @@ async function obterFotoDataUrlParaPDF(data) {
 }
 
 async function exportChecklist(id) {
-    const c = await getFromIndexedDB('checklists', id);
+    let c = await getFromIndexedDB('checklists', id);
     if (!c) return;
+    c = await garantirDetalheChecklistCampo(c);
     
     const cad = c.patrimonio ? await getFromIndexedDB('cadastros', c.patrimonio) : null;
     const placa = cad ? cad.placa : '';
@@ -8090,7 +8237,7 @@ async function exportChecklist(id) {
     doc.setTextColor(15, 23, 42);
     let isAlternate = false;
 
-    for (const [itemId, data] of Object.entries(c.items)) {
+    for (const [itemId, data] of Object.entries(c.items || {})) {
         if (itemId === '_form') continue;
 
         const fotoDataUrl = (data.fotoUrl || data.fotoLocalId) ? await obterFotoDataUrlParaPDF(data) : null;
@@ -8411,7 +8558,7 @@ function converterParaSupabase(store, item) {
             na: stats.na,
             total: stats.total,
             equipment: item.equipment || null,
-            items: item.items || {},
+            items: sanitizarItemsChecklistParaNuvem(item.items),
             // Sem essas duas colunas, a assinatura desenhada em campo (salva certinho no
             // IndexedDB local) nunca chegava ao Supabase - e como o lado "puxar" da
             // sincronização sobrescreve o registro local por inteiro (saveToIndexedDB usa
@@ -8562,7 +8709,9 @@ function converterParaAppFromSupabase(table, row) {
             na: parseInt(row.na) || 0,
             total: parseInt(row.total) || 0
         };
-        const normStatus = normalizarStatusChecklist(row.status_checklist, { items: row.items, stats });
+        const veioDetalhe = row.items !== undefined || row.signature !== undefined || row.signature_responsavel !== undefined;
+        const itemsSanitizados = row.items ? sanitizarItemsChecklistParaNuvem(row.items) : {};
+        const normStatus = normalizarStatusChecklist(row.status_checklist, { items: itemsSanitizados, stats });
         return {
             id: row.id,
             date: row.date,
@@ -8577,10 +8726,11 @@ function converterParaAppFromSupabase(table, row) {
             prazoAdequacao: row.prazo_adequacao,
             stats: stats,
             equipment: row.equipment,
-            items: row.items || {},
+            items: itemsSanitizados,
             timestamp: row.created_at || row.date,
             signature: row.signature || null,
             signatureResponsavel: row.signature_responsavel || null,
+            _detalheCarregado: veioDetalhe,
             synced: true,
             supabase_synced: true
         };
@@ -8718,22 +8868,30 @@ async function sincronizarItemIndividualSupabase(storeName, data) {
         const table = tableMap[storeName];
         if (!table) return;
 
-        const spObj = converterParaSupabase(storeName, data);
-        let res = await supabaseFetch(table, {
-            method: 'POST',
-            query: '?on_conflict=id',
-            prefer: 'resolution=merge-duplicates',
-            body: spObj
-        });
-        if (!res.success && storeName === 'epi_entregas' && /estoque_baixado/i.test(String(res.error || ''))) {
-            const semFlag = { ...spObj };
-            delete semFlag.estoque_baixado;
+        let res;
+        let apenasCabecalhoChecklist = false;
+        if (storeName === 'checklists') {
+            const envio = await enviarChecklistParaSupabaseSeguro(data);
+            res = envio.res;
+            apenasCabecalhoChecklist = envio.apenasCabecalho;
+        } else {
+            const spObj = converterParaSupabase(storeName, data);
             res = await supabaseFetch(table, {
                 method: 'POST',
                 query: '?on_conflict=id',
                 prefer: 'resolution=merge-duplicates',
-                body: semFlag
+                body: spObj
             });
+            if (!res.success && storeName === 'epi_entregas' && /estoque_baixado/i.test(String(res.error || ''))) {
+                const semFlag = { ...spObj };
+                delete semFlag.estoque_baixado;
+                res = await supabaseFetch(table, {
+                    method: 'POST',
+                    query: '?on_conflict=id',
+                    prefer: 'resolution=merge-duplicates',
+                    body: semFlag
+                });
+            }
         }
 
         if (res.success) {
@@ -8746,7 +8904,7 @@ async function sincronizarItemIndividualSupabase(storeName, data) {
             await saveToIndexedDB(storeName, data, true);
             console.log(`⚡ [Supabase] ${storeName} sincronizado com sucesso:`, data.id);
 
-            if (storeName === 'checklists' && data.items) {
+            if (storeName === 'checklists' && !apenasCabecalhoChecklist && data.items) {
                 const ncRows = [];
                 const nomesVistos = new Set();
                 for (const [k, v] of Object.entries(data.items)) {
@@ -8804,6 +8962,108 @@ async function sincronizarSenhasPendentes() {
     }
 }
 
+async function sincronizarChecklistsIncremental(forcarCompletoLeve = false, falhas = null) {
+    if (!isSupabaseConfigured() || !navigator.onLine) return;
+    if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
+        const gate = await window.garantirSessaoParaSincronizarCampo();
+        if (!gate || !gate.ok) return;
+    }
+
+    const locaisAntes = await getAllFromIndexedDB('checklists');
+    const localPorId = new Map();
+    for (const item of locaisAntes) {
+        if (item && item.id != null) localPorId.set(String(item.id).trim(), item);
+    }
+
+    const lastSyncSalvo = localStorage.getItem('last_sync_checklists');
+    const lastFullLightMs = Number(localStorage.getItem('last_full_light_checklists_sync') || 0);
+    const precisaRevalidarLeve = forcarCompletoLeve
+        || !lastFullLightMs
+        || (Date.now() - lastFullLightMs) >= CHECKLISTS_CAMPO_REVALIDACAO_LEVE_MS
+        || locaisAntes.length === 0;
+    const usarIncremental = !precisaRevalidarLeve && !!lastSyncSalvo;
+    let query = '?select=' + CHECKLISTS_CAMPO_SELECT_LEVE;
+    if (usarIncremental) {
+        query += '&created_at=gt.' + encodeURIComponent(lastSyncSalvo);
+    }
+
+    const res = await supabaseFetch('checklists', { query });
+    if (res.success && Array.isArray(res.data)) {
+        let maxCreatedAt = usarIncremental ? lastSyncSalvo : null;
+        for (const row of res.data) {
+            const appObj = converterParaAppFromSupabase('checklists', row);
+            if (appObj && appObj.id) {
+                const idKey = String(appObj.id).trim();
+                const local = localPorId.get(idKey) || await getFromIndexedDB('checklists', appObj.id);
+                if (!local || local.supabase_synced !== false) {
+                    const mesclado = mesclarChecklistLeveComLocal(appObj, local);
+                    await saveToIndexedDB('checklists', mesclado, true);
+                    localPorId.set(idKey, mesclado);
+                }
+            }
+            if (row.created_at && (!maxCreatedAt || row.created_at > maxCreatedAt)) {
+                maxCreatedAt = row.created_at;
+            }
+        }
+        if (maxCreatedAt) {
+            localStorage.setItem('last_sync_checklists', maxCreatedAt);
+        }
+        if (!usarIncremental) {
+            localStorage.setItem('last_full_light_checklists_sync', String(Date.now()));
+        }
+    } else if (!res.success && Array.isArray(falhas)) {
+        falhas.push({ etapa: 'download tabela "checklists"', erro: res.error || 'requisição sem sucesso' });
+    }
+
+    const locais = await getAllFromIndexedDB('checklists');
+    for (const local of locais) {
+        if (!local.supabase_synced) {
+            const { res: upsertRes, apenasCabecalho } = await enviarChecklistParaSupabaseSeguro(local);
+            if (upsertRes.success) {
+                local.synced = true;
+                local.supabase_synced = true;
+                await saveToIndexedDB('checklists', local, true);
+
+                if (!apenasCabecalho && local.items) {
+                    const ncRows = [];
+                    const nomesVistos = new Set();
+                    for (const [k, v] of Object.entries(local.items)) {
+                        if (k === '_form' || !v || v.status !== 'NC') continue;
+                        const itemNome = String(ITEM_NAMES[k] || v.customText || k).trim();
+                        if (!itemNome || itemNome.startsWith('nc_import_') || nomesVistos.has(itemNome.toUpperCase())) continue;
+                        nomesVistos.add(itemNome.toUpperCase());
+                        let obsTexto = v.observation || '';
+                        if (v.fotoUrl && !obsTexto.includes(v.fotoUrl)) {
+                            obsTexto = obsTexto ? `${obsTexto} [Foto: ${v.fotoUrl}]` : `[Foto: ${v.fotoUrl}]`;
+                        }
+                        ncRows.push({
+                            checklist_id: String(local.id).trim(),
+                            date: local.date || '',
+                            patrimonio: (local.patrimonio || '').toUpperCase(),
+                            item_text: itemNome,
+                            nr: v.nr || '',
+                            risco: v.risk || 'high',
+                            observacao: obsTexto
+                        });
+                    }
+                    await supabaseFetch('nao_conformidades', {
+                        method: 'DELETE',
+                        query: '?checklist_id=eq.' + encodeURIComponent(String(local.id).trim())
+                    });
+                    if (ncRows.length > 0) {
+                        await supabaseFetch('nao_conformidades', {
+                            method: 'POST',
+                            body: ncRows
+                        });
+                    }
+                }
+            } else if (Array.isArray(falhas)) {
+                falhas.push({ etapa: `upload tabela "checklists" (registro ${local.id})`, erro: upsertRes.error || 'requisição sem sucesso' });
+            }
+        }
+    }
+}
+
 async function sincronizarComSupabase(forcar = false) {
     if (!isSupabaseConfigured()) return;
     if (typeof window.garantirSessaoParaSincronizarCampo === 'function') {
@@ -8835,35 +9095,25 @@ async function sincronizarComSupabase(forcar = false) {
         const tablesMap = [
             { table: 'cadastros', store: 'cadastros' },
             { table: 'colaboradores_checklist', store: 'colaboradores' },
-            { table: 'checklists', store: 'checklists' },
             { table: 'relatos', store: 'issues' },
             { table: 'checklist_items', store: 'checklist_items' },
             { table: 'extintores', store: 'extintores' },
             { table: 'inspecoes_extintores', store: 'inspecoes_extintores' },
             { table: 'epi_catalogo', store: 'epi_catalogo' },
             { table: 'colaboradores_efetivo', store: 'colaboradores_efetivo' }
-            // epi_entregas de propósito FORA daqui - tabela grande e só cresce (6.500+
-            // linhas), sincroniza de forma incremental (sincronizarEpiEntregasIncremental),
-            // mesmo raciocínio de treinamentos_status.
+            // checklists, epi_entregas e treinamentos_status de propósito FORA daqui:
+            // sincronizam de forma incremental e sem baixar fotos/assinaturas em base64
+            // (ver sincronizarChecklistsIncremental, sincronizarEpiEntregasIncremental e
+            // sincronizarTreinamentosStatusIncremental).
         ];
 
         // Remove localmente qualquer registro já excluído definitivamente em outro
         // aparelho, ANTES do passo de envio abaixo, para não reenviá-lo por engano.
-        const storeByTable = {};
+        const storeByTable = { checklists: 'checklists' };
         tablesMap.forEach(({ table, store }) => { storeByTable[table] = store; });
         await aplicarExclusoesRemotas(storeByTable);
 
         for (const { table, store } of tablesMap) {
-            // Cada tabela isolada no seu próprio try/catch: uma falha pontual (ex: rede
-            // instável no meio da resposta de UMA tabela) não pode mais abortar o resto do
-            // laço silenciosamente - achado real via usuário reportando "Histórico" vazio
-            // no celular mesmo com o badge mostrando "● Sincronizado". Causa raiz: antes
-            // dessa mudança, todo o laço ficava dentro de um único try/catch da função
-            // inteira, então uma exceção em QUALQUER tabela anterior a 'checklists' na
-            // lista (ex: 'cadastros') impedia 'checklists' de sequer ser tentada nessa
-            // rodada - e como getSyncStatus() só conta pendências de UPLOAD (não verifica
-            // se o download de fato aconteceu), um checklists store vazio no IndexedDB
-            // aparecia como "0 pendentes" = "Sincronizado", mascarando o problema.
             try {
                 // A coluna 'senha' foi bloqueada para SELECT direto via API (anon key) por segurança,
                 // então para colaboradores_checklist listamos as colunas explicitamente sem ela.
@@ -8907,40 +9157,6 @@ async function sincronizarComSupabase(forcar = false) {
                             local.synced = true;
                             local.supabase_synced = true;
                             await saveToIndexedDB(store, local, true);
-
-                            if (store === 'checklists' && local.items) {
-                                const ncRows = [];
-                                const nomesVistos = new Set();
-                                for (const [k, v] of Object.entries(local.items)) {
-                                    if (k === '_form' || !v || v.status !== 'NC') continue;
-                                    const itemNome = String(ITEM_NAMES[k] || v.customText || k).trim();
-                                    if (!itemNome || itemNome.startsWith('nc_import_') || nomesVistos.has(itemNome.toUpperCase())) continue;
-                                    nomesVistos.add(itemNome.toUpperCase());
-                                    let obsTexto = v.observation || '';
-                                    if (v.fotoUrl && !obsTexto.includes(v.fotoUrl)) {
-                                        obsTexto = obsTexto ? `${obsTexto} [Foto: ${v.fotoUrl}]` : `[Foto: ${v.fotoUrl}]`;
-                                    }
-                                    ncRows.push({
-                                        checklist_id: String(local.id).trim(),
-                                        date: local.date || '',
-                                        patrimonio: (local.patrimonio || '').toUpperCase(),
-                                        item_text: itemNome,
-                                        nr: v.nr || '',
-                                        risco: v.risk || 'high',
-                                        observacao: obsTexto
-                                    });
-                                }
-                                await supabaseFetch('nao_conformidades', {
-                                    method: 'DELETE',
-                                    query: '?checklist_id=eq.' + encodeURIComponent(String(local.id).trim())
-                                });
-                                if (ncRows.length > 0) {
-                                    await supabaseFetch('nao_conformidades', {
-                                        method: 'POST',
-                                        body: ncRows
-                                    });
-                                }
-                            }
                         } else {
                             falhas.push({ etapa: `upload tabela "${table}" (registro ${local.id})`, erro: upsertRes.error || 'requisição sem sucesso' });
                         }
@@ -8950,6 +9166,14 @@ async function sincronizarComSupabase(forcar = false) {
                 console.error(`Erro ao sincronizar tabela "${table}":`, tableErr.message);
                 falhas.push({ etapa: `tabela "${table}"`, erro: tableErr.message });
             }
+        }
+
+        // Sincronização incremental e leve de checklists (sem items/assinaturas em base64)
+        try {
+            await sincronizarChecklistsIncremental(forcar, falhas);
+        } catch (chkErr) {
+            console.error('Erro ao sincronizar checklists incrementalmente:', chkErr.message);
+            falhas.push({ etapa: 'tabela "checklists"', erro: chkErr.message });
         }
 
         // Atualizar silenciosamente o cache local de equipamentos (cadastros_cache) para uso 100% offline

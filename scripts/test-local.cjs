@@ -60,7 +60,8 @@ const testes = [
     'dashboard/tests/documentos_lista_mestra.test.cjs',
     'dashboard/tests/epi_estoque_compras.test.cjs',
     'dashboard/tests/fase_c1_auth_campo.test.cjs',
-    'dashboard/tests/fase_c2_auth.test.cjs'
+    'dashboard/tests/fase_c2_auth.test.cjs',
+    'dashboard/tests/egress_checklists_e_tabelas.test.cjs'
 ];
 if (process.argv.includes('--list')) {
     console.log(testes.join('\n'));

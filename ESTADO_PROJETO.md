@@ -4,6 +4,16 @@
 
 ## Última entrega em revisão em 23/12/2026
 
+**Painel e app de campo v303.65** · redução de egress do Supabase (checklists, fotos base64 e tabelas grandes)
+
+- `app.js` deixa de gravar e enviar `fotoBase64`/`fotoBlob` em `checklists.items` (mantendo a foto na store `fotos` do IndexedDB via `fotoLocalId` e `fotoUrl`), passa a sincronizar `checklists` de forma incremental sem `items`/assinaturas (preservando dados locais offline) e busca detalhe/assinaturas sob demanda ao abrir detalhe, reinspecionar ou gerar PDF.
+- Painel (`dashboard.js`, `placar_lideres.js`, `ergonomia_periculosidade_pgr.js`) carrega `checklists` sem `items`/assinaturas com cache IDB (60 min) e busca incremental no auto-refresh, respeita `REFRESH_INTERVAL_MS` no `visibilitychange`, alimenta o gráfico Top 10 NCs por `nao_conformidades` leve e carrega detalhe/assinaturas sob demanda ao expandir histórico ou gerar PDF/arquivar no Drive.
+- `treinamentos_realizados`, `treinamentos_status`, `dds_realizados` e `epi_entregas` trocam `select=*` por listas explícitas enxutas (omitindo colunas de sessão repetidas e `assinatura` PNG de EPI na carga geral, buscando-as sob demanda na sessão, CSV, dossiê e Ficha de EPI). Módulo LTCAT não alterado.
+- Banco em produção (23/12/2026): `painel_refresh_minutos` ajustado para `30` e `fotoBase64`/`fotoBlob` removidos dos 9 checklists antigos (`restantes_com_base64 = 0`), preservando `fotoUrl` e `fotoLocalId`.
+- Cache-busters: `dashboard.js?v=303.65`, `modules/epi_estoque.js?v=303.17`, `modules/ergonomia_periculosidade_pgr.js?v=296.2`, `modules/treinamentos_ddsma.js?v=303.21`, `placar_lideres.js?v=295.1`, `app.js?v=237`, service worker `cache-v241`.
+
+## Entrega anterior em revisão em 23/12/2026
+
 **Painel e app de campo v303.64** · recusa de identidade no login do campo
 
 - Se a consulta online concluir que o colaborador não pode entrar, o cache local não reabre o login.

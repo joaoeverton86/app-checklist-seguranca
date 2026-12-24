@@ -5,7 +5,7 @@
 // tela "Relatórios" do app, portados aqui pra funcionar sem IndexedDB.
 // ============================================
 
-var VERSAO_PAINEL = 'v303.65';
+var VERSAO_PAINEL = 'v303.66';
 try { ['badgeVersaoDashboardLogin', 'badgeVersaoDashboardSidebar'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = VERSAO_PAINEL; }); } catch(e){}
 var DASHBOARD_VERSION = VERSAO_PAINEL;
 window.VERSAO_PAINEL = VERSAO_PAINEL;
@@ -1928,6 +1928,7 @@ var CHECKLISTS_PAINEL_SELECT_LEVE = 'id,date,patrimonio,nome,empresa,operador,ob
 var CHECKLISTS_PAINEL_SELECT_DETALHE = 'id,items,signature,signature_responsavel';
 var NAO_CONFORMIDADES_SELECT_LEVE = 'id,checklist_id,date,patrimonio,item_text,nr,risco,observacao,created_at';
 var _ultimoLoadDataEm = 0;
+var _ultimoPullCompletoLeveChecklistsEm = 0;
 var _checklistsDetalheEmCurso = new Map();
 
 function sanitizarItemsChecklistPainel(items) {
@@ -1973,8 +1974,11 @@ function mesclarChecklistsPainelPreservandoDetalhes(novos, atuais) {
 async function carregarChecklistsPainel(forcar = false) {
     const queryLeve = '?select=' + CHECKLISTS_PAINEL_SELECT_LEVE;
     const cacheKey = 'db_cache_checklists' + queryLeve;
+    const ttlRevalidacao = (typeof CACHE_TTL_MS === 'number' && CACHE_TTL_MS > 0) ? CACHE_TTL_MS : (60 * 60 * 1000);
+    const dentroJanelaRevalidacao = _ultimoPullCompletoLeveChecklistsEm > 0
+        && (Date.now() - _ultimoPullCompletoLeveChecklistsEm) < ttlRevalidacao;
 
-    if (!forcar && Array.isArray(allChecklists) && allChecklists.length > 0) {
+    if (!forcar && dentroJanelaRevalidacao && Array.isArray(allChecklists) && allChecklists.length > 0) {
         let maxCreatedAt = null;
         for (let i = 0; i < allChecklists.length; i++) {
             const ct = allChecklists[i] && allChecklists[i].created_at;
@@ -2000,10 +2004,12 @@ async function carregarChecklistsPainel(forcar = false) {
         }
     }
 
+    const forcarRefreshLeve = forcar || (_ultimoPullCompletoLeveChecklistsEm > 0 && !dentroJanelaRevalidacao);
     const fetcher = typeof supabaseFetchCacheado === 'function'
-        ? supabaseFetchCacheado('checklists', queryLeve, forcar)
+        ? supabaseFetchCacheado('checklists', queryLeve, forcarRefreshLeve)
         : supabaseFetch('checklists', queryLeve);
     const rows = await fetcher;
+    _ultimoPullCompletoLeveChecklistsEm = Date.now();
     return mesclarChecklistsPainelPreservandoDetalhes(Array.isArray(rows) ? rows : [], allChecklists);
 }
 

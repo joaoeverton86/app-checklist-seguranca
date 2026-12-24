@@ -116,7 +116,7 @@ test('painel e campo não enviam a chave anônima nas gravações autenticadas r
     assert.doesNotMatch(painel, /Authorization: `Bearer \$\{SUPABASE_KEY\}`/);
     assert.doesNotMatch(epi, /Authorization: `Bearer \$\{SUPABASE_KEY\}`/);
     assert.doesNotMatch(appCampo, /Authorization': `Bearer \$\{getSupabaseKey\(\)\}`/);
-    assert.match(htmlPainel, /dashboard\.js\?v=303\.65/);
+    assert.match(htmlPainel, /dashboard\.js\?v=303\.66/);
     assert.match(htmlPainel, /modules\/epi_estoque\.js\?v=303\.17/);
     assert.match(htmlPainel, /modules\/efetivo_ferias\.js\?v=303\.4/);
     assert.match(htmlPainel, /modules\/ghe_os\.js\?v=303\.8/);

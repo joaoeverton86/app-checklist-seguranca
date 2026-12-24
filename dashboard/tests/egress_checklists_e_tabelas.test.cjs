@@ -242,3 +242,164 @@ test('Segunda fonte: epi_entregas, treinamentos_realizados, treinamentos_status 
     assert.match(treinSrc, /TREINAMENTOS_REALIZADOS_SELECT_LEVE/);
     assert.doesNotMatch(treinSrc, /TREINAMENTOS_REALIZADOS_SELECT_LEVE\s*=\s*'[^']*instrutor_nome/);
 });
+
+test('Bugbot #1 e #5: checklist leve envia apenas PATCH de cabeçalho sem apagar items/assinaturas e reinspeção vai para fila', async () => {
+    const bloco = extrairBloco(
+        appSrc,
+        'const CHECKLISTS_CAMPO_SELECT_LEVE =',
+        '// FILA DE SINCRONIZAÇÃO OFFLINE'
+    );
+    const requisicoes = [];
+    const ctx = {
+        window: {},
+        navigator: { onLine: true },
+        isSupabaseConfigured: () => true,
+        normalizarStatusChecklist: (s) => s || 'liberado',
+        converterParaSupabase: (_store, item) => ({ id: item.id, items: item.items, signature: item.signature }),
+        supabaseFetch: async (table, opts) => {
+            requisicoes.push({ table, method: opts.method, query: opts.query, body: opts.body });
+            return { success: true, data: [] };
+        }
+    };
+    vm.createContext(ctx);
+    vm.runInContext(
+        bloco + '\nthis.exported = { enviarChecklistParaSupabaseSeguro };',
+        ctx
+    );
+
+    const { enviarChecklistParaSupabaseSeguro } = ctx.exported;
+
+    // Checklist leve: só PATCH com cabeçalho, sem items/signature/signature_responsavel
+    const leve = {
+        id: 'chk-leve-1',
+        date: '2026-12-20',
+        patrimonio: 'EQ-01',
+        nome: 'Escavadeira Renomeada',
+        operador: 'Carlos',
+        statusChecklist: 'reinspecionado',
+        items: {},
+        signature: null,
+        signatureResponsavel: null,
+        _detalheCarregado: false
+    };
+    const rLeve = await enviarChecklistParaSupabaseSeguro(leve);
+    assert.equal(rLeve.apenasCabecalho, true);
+    assert.equal(requisicoes[0].method, 'PATCH');
+    assert.match(requisicoes[0].query, /id=eq\.chk-leve-1/);
+    assert.equal('items' in requisicoes[0].body, false);
+    assert.equal('signature' in requisicoes[0].body, false);
+    assert.equal('signature_responsavel' in requisicoes[0].body, false);
+    assert.equal(requisicoes[0].body.status_checklist, 'reinspecionado');
+    assert.equal(requisicoes[0].body.operador, 'Carlos');
+
+    // Checklist completo: POST normal
+    const completo = {
+        id: 'chk-full-1',
+        items: { a: { status: 'C' } },
+        signature: 'data:image/png;base64,OK',
+        _detalheCarregado: true
+    };
+    const rFull = await enviarChecklistParaSupabaseSeguro(completo);
+    assert.equal(rFull.apenasCabecalho, false);
+    assert.equal(requisicoes[1].method, 'POST');
+});
+
+test('Bugbot #4 e #6: recalcularStatsChecklist preserva stats quando items só tem nc_import_* ou detalhe não carregado e exibe aviso offline', () => {
+    const blocoStats = extrairBloco(
+        appSrc,
+        'function recalcularStatsChecklist(checklist)',
+        'async function viewChecklist(id)'
+    );
+    const ctx = {};
+    vm.createContext(ctx);
+    vm.runInContext(blocoStats + '\nthis.exported = { recalcularStatsChecklist };', ctx);
+    const { recalcularStatsChecklist } = ctx.exported;
+
+    // Checklist leve com NCs importadas mescladas não pode zerar conformes e N/A
+    const statsLeve = recalcularStatsChecklist({
+        _detalheCarregado: false,
+        stats: { conformes: 18, naoConformes: 2, na: 3, total: 23 },
+        items: {
+            nc_import_1: { status: 'NC', customText: 'Freio' },
+            nc_import_2: { status: 'NC', customText: 'Cinto' }
+        }
+    });
+    assert.equal(statsLeve.conformes, 18);
+    assert.equal(statsLeve.naoConformes, 2);
+    assert.equal(statsLeve.na, 3);
+    assert.equal(statsLeve.total, 23);
+
+    // Checklist completo continua recalculando pelos items reais
+    const statsCompleto = recalcularStatsChecklist({
+        _detalheCarregado: true,
+        stats: { conformes: 0, naoConformes: 0, na: 0, total: 0 },
+        items: { a: { status: 'C' }, b: { status: 'NC' }, c: { status: 'NA' } }
+    });
+    assert.equal(statsCompleto.conformes, 1);
+    assert.equal(statsCompleto.naoConformes, 1);
+    assert.equal(statsCompleto.na, 1);
+    assert.equal(statsCompleto.total, 3);
+
+    // Banner offline no detalhe e revalidação periódica no campo
+    assert.match(appSrc, /Sem conexão: exibindo resumo e não conformidades já sincronizadas/);
+    assert.match(appSrc, /last_full_light_checklists_sync/);
+});
+
+test('Bugbot #3: carregarChecklistsPainel revalida cabeçalhos leves ao expirar CACHE_TTL_MS capturando edições e exclusões', async () => {
+    const bloco = extrairBloco(
+        dashSrc,
+        'var CHECKLISTS_PAINEL_SELECT_LEVE =',
+        'async function loadData()'
+    );
+    const chamadas = [];
+    let ciclo = 0;
+    const ctx = {
+        window: {},
+        CACHE_TTL_MS: 60 * 60 * 1000,
+        allChecklists: [],
+        dashCacheSet: async () => {},
+        supabaseFetchCacheado: async (t, q, forcar) => {
+            ciclo++;
+            chamadas.push({ modo: 'cacheado', forcar, q });
+            if (ciclo === 1) {
+                return [
+                    { id: 'c1', status_checklist: 'liberado', created_at: '2026-12-01T10:00:00Z' },
+                    { id: 'c2', status_checklist: 'interditado', created_at: '2026-12-02T10:00:00Z' }
+                ];
+            }
+            // Após expirar TTL: c1 foi editado para reinspecionado e c2 foi excluído
+            return [
+                { id: 'c1', status_checklist: 'reinspecionado', drive_file_url: 'https://drive/ok', created_at: '2026-12-01T10:00:00Z' }
+            ];
+        },
+        supabaseFetch: async (t, q) => {
+            chamadas.push({ modo: 'direto', q });
+            return [];
+        }
+    };
+    vm.createContext(ctx);
+    vm.runInContext(bloco, ctx);
+
+    // 1. Boot: pull leve cacheado
+    ctx.allChecklists = await ctx.carregarChecklistsPainel(false);
+    assert.equal(ctx.allChecklists.length, 2);
+
+    // Simula detalhe já carregado em c1
+    ctx.allChecklists[0].items = { i1: { status: 'C' } };
+    ctx.allChecklists[0]._detalheCarregado = true;
+
+    // 2. Dentro dos 60 min: incremental leve
+    ctx.allChecklists = await ctx.carregarChecklistsPainel(false);
+    assert.equal(chamadas[1].modo, 'direto');
+    assert.match(chamadas[1].q, /created_at=gt\./);
+
+    // 3. Simula expiração dos 60 min -> força revalidação leve completa
+    ctx._ultimoPullCompletoLeveChecklistsEm = Date.now() - (61 * 60 * 1000);
+    ctx.allChecklists = await ctx.carregarChecklistsPainel(false);
+    assert.equal(chamadas[2].modo, 'cacheado');
+    assert.equal(chamadas[2].forcar, true);
+    assert.equal(ctx.allChecklists.length, 1);
+    assert.equal(ctx.allChecklists[0].status_checklist, 'reinspecionado');
+    assert.equal(ctx.allChecklists[0].drive_file_url, 'https://drive/ok');
+    assert.equal(ctx.allChecklists[0]._detalheCarregado, true);
+});
